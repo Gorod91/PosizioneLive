@@ -691,9 +691,7 @@ async function planRoute(dest, reroute = false) {
       await astarAnimated(graph, s, t, res.visited);
     }
     startNav(dest, res);
-    toast(`${fmtTime(nav.ct[nav.ct.length-1])} · ${fmtDist(nav.total)}`, 3000);
-    nav.stats = `A* ${ms} ms · ${res.visited.toLocaleString('it')} nodi`;
-    speak(reroute ? 'Percorso ricalcolato.' : `Percorso calcolato: ${fmtTime(nav.ct[nav.ct.length-1]).replace('min', 'minuti').replace(' h ', ' ore e ')}. ${nav.man[0].text}.`);
+    toast(`${fmtTime(nav.ct[nav.ct.length-1])} · ${fmtDist(nav.total)}`, 3000);    speak(reroute ? 'Percorso ricalcolato.' : `Percorso calcolato: ${fmtTime(nav.ct[nav.ct.length-1]).replace('min', 'minuti').replace(' h ', ' ore e ')}. ${nav.man[0].text}.`);
   } catch (e) {
     toast('Errore: ' + e.message, 4000);
     if (!reroute) speak('Non riesco a calcolare il percorso.');
@@ -786,7 +784,7 @@ function onPos(p) {
   if (!shown) { shown = f.p.slice(); map.jumpTo({center:[f.p[1], f.p[0]], zoom:16}); camZoom = 16; }
   const kmh = (f.speed || 0) * 3.6;
   $('spd').textContent = kmh < 1 ? '0' : Math.round(kmh);
-  $('info').textContent = `GPS ±${Math.round(f.acc)} m` + (nav && nav.stats ? ' · ' + nav.stats : '');
+  $('info').textContent = `GPS ±${Math.round(f.acc)} m`;
   map.getSource('acc')?.setData(circle(f.p, f.acc));
   if (nav) navOnFix(f);
   if (pendingPlace) { const x = pendingPlace; pendingPlace = null; planRoute(x); }
