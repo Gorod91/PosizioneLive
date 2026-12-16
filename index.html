@@ -21,6 +21,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 Figtree,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
 #map{position:fixed;inset:0}
+#viz{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;display:none;z-index:1;transition:opacity .6s}
 button{font:700 15px Figtree,system-ui,sans-serif;color:#fff;background:var(--btn);border:0;border-radius:14px;min-height:48px;padding:0 12px;cursor:pointer}
 button.on{background:var(--blue)}
 button.stop{background:var(--red)}
@@ -51,8 +52,8 @@ body.nav #eta{display:block}
 #btns svg,#quick svg{width:20px;height:20px;fill:currentColor;flex:none}
 .place{background:var(--blue)}
 .place.unset{background:var(--btn);opacity:.8}
-#stop{display:none}
-body.nav #stop{display:flex;flex:1}
+#btns #stop{display:none}
+body.nav #btns #stop{display:flex;flex:1}
 body.nav .place,body.nav #dest{display:none!important}
 #fab{position:fixed;right:calc(12px + env(safe-area-inset-right));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:10px;z-index:2}
 #fab button{width:48px;height:48px;padding:0;border-radius:50%;display:grid;place-items:center;background:#fffffff0;color:#151a22;box-shadow:0 3px 12px rgba(0,0,0,.3);transition:background .2s,color .2s}
@@ -129,6 +130,7 @@ body.nav #toast{top:auto;bottom:calc(100px + env(safe-area-inset-bottom))}
 </head>
 <body>
 <div id="map"></div>
+<canvas id="viz"></canvas>
 
 <div id="side">
   <div id="turn">
@@ -166,6 +168,7 @@ body.nav #toast{top:auto;bottom:calc(100px + env(safe-area-inset-bottom))}
     <div id="favs"></div>
     <label>Chiave TomTom <input id="key" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="incolla qui la chiave API"></label>
     <label><input id="tolls" type="checkbox"> Evita pedaggi</label>
+    <label><input id="showsearch" type="checkbox"> Mostra A* mentre cerca il percorso</label>
     <p>Puoi anche tenere premuto un punto sulla mappa per navigare fin lì.</p>
   </div>
 </div>
@@ -191,7 +194,7 @@ const store = {
   set(k, v){ try { localStorage.setItem('nav_'+k, JSON.stringify(v)); } catch(_) {} }
 };
 let ttKey = store.get('key', ''), voiceOn = store.get('voice', true), avoidTolls = store.get('tolls', false),
-    showTraffic = store.get('traffic', true), history = store.get('history', []),
+    showTraffic = store.get('traffic', true), showSearch = store.get('showSearch', true), history = store.get('history', []),
     places = store.get('places', {home:null, work:null});
 const PLACE_NAME = {home:'Casa', work:'Lavoro'};
 let setMode = null;       // 'home' | 'work' mentre si imposta un preferito
@@ -524,7 +527,7 @@ async function loadTraffic(g) {
 }
 
 // ================= A* =================
-function astar(g, s, t) {
+function astarSearch(g, s, t) {
   const n = g.lat.length, G = new Float64Array(n).fill(Infinity), P = new Int32Array(n).fill(-1), closed = new Uint8Array(n);
   const tl = g.lat[t], tlo = g.lon[t], kx = Math.cos(tl*D2R)*D2R*R, ky = D2R*R, vmax = 140/3.6;
   const h = v => Math.hypot((g.lon[v]-tlo)*kx, (g.lat[v]-tl)*ky) / vmax * 0.98;
@@ -536,22 +539,67 @@ function astar(g, s, t) {
       for (;;) { let c = 2*i + 1; if (c >= hv.length) break; if (c + 1 < hv.length && hk[c+1] < hk[c]) c++; if (hk[c] >= lk) break; hv[i] = hv[c]; hk[i] = hk[c]; i = c; }
       hv[i] = lv; hk[i] = lk; } return top; };
   G[s] = 0; push(s, h(s));
-  let it = 0;
-  while (hv.length) {
-    const v = pop(); if (closed[v]) continue; closed[v] = 1; it++;
-    if (v === t) break;
-    for (const e of g.adj[v]) {
-      const f = g.fac[e]; if (f === 0) continue;
-      if (avoidTolls && g.ways[g.eway[e]].toll) continue;
-      const to = g.eto[e]; if (closed[to]) continue;
-      const nd = G[v] + g.elen[e] / (g.espd[e] * f);
-      if (nd < G[to]) { G[to] = nd; P[to] = e; push(to, nd + h(to)); }
-    }
-  }
-  if (!closed[t]) return null;
-  const path = []; for (let v = t; v !== s; v = g.efrom[P[v]]) path.push(P[v]);
-  path.reverse();
-  return {path, time: G[t], visited: it};
+  // la ricerca avanza a passi: step(max) espande al massimo "max" nodi e annota quelli chiusi in "fresh"
+  const S = {visited: 0, done: false, last: s, fresh: [], P, g,
+    step(max) {
+      while (max-- > 0 && hv.length) {
+        const v = pop(); if (closed[v]) continue; closed[v] = 1; S.visited++; S.last = v; S.fresh.push(v);
+        if (v === t) { S.done = true; return true; }
+        for (const e of g.adj[v]) {
+          const f = g.fac[e]; if (f === 0) continue;
+          if (avoidTolls && g.ways[g.eway[e]].toll) continue;
+          const to = g.eto[e]; if (closed[to]) continue;
+          const nd = G[v] + g.elen[e] / (g.espd[e] * f);
+          if (nd < G[to]) { G[to] = nd; P[to] = e; push(to, nd + h(to)); }
+        }
+      }
+      if (!hv.length) S.done = true;
+      return S.done;
+    },
+    result() {
+      if (!closed[t]) return null;
+      const path = []; for (let v = t; v !== s; v = g.efrom[P[v]]) path.push(P[v]);
+      path.reverse();
+      return {path, time: G[t], visited: S.visited};
+    }};
+  return S;
+}
+function astar(g, s, t) { const S = astarSearch(g, s, t); S.step(Infinity); return S.result(); }
+
+// ================= animazione di A* =================
+// Disegna su un canvas sopra la mappa (ferma) le strade esplorate e il miglior percorso del momento.
+function astarAnimated(g, s, t) {
+  return new Promise(resolve => {
+    const S = astarSearch(g, s, t), cv = $('viz'), ctx = cv.getContext('2d'), dpr = devicePixelRatio || 1;
+    cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; cv.style.opacity = 1; cv.style.display = 'block';
+    const base = document.createElement('canvas'); base.width = cv.width; base.height = cv.height;
+    const bx = base.getContext('2d');
+    const off = map.getContainer().getBoundingClientRect();
+    const xy = v => { const p = map.project([g.lon[v], g.lat[v]]); return [(p.x + off.left) * dpr, (p.y + off.top) * dpr]; };
+    bx.lineCap = 'round'; bx.strokeStyle = 'rgba(0,200,255,.75)'; bx.lineWidth = 2 * dpr;
+    const ps = xy(s), pt = xy(t);
+    let batch = 12, frame = 0;
+    const tick = () => {
+      S.step(Math.ceil(batch)); batch *= 1.07; frame++;
+      // strade appena esplorate, sul livello che resta
+      bx.beginPath();
+      for (const v of S.fresh) { const e = S.P[v]; if (e < 0) continue; const a = xy(g.efrom[e]), b = xy(v); bx.moveTo(a[0], a[1]); bx.lineTo(b[0], b[1]); }
+      bx.stroke(); S.fresh.length = 0;
+      ctx.clearRect(0, 0, cv.width, cv.height); ctx.drawImage(base, 0, 0);
+      // miglior percorso fino al nodo che A* sta guardando adesso
+      ctx.beginPath(); ctx.lineWidth = 4 * dpr; ctx.strokeStyle = '#ff8c00'; ctx.lineJoin = ctx.lineCap = 'round';
+      let v = S.last, n = 0; const p0 = xy(v); ctx.moveTo(p0[0], p0[1]);
+      while (v !== s && S.P[v] >= 0 && n++ < 20000) { v = g.efrom[S.P[v]]; const p = xy(v); ctx.lineTo(p[0], p[1]); }
+      ctx.stroke();
+      for (const [p, c] of [[ps, '#0a5cff'], [pt, '#e6261f']]) { ctx.beginPath(); ctx.arc(p[0], p[1], 7 * dpr, 0, 7); ctx.fillStyle = c; ctx.fill(); ctx.lineWidth = 3 * dpr; ctx.strokeStyle = '#fff'; ctx.stroke(); }
+      toast(`A* sta esplorando… ${S.visited.toLocaleString('it')} incroci`, 0);
+      if (!S.done) { requestAnimationFrame(tick); return; }
+      // il percorso finale resta un attimo in vista, poi l'animazione sfuma e parte la navigazione
+      toast(`Trovato! ${S.visited.toLocaleString('it')} incroci esplorati`, 0);
+      setTimeout(() => { cv.style.opacity = 0; setTimeout(() => { cv.style.display = 'none'; resolve(S.result()); }, 600); }, 900);
+    };
+    requestAnimationFrame(tick);
+  });
 }
 
 // ================= istruzioni di svolta =================
@@ -624,6 +672,16 @@ async function planRoute(dest, reroute = false) {
     const res = astar(graph, s, t);
     if (!res || !res.path.length) throw new Error('percorso non trovato');
     const ms = Math.round(performance.now() - t0);
+    if (showSearch && !reroute) {
+      // inquadra partenza e arrivo, poi fa vedere A* al lavoro (a mappa ferma)
+      follow = false;
+      const land = innerWidth > innerHeight, side = $('side').getBoundingClientRect();
+      map.setPadding({top: 0, bottom: 0, left: 0, right: 0});
+      const b = new maplibregl.LngLatBounds([from[1], from[0]], [from[1], from[0]]).extend([dest.p[1], dest.p[0]]);
+      map.fitBounds(b, {padding: {top: 70, bottom: land ? 50 : $('hud').offsetHeight + 50, left: (land ? side.width : 0) + 50, right: 80}, bearing: 0, pitch: 0, duration: 700, maxZoom: 16});
+      await new Promise(r => map.once('moveend', r));
+      await astarAnimated(graph, s, t);
+    }
     startNav(dest, res);
     toast(`${fmtTime(nav.ct[nav.ct.length-1])} · ${fmtDist(nav.total)}`, 3000);
     nav.stats = `A* ${ms} ms · ${res.visited.toLocaleString('it')} nodi`;
@@ -802,7 +860,7 @@ function renderFavs() {
 }
 function openSheet(mode = null) {
   setMode = mode;
-  $('sheet').classList.add('open'); $('q').value = ''; $('key').value = ttKey; $('tolls').checked = avoidTolls;
+  $('sheet').classList.add('open'); $('q').value = ''; $('key').value = ttKey; $('tolls').checked = avoidTolls; $('showsearch').checked = showSearch;
   $('setting-for').classList.toggle('on', !!mode);
   $('setting-for').innerHTML = mode ? `<span>Cerca l'indirizzo di ${PLACE_NAME[mode]}</span><button id="usehere">Posizione attuale</button>` : '';
   $('q').placeholder = mode ? `Indirizzo di ${PLACE_NAME[mode]}` : 'Cerca indirizzo o luogo';
@@ -877,6 +935,7 @@ $('setting-for').addEventListener('click', e => {
 $('favs').addEventListener('click', e => { const k = e.target.dataset?.set; if (k) openSheet(k); });
 $('key').addEventListener('change', e => { ttKey = e.target.value.trim(); store.set('key', ttKey); if (graph) graph.trafficAt = 0; setTrafficLayer(); toast(ttKey ? 'Chiave salvata' : 'Chiave rimossa'); });
 $('tolls').addEventListener('change', e => { avoidTolls = e.target.checked; store.set('tolls', avoidTolls); });
+$('showsearch').addEventListener('change', e => { showSearch = e.target.checked; store.set('showSearch', showSearch); });
 $('askgo').addEventListener('click', () => { $('ask').style.display = 'none'; if (pending) chooseDest(pending); pending = null; });
 $('askno').addEventListener('click', () => { $('ask').style.display = 'none'; pending = null; });
 $('recenter').addEventListener('click', () => { follow = true; camBearing = map.getBearing(); camPitch = map.getPitch(); camZoom = map.getZoom(); $('recenter').style.display = 'none'; });
