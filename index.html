@@ -444,7 +444,7 @@ function wayKmh(t) {
   if (!ms || isNaN(ms)) return def;
   return Math.min(ms * (/motorway|trunk/.test(t.highway) ? 0.92 : 0.8), def * 1.4);
 }
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 async function fetchProgress(url, opts, label) {
   const r = await fetch(url, opts);
   if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -454,8 +454,31 @@ async function fetchProgress(url, opts, label) {
   const all = new Uint8Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
   return new TextDecoder().decode(all);
 }
-async function loadGraph(a, b) {
-  const D = dist(a, b), pad = Math.max(2500, D * 0.15);
+// copia delle strade sul telefono (IndexedDB), valida 7 giorni: i viaggi abituali partono subito
+// e funzionano anche quando i server di OpenStreetMap sono occupati
+const idb = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('navigatore', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('strade');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const tx = (mode, fn) => open().then(db => new Promise((res, rej) => {
+    const t = db.transaction('strade', mode), q = fn(t.objectStore('strade'));
+    t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error);
+  }));
+  return {
+    get: k => tx('readonly', s => s.get(k)).catch(() => null),
+    set: (k, v) => tx('readwrite', s => s.put(v, k)).catch(() => null),
+    prune: () => tx('readwrite', s => { const r = s.openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return;
+      if (!c.value || Date.now() - c.value.at > 7 * 864e5) c.delete(); c.continue(); }; }).catch(() => null)
+  };
+})();
+async function loadGraph(a0, b0) {
+  // punti arrotondati a ~500 m: partendo da posti vicini si riusa la stessa copia salvata
+  const r5 = p => [Math.round(p[0] * 200) / 200, Math.round(p[1] * 200) / 200];
+  const a = r5(a0), b = r5(b0);
+  const D = dist(a, b), pad = Math.max(2500, D * 0.15) + 600;
   const sw = move(move([Math.min(a[0],b[0]), Math.min(a[1],b[1])], pad, 180), pad, 270);
   const ne = move(move([Math.max(a[0],b[0]), Math.max(a[1],b[1])], pad, 0), pad, 90);
   const bb = `${sw[0].toFixed(5)},${sw[1].toFixed(5)},${ne[0].toFixed(5)},${ne[1].toFixed(5)}`;
@@ -467,15 +490,31 @@ async function loadGraph(a, b) {
           + `way["highway"~"^(${local})$"]${acc}(around:3000,${b[0]},${b[1]});)->.w;`
           // strade, poi i loro nodi (con i tag: servono i semafori), poi i divieti di svolta che le riguardano
           + `.w out body qt;node(w.w);out qt;rel(bw.w)["type"="restriction"];out body qt;`;
-  let txt, lastErr;
-  for (const url of OVERPASS) {
-    try { txt = await fetchProgress(url, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}}, 'Scarico le strade…'); break; }
-    catch (e) { lastErr = e; }
+  // i server Overpass sono gratuiti e spesso occupati: a volte rispondono con un errore (anche "200" con una
+  // pagina XML/HTML al posto dei dati). Si prova il server successivo, e si fa un secondo giro dopo una pausa.
+  const key = q;
+  let json = null, lastErr;
+  const cached = await idb.get(key);
+  if (cached && Date.now() - cached.at < 7 * 864e5) { json = cached.json; toast('Strade già sul telefono', 0); }
+  for (let round = 0; round < 2 && !json; round++) {
+    if (round) { toast('Server delle mappe occupati, riprovo…', 0); await new Promise(r => setTimeout(r, 2500)); }
+    for (const url of OVERPASS) {
+      try {
+        const txt = await fetchProgress(url, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}}, 'Scarico le strade…');
+        const j = JSON.parse(txt);
+        if (!j.elements || (j.remark && /error|timeout|runtime/i.test(j.remark) && !j.elements.length)) throw new Error(j.remark || 'risposta vuota');
+        json = j; break;
+      } catch (e) { lastErr = e; }
+    }
   }
-  if (!txt) throw new Error('strade non scaricate (' + (lastErr?.message || '?') + ')');
+  if (!json) {
+    // server irraggiungibili: va bene anche una copia più vecchia di 7 giorni
+    if (cached) { json = cached.json; toast('Server occupati: uso le strade salvate', 2500); }
+    else throw new Error('strade non scaricate, server occupati (' + (lastErr?.message || '?').slice(0, 60) + ')');
+  } else if (!cached || cached.json !== json) { idb.set(key, {at: Date.now(), json}); idb.prune(); }
   toast('Costruisco il grafo…', 0);
   await new Promise(r => setTimeout(r, 30));
-  const g = buildGraph(JSON.parse(txt));
+  const g = buildGraph(json);
   g.bbox = [sw, ne];
   return g;
 }
