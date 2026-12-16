@@ -2,6 +2,12 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
+<!-- Versione pubblicata: la scrive GitHub Actions (vedi pages.yml), insieme a version.json -->
+<meta name="app-version" content="dev">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="apple-mobile-web-app-title" content="Navigatore">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -883,6 +889,43 @@ $('voice').classList.toggle('on', voiceOn);
 $('traf').classList.toggle('on', showTraffic && !!ttKey);
 renderFavs();
 if (!places.home && !places.work) $('quick').style.display = 'none';
+
+// ================= aggiornamento automatico =================
+// Come nelle app Cantina e Palestrina: a ogni pubblicazione GitHub scrive la versione nel meta "app-version"
+// e in version.json; se non coincidono l'app si ricarica. Il controllo parte all'avvio e ogni volta che
+// l'app torna in primo piano (su iOS l'app aperta dall'icona spesso viene solo ripresa, senza ricaricare).
+const BUILD = (document.querySelector('meta[name="app-version"]') || {}).content || 'dev';
+// Mai ricaricare mentre si naviga, si calcola un percorso o si scrive nella ricerca.
+const busyNow = () => !!nav || busy || $('sheet').classList.contains('open') || $('ask').style.display === 'flex';
+let updT = 0;
+async function checkForUpdate() {
+  if (BUILD === 'dev') return;
+  clearTimeout(updT);
+  try {
+    const res = await fetch(`version.json?t=${Date.now()}`, {cache: 'no-store'});
+    const {v} = await res.json();
+    if (!v || v === BUILD) return;
+    if (busyNow()) { updT = setTimeout(checkForUpdate, 15000); return; }
+    // Se dopo la ricarica la pagina è ancora vecchia (CDN non ancora aggiornata) non si riprova subito.
+    const last = store.get('reloadFor', null);
+    if (last && last.v === v && Date.now() - last.at < 120000) return;
+    store.set('reloadFor', {v, at: Date.now()});
+    toast('Aggiornamento…');
+    setTimeout(() => location.reload(), 400);
+  } catch (_) { /* offline: si riprova alla prossima apertura */ }
+}
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !busyNow()) location.reload(); });
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+}
+checkForUpdate();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+addEventListener('pageshow', e => e.persisted && checkForUpdate());
+registerServiceWorker();
 
 initMap();
 // esposto solo per i test
