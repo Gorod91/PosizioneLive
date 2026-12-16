@@ -444,7 +444,7 @@ function wayKmh(t) {
   if (!ms || isNaN(ms)) return def;
   return Math.min(ms * (/motorway|trunk/.test(t.highway) ? 0.92 : 0.8), def * 1.4);
 }
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 async function fetchProgress(url, opts, label) {
   const r = await fetch(url, opts);
   if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -812,7 +812,7 @@ function buildManeuvers(g, path, cum) {
   const man = [{i:0, s:0, kind:'start', ang:0, text:`Parti verso ${DIRS[Math.round(eh(path[0])/45)%8]}${onRoad(W(path[0]))}`}];
   for (let i = 1; i < path.length; i++) {
     const e1 = path[i-1], e2 = path[i], w1 = W(e1), w2 = W(e2), v = g.efrom[e2];
-    if (w2.round && w1.round) continue;
+    if (w1.round) continue;          // dentro la rotonda o all'uscita: è già tutto nell'istruzione "prendi la N° uscita"
     // ingresso in rotonda: conta le uscite fino alla nostra
     if (w2.round && !w1.round) {
       let exits = 0, j = i, outW = null;
