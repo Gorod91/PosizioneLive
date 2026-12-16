@@ -778,8 +778,10 @@ function buildManeuvers(g, path, cum) {
     if (w2.round && !w1.round) {
       let exits = 0, j = i, outW = null;
       for (; j < path.length && W(path[j]).round; j++) {
+        // un'uscita è un punto della rotonda da cui si può uscire su un'altra strada
+        // (le strade a senso unico che entrano soltanto non contano)
         const node = g.eto[path[j]];
-        if (g.deg[node] > 2) { exits++; if (j + 1 < path.length && !W(path[j+1]).round) { outW = W(path[j+1]); break; } }
+        if (g.adj[node].some(e => !W(e).round)) { exits++; if (j + 1 < path.length && !W(path[j+1]).round) { outW = W(path[j+1]); break; } }
       }
       exits = Math.max(1, Math.min(8, exits));
       man.push({i, s:cum[i], kind:'round', exit:exits, ang:0, text:`Alla rotonda prendi la ${ORD[exits]} uscita${outW ? onRoad(outW) : ''}`});
@@ -792,7 +794,7 @@ function buildManeuvers(g, path, cum) {
     if (/motorway|trunk/.test(w1.hw) && /_link$/.test(w2.hw)) text = `Prendi l'uscita a ${side}${roadName(w2) ? ' verso ' + roadName(w2) : ''}`;
     else if (/_link$/.test(w1.hw) && /^(motorway|trunk)$/.test(w2.hw)) text = `Immettiti${onRoad(w2)}`;
     else if (A < 25) { if (!changed || !roadName(w2)) continue; text = `Prosegui${onRoad(w2)}`; }
-    else if (A < 50) { if (!changed && A < 40) continue; text = `Tieni la ${side}${onRoad(w2)}`; }
+    else if (A < 50) { if (!changed) continue; text = `Tieni la ${side}${onRoad(w2)}`; }
     else if (A < 135) text = `Svolta a ${side}${onRoad(w2)}`;
     else if (A < 165) text = `Svolta stretta a ${side}${onRoad(w2)}`;
     else text = `Fai inversione${onRoad(w2)}`;
