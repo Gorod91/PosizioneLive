@@ -34,14 +34,15 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
-          mkdir -p /tmp/r && cp rapporto_ztl.md /tmp/r/
+          mkdir -p /tmp/r && mv rapporto_ztl.md /tmp/r/
           git fetch --depth 1 origin rapporti && git checkout -B rapporti FETCH_HEAD || git checkout --orphan rapporti
           git rm -rq --cached . 2>/dev/null || true
           cp /tmp/r/rapporto_ztl.md .
+          cp rapporto_ztl.md /tmp/r/copia.md
           git add rapporto_ztl.md
           git commit -q -m "Rapporto ZTL $(date -u +%F)"
           git push -q origin HEAD:rapporti
       - uses: actions/upload-artifact@v4
         with:
           name: rapporto-ztl
-          path: rapporto_ztl.md
+          path: /tmp/r/rapporto_ztl.md
