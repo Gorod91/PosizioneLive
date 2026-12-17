@@ -124,7 +124,11 @@ body.nav #overview{display:grid!important}
 #toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);background:#000c;padding:10px 16px;border-radius:12px;font-weight:700;display:none;z-index:4;max-width:90vw;text-align:center}
 body.nav #toast{top:auto;bottom:calc(100px + env(safe-area-inset-bottom))}
 #ask{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--panel);padding:12px;border-radius:16px;display:none;gap:10px;align-items:center;z-index:4;box-shadow:0 6px 20px rgba(0,0,0,.4)}
-#ask span{font-weight:700;padding:0 6px}
+#ask span{font-weight:700;padding:0 6px;max-width:52vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pin{width:34px;height:46px;pointer-events:none}
+.pin svg{width:100%;height:100%;filter:drop-shadow(0 3px 5px rgba(0,0,0,.4));animation:pindrop .35s cubic-bezier(.3,1.4,.6,1)}
+@keyframes pindrop{from{transform:translateY(-24px);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.pin svg{animation:none}}
 
 /* ---- landscape: colonna a sinistra ---- */
 @media (orientation:landscape){
@@ -232,7 +236,7 @@ body.nav #toast{top:auto;bottom:calc(100px + env(safe-area-inset-bottom))}
 <div id="arrive"><svg viewBox="0 0 48 48"><path d="M14 6v36" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M16 8h20l-5 7 5 7H16z" fill="currentColor"/></svg>
   <div><b>Sei arrivato</b><span id="arrname"></span></div><button id="arrok">OK</button></div>
 <div id="toast"></div>
-<div id="ask"><span>Navigare fino a qui?</span><button id="askgo" class="on">Vai</button><button id="askno">Annulla</button></div>
+<div id="ask"><span id="asktext">Navigare fino a qui?</span><button id="askgo" class="on">Vai</button><button id="askno">Annulla</button></div>
 
 <div id="sheet">
   <div id="sbar"><input id="q" type="search" placeholder="Cerca indirizzo o luogo" autocomplete="off" enterkeyhint="search"><button id="close">Chiudi</button></div>
@@ -1330,7 +1334,11 @@ function openSheet(mode = null) {
   $('setting-for').classList.toggle('on', !!mode);
   $('setting-for').innerHTML = mode ? `<span>Cerca l'indirizzo di ${PLACE_NAME[mode]}</span><button id="usehere">Posizione attuale</button>` : '';
   $('q').placeholder = mode ? `Indirizzo di ${PLACE_NAME[mode]}` : 'Cerca indirizzo o luogo';
-  renderFavs(); showHistory(); setTimeout(() => $('q').focus(), 300);
+  renderFavs(); showHistory();
+  // su iPhone la tastiera si apre solo se il campo prende il focus nello stesso istante del tocco:
+  // quindi subito, non dopo l'animazione (prima il pannello va reso visibile, da qui la lettura di offsetHeight)
+  void $('sheet').offsetHeight;
+  try { $('q').focus({preventScroll: true}); } catch (_) { $('q').focus(); }
 }
 function closeSheet() { $('sheet').classList.remove('open'); $('q').blur(); setMode = null; }
 function savePlace(kind, x) {
@@ -1351,9 +1359,25 @@ function goPlace(kind) {
   if (nav) endNav();
   if (fix) planRoute(dest); else { pendingPlace = dest; toast(`Aspetto il GPS per andare a ${PLACE_NAME[kind]}…`, 0); }
 }
+// pressione lunga sulla mappa: segnaposto nel punto toccato e, appena arriva, il nome della via
+let pendingPin = null;
+function clearPin() { if (pendingPin) { pendingPin.remove(); pendingPin = null; } }
 function askDest(x) {
-  pending = x; $('ask').style.display = 'flex';
+  pending = x; clearPin();
+  const el = document.createElement('div'); el.className = 'pin';
+  el.innerHTML = '<svg viewBox="0 0 32 44"><path d="M16 1C7.7 1 1 7.6 1 15.8 1 27 16 43 16 43s15-16 15-27.2C31 7.6 24.3 1 16 1z" fill="#e6261f" stroke="#fff" stroke-width="2"/><circle cx="16" cy="16" r="5.5" fill="#fff"/></svg>';
+  pendingPin = new maplibregl.Marker({element: el, anchor: 'bottom'}).setLngLat([x.p[1], x.p[0]]).addTo(map);
+  $('asktext').textContent = 'Navigare fino a qui?';
+  $('ask').style.display = 'flex';
   if (navigator.vibrate) navigator.vibrate(30);
+  // nome del posto (Photon, gratuito): finisce nel riquadro, nel titolo del calcolo e nella cronologia
+  fetch(`https://photon.komoot.io/reverse?lat=${x.p[0]}&lon=${x.p[1]}&limit=1`).then(r => r.json()).then(j => {
+    const f = j.features && j.features[0]; if (!f || pending !== x) return;
+    const pr = f.properties, street = [pr.street, pr.housenumber].filter(Boolean).join(' ');
+    x.name = pr.name || street || x.name;
+    x.sub = [street && pr.name ? street : '', pr.city || pr.county].filter(Boolean).join(', ');
+    $('asktext').textContent = `Navigare fino a ${x.name}?`;
+  }).catch(() => {});
 }
 
 // ================= schermo acceso =================
@@ -1402,8 +1426,8 @@ $('favs').addEventListener('click', e => { const k = e.target.dataset?.set; if (
 $('key').addEventListener('change', e => { ttKey = e.target.value.trim(); store.set('key', ttKey); if (graph) graph.trafficAt = 0; setTrafficLayer(); toast(ttKey ? 'Chiave salvata' : 'Chiave rimossa'); });
 $('tolls').addEventListener('change', e => { avoidTolls = e.target.checked; store.set('tolls', avoidTolls); });
 $('showsearch').addEventListener('change', e => { showSearch = e.target.checked; store.set('showSearch', showSearch); });
-$('askgo').addEventListener('click', () => { $('ask').style.display = 'none'; if (pending) chooseDest(pending); pending = null; });
-$('askno').addEventListener('click', () => { $('ask').style.display = 'none'; pending = null; });
+$('askgo').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); if (pending) chooseDest(pending); pending = null; });
+$('askno').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); pending = null; });
 $('recenter').addEventListener('click', recenter);
 $('overview').addEventListener('click', showOverview);
 $('arrok').addEventListener('click', () => $('arrive').classList.remove('show'));
