@@ -1812,6 +1812,8 @@ function registerServiceWorker() {
 checkForUpdate();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
 addEventListener('pageshow', e => e.persisted && checkForUpdate());
+// anche con l'app sempre aperta (es. in navigazione): un controllo ogni 2 minuti
+setInterval(() => { if (document.visibilityState === 'visible') checkForUpdate(); }, 120000);
 registerServiceWorker();
 
 initMap();
