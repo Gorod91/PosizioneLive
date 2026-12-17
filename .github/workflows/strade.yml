@@ -34,30 +34,35 @@ jobs:
       - name: Scarica da Geofabrik e tieni solo strade, semafori e divieti di svolta
         timeout-minutes: 60
         run: |
-          # Italia più i paesi confinanti piccoli (per i viaggi verso Svizzera, Austria, Slovenia).
-          # Francia e Germania sono troppo grandi: i riquadri che le toccano restano a Overpass.
+          # Italia più i paesi confinanti piccoli (viaggi verso Svizzera, Austria, Slovenia) e quelli che i riquadri
+          # grandi delle autostrade toccano dall'altra parte del mare (Corsica, Croazia).
+          # Il resto della Francia e la Germania sono troppo grandi: i riquadri che li toccano restano a Overpass.
           G=https://download.geofabrik.de/europe
-          for p in italy switzerland austria slovenia monaco liechtenstein; do
+          for p in italy switzerland austria slovenia monaco liechtenstein croatia france/corse; do
             # 4 connessioni (un solo collegamento a Geofabrik da GitHub è molto lento)
-            aria2c -x 4 -s 4 --console-log-level=warn --summary-interval=60 --download-result=hide --lowest-speed-limit=200K --max-tries=3 -o $p.osm.pbf $G/$p-latest.osm.pbf \
-              || curl -sSfL --retry 3 -o $p.osm.pbf $G/$p-latest.osm.pbf
-            osmium tags-filter $p.osm.pbf w/highway n/highway=traffic_signals r/type=restriction -o $p.strade.osm.pbf
-            rm $p.osm.pbf
-            curl -sSfL -o $p.poly $G/$p.poly
+            f=${p#*/}
+            aria2c -x 4 -s 4 --console-log-level=warn --summary-interval=60 --download-result=hide --lowest-speed-limit=200K --max-tries=3 -o $f.osm.pbf $G/$p-latest.osm.pbf \
+              || curl -sSfL --retry 3 -o $f.osm.pbf $G/$p-latest.osm.pbf
+            osmium tags-filter $f.osm.pbf w/highway n/highway=traffic_signals r/type=restriction -o $f.strade.osm.pbf
+            rm $f.osm.pbf
+            curl -sSfL -o $f.poly $G/$p.poly
           done
-          for p in france germany czech-republic slovakia hungary croatia; do curl -sSfL -o $p.poly $G/$p.poly; done
+          for p in france/provence-alpes-cote-d-azur france/rhone-alpes germany czech-republic slovakia hungary bosnia-herzegovina serbia montenegro albania; do
+            curl -sSfL -o ${p#*/}.poly $G/$p.poly
+          done
           osmium merge *.strade.osm.pbf -o strade.osm.pbf
           ls -la *.osm.pbf
       - name: Riquadri
         run: |
           python3 strumenti/costruisci_strade.py strade.osm.pbf strade \
-            italy.poly,switzerland.poly,austria.poly,slovenia.poly,monaco.poly,liechtenstein.poly \
-            france.poly,germany.poly,czech-republic.poly,slovakia.poly,hungary.poly,croatia.poly
+            italy.poly,switzerland.poly,austria.poly,slovenia.poly,monaco.poly,liechtenstein.poly,croatia.poly,corse.poly \
+            provence-alpes-cote-d-azur.poly,rhone-alpes.poly,germany.poly,czech-republic.poly,slovakia.poly,hungary.poly,bosnia-herzegovina.poly,serbia.poly,montenegro.poly,albania.poly
           du -sh strade; find strade -type f | wc -l
       - name: Confronto con Overpass (Malpensa e Chiasso, solo informativo)
         continue-on-error: true
         run: |
           python3 strumenti/confronta_overpass.py strade L:912:124
+          sleep 30   # Overpass non vuole richieste ravvicinate
           python3 strumenti/confronta_overpass.py strade L:916:128   # Chiasso, a cavallo del confine svizzero
       - name: Release "strade"
         run: |
