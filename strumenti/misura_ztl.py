@@ -59,6 +59,7 @@ class Strade(osmium.SimpleHandler):
         self.tot = Counter()
         self.valori = Counter()
         self.esempi = {}
+        self.bs = []   # strade nel centro di Brescia con qualche divieto o nome (per la ZTL inserita a mano)
 
     def way(self, w):
         t = w.tags
@@ -74,9 +75,12 @@ class Strade(osmium.SimpleHandler):
                 self.valori[f'{k}={v}'] += 1
         if fix:
             self.tot['divieto_fisso'] += 1
+        n = w.nodes[len(w.nodes) // 2]
+        if n.location.valid() and 45.528 < n.location.lat < 45.548 and 10.205 < n.location.lon < 10.240:
+            acc = {k: v for k, v in t if k.split(':')[0] in FIX_KEYS or k in COND_KEYS}
+            self.bs.append((w.id, t.get('name', ''), t.get('highway'), round(n.location.lat, 5), round(n.location.lon, 5), acc))
         if not self.zone:
             return
-        n = w.nodes[len(w.nodes) // 2]
         if not n.location.valid():
             return
         p = Point(n.location.lon, n.location.lat)
@@ -131,6 +135,12 @@ def main(pbf, out):
           '|---|---|---|---:|---:|---:|---:|---:|---|']
     for r in righe[:400]:
         L.append(f'| {r[1].replace("|", "/")} | {r[2]} | {r[3]} | {r[4]} | {r[5]} | {r[6]} | {r[7]} | {r[8]:.0f}% | {r[9]:.4f},{r[10]:.4f} |')
+    L += ['', '## Tag delle aree ZTL', '']
+    for nome, t, g, oid in zone:
+        L.append(f'- {oid} {nome}: ' + '; '.join(f'{k}={v}' for k, v in t if k not in ('type', 'boundary')))
+    L += ['', '## Strade nel centro di Brescia', '', '| way | nome | tipo | posizione | divieti |', '|---|---|---|---|---|']
+    for wid, nome, hw, la, lo, acc in sorted(s.bs, key=lambda r: r[1]):
+        L.append(f'| {wid} | {nome} | {hw} | {la},{lo} | ' + '; '.join(f'{k}={v}' for k, v in acc.items()).replace('|', '/') + ' |')
     open(out, 'w').write('\n'.join(L) + '\n')
     print('\n'.join(L[:12]))
 
