@@ -100,7 +100,27 @@ body.nav #overview{display:grid!important}
 #arrive div{flex:1;display:grid}
 #arrive b{font-size:22px}
 #arrive span{opacity:.75}
-@media (prefers-reduced-motion:reduce){#recenter,#arrive,#turn,#tbar{transition:none}#turn.reroute #ticon{animation:none}}
+/* pannello di avanzamento del calcolo percorso */
+#plan{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.96);width:min(400px,92vw);background:var(--panel);border-radius:20px;padding:16px 18px 14px;z-index:5;
+  box-shadow:0 12px 40px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+#plan.show{opacity:1;transform:translate(-50%,-50%);pointer-events:auto}
+#plantitle{font-weight:800;font-size:18px;margin-bottom:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#plansteps{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+#plansteps li{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:center;font-size:15px;opacity:.45}
+#plansteps li.run,#plansteps li.done,#plansteps li.err{opacity:1}
+#plansteps li.skip{opacity:.4}
+#plansteps .ic{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;background:#2a313d}
+#plansteps li.run .ic{background:none;border:3px solid #ffffff33;border-top-color:#3d8bff;animation:spin .8s linear infinite}
+#plansteps li.done .ic{background:var(--green)}
+#plansteps li.err .ic{background:var(--red)}
+#plansteps .lb{font-weight:700}
+#plansteps .dt{font-size:13px;opacity:.8;font-variant-numeric:tabular-nums;text-align:right}
+#planbar{height:4px;border-radius:2px;background:#ffffff1a;margin:14px 0 10px;overflow:hidden}
+#planbar i{display:block;height:100%;width:0;background:#3d8bff;transition:width .3s}
+#planfoot{display:flex;justify-content:space-between;align-items:center;font-size:13px;opacity:.9}
+#planfoot button{min-height:40px;font-size:14px}
+@media (orientation:landscape){#plan{left:calc(50% + var(--side)/2)}}
+@media (prefers-reduced-motion:reduce){#recenter,#arrive,#turn,#tbar,#plan{transition:none}#turn.reroute #ticon{animation:none}#plansteps li.run .ic{animation:none}}
 #toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);background:#000c;padding:10px 16px;border-radius:12px;font-weight:700;display:none;z-index:4;max-width:90vw;text-align:center}
 body.nav #toast{top:auto;bottom:calc(100px + env(safe-area-inset-bottom))}
 #ask{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--panel);padding:12px;border-radius:16px;display:none;gap:10px;align-items:center;z-index:4;box-shadow:0 6px 20px rgba(0,0,0,.4)}
@@ -203,6 +223,12 @@ body.nav #toast{top:auto;bottom:calc(100px + env(safe-area-inset-bottom))}
 
 <button id="recenter"><svg viewBox="0 0 24 24"><path d="M12 2l6 18-6-4-6 4z"/></svg>Ricentra</button>
 <div id="gps"></div>
+<div id="plan" role="status" aria-live="polite">
+  <div id="plantitle">Calcolo il percorso</div>
+  <ol id="plansteps"></ol>
+  <div id="planbar"><i></i></div>
+  <div id="planfoot"><span id="plantime">0 s</span><button id="plancancel">Annulla</button></div>
+</div>
 <div id="arrive"><svg viewBox="0 0 48 48"><path d="M14 6v36" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M16 8h20l-5 7 5 7H16z" fill="currentColor"/></svg>
   <div><b>Sei arrivato</b><span id="arrname"></span></div><button id="arrok">OK</button></div>
 <div id="toast"></div>
@@ -295,7 +321,8 @@ function speak(text) {
 // ================= stato posizione =================
 let fix = null, shown = null, shownHdg = 0, compass = null;
 let camBearing = 0, camPitch = 0, camZoom = 17;
-let follow = true, headingUp = true, pitched = false;
+// 3D e orientamento: restano come li ha lasciati l'utente (anche tra una navigazione e l'altra e alla riapertura)
+let follow = true, headingUp = store.get('headingUp', true), pitched = store.get('pitched', true);
 let touching = 0, lastInteract = 0, overview = false;       // dito sulla mappa, ultimo tocco, panoramica del percorso
 let blend = 1, blendFrom = null, camPad = {top:0, bottom:0, left:0, right:0};
 let lastFrame = performance.now(), wake = null, marker, destMarker = null, map;
@@ -445,15 +472,61 @@ function wayKmh(t) {
   return Math.min(ms * (/motorway|trunk/.test(t.highway) ? 0.92 : 0.8), def * 1.4);
 }
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
-async function fetchProgress(url, opts, label) {
+// ================= avanzamento del calcolo percorso =================
+// Pannello con le fasi del calcolo (strade, rete stradale, traffico, A*): cosa sta facendo l'app, da quanto,
+// quanti dati ha scaricato, con Annulla. Durante un ricalcolo in guida le stesse informazioni vanno nel riquadro della svolta.
+const prog = (() => {
+  const STEPS = [['net', 'Strade (OpenStreetMap)'], ['build', 'Rete stradale'], ['traffic', 'Traffico (TomTom)'], ['astar', 'A* cerca il percorso']];
+  let st = {}, t0 = 0, timer = 0, silent = false, cancelled = false, ctrl = null, cur = null, open = false;
+  const secs = ms => Math.floor(ms / 1000) + ' s';
+  const text = s => !s ? '' : (s.since && s.state === 'run' ? (s.detail ? s.detail + ' · ' : '') + secs(performance.now() - s.since) : s.detail || '');
+  function render() {
+    if (!open) return;
+    if (silent) {
+      if (nav && nav.rerouting && cur) $('ttext').textContent = 'Ricalcolo: ' + STEPS.find(x => x[0] === cur)[1].replace(/ \(.*\)/, '').toLowerCase() + (text(st[cur]) ? ' · ' + text(st[cur]) : '');
+      return;
+    }
+    $('plansteps').innerHTML = STEPS.map(([id, lb]) => { const x = st[id] || {state: 'wait'};
+      const ic = x.state === 'done' ? '✓' : x.state === 'err' ? '!' : x.state === 'skip' ? '–' : '';
+      return `<li class="${x.state}"><span class="ic">${ic}</span><span class="lb">${lb}</span><span class="dt">${esc(text(x))}</span></li>`; }).join('');
+    const n = STEPS.filter(([id]) => st[id] && /done|skip/.test(st[id].state)).length;
+    $('planbar').firstElementChild.style.width = Math.min(100, (n + (st[cur] && st[cur].state === 'run' ? (st[cur].frac || 0) : 0)) / STEPS.length * 100).toFixed(1) + '%';
+    $('plantime').textContent = 'Tempo trascorso: ' + secs(performance.now() - t0);
+  }
+  return {
+    open(title, quiet) {
+      st = {}; cur = null; cancelled = false; silent = !!quiet; open = true; t0 = performance.now();
+      if (!silent) { $('plantitle').textContent = title; $('plan').classList.add('show'); $('toast').style.display = 'none'; }
+      clearInterval(timer); timer = setInterval(render, 250); render();
+    },
+    // state: run | done | skip | err; timer: mostra i secondi che passano mentre la fase è in corso
+    set(id, state, detail = '', o = {}) {
+      const x = st[id] || (st[id] = {});
+      if (o.timer === true) { if (!x.since || x.detail !== detail) x.since = performance.now(); }
+      else if (o.timer === false || (state === 'run' && x.state !== 'run')) x.since = 0;
+      x.state = state; x.detail = detail; x.frac = o.frac || 0;
+      if (state === 'run') cur = id;
+      render();
+    },
+    close() { open = false; clearInterval(timer); $('plan').classList.remove('show'); },
+    check() { if (cancelled) throw new Error('annullato'); },
+    cancel() { cancelled = true; if (ctrl) ctrl.abort(); },
+    get cancelled() { return cancelled; },
+    newCtrl() { return (ctrl = new AbortController()); }
+  };
+})();
+const pause = () => new Promise(r => setTimeout(r, 0));
+async function fetchProgress(url, opts, onBytes) {
   const r = await fetch(url, opts);
   if (!r.ok) throw new Error('HTTP ' + r.status);
   if (!r.body || !r.body.getReader) return r.text();
   const rd = r.body.getReader(), parts = []; let n = 0;
-  for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); n += value.length; toast(`${label} ${(n/1048576).toFixed(1).replace('.', ',')} MB`, 0); }
+  onBytes(0);
+  for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); n += value.length; onBytes(n); }
   const all = new Uint8Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
   return new TextDecoder().decode(all);
 }
+const MB = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
 // copia delle strade sul telefono (IndexedDB), valida 7 giorni: i viaggi abituali partono subito
 // e funzionano anche quando i server di OpenStreetMap sono occupati
 const idb = (() => {
@@ -482,39 +555,56 @@ async function loadGraph(a0, b0) {
   const sw = move(move([Math.min(a[0],b[0]), Math.min(a[1],b[1])], pad, 180), pad, 270);
   const ne = move(move([Math.max(a[0],b[0]), Math.max(a[1],b[1])], pad, 0), pad, 90);
   const bb = `${sw[0].toFixed(5)},${sw[1].toFixed(5)},${ne[0].toFixed(5)},${ne[1].toFixed(5)}`;
-  const main = D > 40000 ? 'motorway|trunk|primary|secondary' : 'motorway|trunk|primary|secondary|tertiary';
-  const local = 'tertiary|tertiary_link|unclassified|residential|living_street';
   const acc = '["access"!~"^(private|no)$"]["motor_vehicle"!~"^(private|no)$"]';
-  const q = `[out:json][timeout:90];(way["highway"~"^(${main})(_link)?$"]${acc}(${bb});`
-          + `way["highway"~"^(${local})$"]${acc}(around:3000,${a[0]},${a[1]});`
-          + `way["highway"~"^(${local})$"]${acc}(around:3000,${b[0]},${b[1]});)->.w;`
+  const way = (cls, area) => `way["highway"~"^(${cls})$"]${acc}(${area});`;
+  const around = (r, p) => `around:${r},${p[0]},${p[1]}`;
+  const local = 'tertiary|tertiary_link|unclassified|residential|living_street';
+  // più il viaggio è lungo, più si scaricano solo le strade grandi nel mezzo (molti meno dati),
+  // tenendo tutte le strade vicino a partenza e arrivo
+  let parts;
+  if (D <= 40000) parts = [way('motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link|secondary_link', bb)];
+  else if (D <= 150000) parts = [way('motorway|trunk|primary|motorway_link|trunk_link|primary_link', bb),
+    ...[a, b].map(p => way('secondary|secondary_link|tertiary', around(12000, p)))];
+  else parts = [way('motorway|trunk|motorway_link|trunk_link', bb),
+    ...[a, b].map(p => way('primary|primary_link|secondary|secondary_link', around(20000, p))),
+    ...[a, b].map(p => way('tertiary', around(8000, p)))];
+  parts.push(...[a, b].map(p => way(local, around(3000, p))));
+  const q = `[out:json][timeout:120];(${parts.join('')})->.w;`
           // strade, poi i loro nodi (con i tag: servono i semafori), poi i divieti di svolta che le riguardano
           + `.w out body qt;node(w.w);out qt;rel(bw.w)["type"="restriction"];out body qt;`;
-  // i server Overpass sono gratuiti e spesso occupati: a volte rispondono con un errore (anche "200" con una
-  // pagina XML/HTML al posto dei dati). Si prova il server successivo, e si fa un secondo giro dopo una pausa.
   const key = q;
   let json = null, lastErr;
+  prog.set('net', 'run', 'cerco sul telefono');
   const cached = await idb.get(key);
-  if (cached && Date.now() - cached.at < 7 * 864e5) { json = cached.json; toast('Strade già sul telefono', 0); }
+  prog.check();
+  if (cached && Date.now() - cached.at < 7 * 864e5) { json = cached.json; prog.set('net', 'done', 'già sul telefono'); }
+  // i server Overpass sono gratuiti e spesso occupati: a volte rispondono con un errore (anche "200" con una
+  // pagina XML/HTML al posto dei dati). Si prova il server successivo, e si fa un secondo giro dopo una pausa.
+  const hint = D > 40000 ? 'viaggio lungo, anche 1 minuto' : 'il server prepara i dati';
   for (let round = 0; round < 2 && !json; round++) {
-    if (round) { toast('Server delle mappe occupati, riprovo…', 0); await new Promise(r => setTimeout(r, 2500)); }
-    for (const url of OVERPASS) {
+    if (round) { prog.set('net', 'run', 'server occupati, riprovo', {timer: true}); await new Promise(r => setTimeout(r, 2500)); prog.check(); }
+    for (let k = 0; k < OVERPASS.length && !json; k++) {
+      const ac = prog.newCtrl(), to = setTimeout(() => ac.abort(), 100000);
+      prog.set('net', 'run', k || round ? `server ${k + 1} di ${OVERPASS.length}` : hint, {timer: true});
       try {
-        const txt = await fetchProgress(url, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}}, 'Scarico le strade…');
+        const txt = await fetchProgress(OVERPASS[k], {method:'POST', body:'data=' + encodeURIComponent(q), signal: ac.signal,
+          headers:{'Content-Type':'application/x-www-form-urlencoded'}}, n => prog.set('net', 'run', 'scarico ' + MB(n), {timer: false}));
+        prog.set('net', 'run', 'leggo i dati', {timer: false});
+        await pause();
         const j = JSON.parse(txt);
         if (!j.elements || (j.remark && /error|timeout|runtime/i.test(j.remark) && !j.elements.length)) throw new Error(j.remark || 'risposta vuota');
-        json = j; break;
-      } catch (e) { lastErr = e; }
+        json = j; prog.set('net', 'done', MB(txt.length));
+      } catch (e) { lastErr = e; prog.check(); }
+      finally { clearTimeout(to); }
     }
   }
   if (!json) {
     // server irraggiungibili: va bene anche una copia più vecchia di 7 giorni
-    if (cached) { json = cached.json; toast('Server occupati: uso le strade salvate', 2500); }
-    else throw new Error('strade non scaricate, server occupati (' + (lastErr?.message || '?').slice(0, 60) + ')');
+    if (cached) { json = cached.json; prog.set('net', 'done', 'copia salvata (server occupati)'); }
+    else { prog.set('net', 'err', 'server occupati'); throw new Error('strade non scaricate, server occupati (' + (lastErr?.message || '?').slice(0, 60) + ')'); }
   } else if (!cached || cached.json !== json) { idb.set(key, {at: Date.now(), json}); idb.prune(); }
-  toast('Costruisco il grafo…', 0);
-  await new Promise(r => setTimeout(r, 30));
-  const g = buildGraph(json);
+  const g = await buildGraph(json, f => prog.set('build', 'run', Math.round(f * 100) + '%', {frac: f}));
+  prog.set('build', 'done', g.lat.length.toLocaleString('it') + ' incroci');
   g.bbox = [sw, ne];
   return g;
 }
@@ -523,12 +613,16 @@ function parseLimit(ms) {
   const v = ({'IT:urban':50, 'IT:rural':90, 'IT:trunk':110, 'IT:motorway':130})[ms] ?? parseFloat(ms);
   return isNaN(v) ? 0 : v;
 }
-function buildGraph(json) {
+// costruisce la rete a pezzi: ogni ~35 ms lascia respirare lo schermo (animazioni, pulsante Annulla)
+async function buildGraph(json, onp = () => {}) {
+  const els = json.elements, N = els.length;
+  let tY = performance.now();
+  const breathe = async (i, base, span) => { if (performance.now() - tY > 35) { onp(base + span * i / N); await pause(); prog.check(); tY = performance.now(); } };
   const nodePos = new Map(), signals = new Set();
-  for (const el of json.elements) if (el.type === 'node') {
+  for (let i = 0; i < N; i++) { const el = els[i]; if (!(i & 4095)) await breathe(i, 0, .2); if (el.type === 'node') {
     nodePos.set(el.id, [el.lat, el.lon]);
     if (el.tags && el.tags.highway === 'traffic_signals') signals.add(el.id);
-  }
+  } }
   const g = {lat:[], lon:[], adj:[], inc:[], deg:[], sig:[], efrom:[], eto:[], elen:[], espd:[], eway:[], fac:null, ebr:null,
              ways:[], grid:new Map(), ban:new Map(), nRestr:0};
   const idx = new Map(), wayByOsm = new Map();
@@ -541,7 +635,8 @@ function buildGraph(json) {
     return v;
   };
   const addEdge = (a, b, l, s, w) => { const e = g.efrom.length; g.efrom.push(a); g.eto.push(b); g.elen.push(l); g.espd.push(s); g.eway.push(w); g.adj[a].push(e); g.inc[b].push(e); };
-  for (const el of json.elements) {
+  for (let i0 = 0; i0 < N; i0++) {
+    const el = els[i0]; if (!(i0 & 1023)) await breathe(i0, .2, .6);
     if (el.type !== 'way' || !el.tags || !el.nodes) continue;
     const t = el.tags, ns = el.nodes.filter(n => nodePos.has(n));
     if (ns.length < 2) continue;
@@ -565,13 +660,14 @@ function buildGraph(json) {
   const E = g.efrom.length;
   g.fac = new Float32Array(E).fill(1);
   g.ebr = new Float32Array(E);
-  for (let e = 0; e < E; e++) g.ebr[e] = bearing([g.lat[g.efrom[e]], g.lon[g.efrom[e]]], [g.lat[g.eto[e]], g.lon[g.eto[e]]]);
+  for (let e = 0; e < E; e++) { g.ebr[e] = bearing([g.lat[g.efrom[e]], g.lon[g.efrom[e]]], [g.lat[g.eto[e]], g.lon[g.eto[e]]]); if (!(e & 8191)) await breathe(e * N / E, .8, .15); }
 
   // divieti di svolta (relazioni OSM type=restriction con nodo "via"):
   // no_*   = da quella strada non puoi entrare in quella strada
   // only_* = da quella strada puoi andare solo in quella strada
   const ban = (a, b) => { let l = g.ban.get(a); if (!l) g.ban.set(a, l = []); if (!l.includes(b)) l.push(b); };
-  for (const el of json.elements) {
+  for (let i0 = 0; i0 < N; i0++) {
+    const el = els[i0];
     if (el.type !== 'relation' || !el.tags || !el.members) continue;
     const t = el.tags, kind = t['restriction:motorcar'] || t.restriction;
     if (!kind || /motorcar|motor_vehicle/.test(t.except || '')) continue;
@@ -630,7 +726,7 @@ function tileXY(lat, lon, z) {
   return [x, y];
 }
 async function loadTraffic(g) {
-  if (!ttKey) return false;
+  if (!ttKey) { prog.set('traffic', 'skip', 'nessuna chiave'); return false; }
   let z = 13, t0, t1;
   for (; z > 9; z--) { t0 = tileXY(g.bbox[1][0], g.bbox[0][1], z); t1 = tileXY(g.bbox[0][0], g.bbox[1][1], z); if ((t1[0]-t0[0]+1)*(t1[1]-t0[1]+1) <= 64) break; }
   const tiles = []; for (let x = t0[0]; x <= t1[0]; x++) for (let y = t0[1]; y <= t1[1]; y++) tiles.push([x, y]);
@@ -660,16 +756,19 @@ async function loadTraffic(g) {
         }
       }
     } catch (e) { if (e.message === 'chiave') throw e; failed++; }
-    finally { done++; toast(`Scarico il traffico… ${done}/${tiles.length}`, 0); }
+    finally { done++; prog.set('traffic', 'run', `${done}/${tiles.length} riquadri`, {frac: done / tiles.length * .7}); }
   };
-  try { for (let i = 0; i < tiles.length; i += 6) await Promise.all(tiles.slice(i, i + 6).map(one)); }
-  catch (e) { toast('Chiave TomTom non valida: calcolo senza traffico', 3500); return false; }
+  prog.set('traffic', 'run', `0/${tiles.length} riquadri`);
+  try { for (let i = 0; i < tiles.length; i += 6) { await Promise.all(tiles.slice(i, i + 6).map(one)); prog.check(); } }
+  catch (e) { if (prog.cancelled) throw e; prog.set('traffic', 'err', 'chiave non valida'); return false; }
 
   // abbina ogni arco del grafo al segmento di traffico più vicino con la stessa direzione
-  toast('Applico il traffico…', 0);
-  await new Promise(r => setTimeout(r, 30));
-  g.fac.fill(1); let matched = 0;
-  for (let e = 0; e < g.efrom.length; e++) {
+  prog.set('traffic', 'run', 'applico alle strade', {frac: .7});
+  await pause();
+  g.fac.fill(1); let matched = 0, tY = performance.now();
+  const E = g.efrom.length;
+  for (let e = 0; e < E; e++) {
+    if (!(e & 4095) && performance.now() - tY > 35) { prog.set('traffic', 'run', 'applico alle strade', {frac: .7 + .3 * e / E}); await pause(); prog.check(); tY = performance.now(); }
     const u = g.efrom[e], v = g.eto[e];
     const m = [(g.lat[u]+g.lat[v])/2, (g.lon[u]+g.lon[v])/2];
     const h = bearing([g.lat[u], g.lon[u]], [g.lat[v], g.lon[v]]);
@@ -683,7 +782,7 @@ async function loadTraffic(g) {
     if (best) { g.fac[e] = best.lvl <= 0 ? 0 : Math.max(0.08, Math.min(1, best.lvl)); matched++; }
   }
   g.trafficAt = Date.now();
-  if (failed) toast(`Traffico parziale (${failed} tile non scaricati)`, 2500);
+  prog.set('traffic', 'done', failed ? `parziale (${failed} riquadri mancanti)` : `${matched.toLocaleString('it')} tratti`);
   return matched;
 }
 
@@ -750,6 +849,20 @@ function astarSearch(g, starts, t) {
   return S;
 }
 function astar(g, starts, t) { const S = astarSearch(g, starts, t); S.step(Infinity); return S.result(); }
+async function astarAsync(g, starts, t) {
+  const S = astarSearch(g, starts, t);
+  prog.set('astar', 'run', '', {timer: true});
+  while (!S.done) {
+    const t0 = performance.now();
+    while (!S.done && performance.now() - t0 < 30) S.step(4000);
+    S.fresh.length = 0;
+    prog.set('astar', 'run', S.visited.toLocaleString('it') + ' strade');
+    await pause(); prog.check();
+  }
+  const r = S.result();
+  prog.set('astar', r ? 'done' : 'err', r ? S.visited.toLocaleString('it') + ' strade esplorate' : 'nessun percorso');
+  return r;
+}
 
 // ================= animazione di A* =================
 // Disegna su un canvas sopra la mappa (ferma) le strade esplorate e il miglior percorso del momento.
@@ -908,37 +1021,41 @@ let busy = false;
 async function planRoute(dest, reroute = false) {
   if (!fix) { toast('Aspetto il segnale GPS…'); return; }
   if (busy) return; busy = true;
+  // pannello con le fasi del calcolo; durante la guida (ricalcolo) le informazioni vanno nel riquadro della svolta
+  prog.open(`Percorso verso ${dest.name || 'destinazione'}`, reroute);
   try {
     const from = fix.p.slice();
-    if (!graph || !graph.covers(from) || !graph.covers(dest.p) || graph.dest !== dest.p) {
-      if (!(graph && graph.covers(from) && graph.covers(dest.p))) { graph = await loadGraph(from, dest.p); graph.trafficAt = 0; }
-      graph.dest = dest.p;
-    }
-    if (ttKey && Date.now() - (graph.trafficAt || 0) > 180000) await loadTraffic(graph);
-    toast('Calcolo il percorso…', 0);
-    await new Promise(r => setTimeout(r, 20));
-    if (dist(from, dest.p) < 40) { toast('Sei già qui'); return; }
+    if (dist(from, dest.p) < 40) { prog.close(); toast('Sei già qui'); return; }
+    if (graph && graph.covers(from) && graph.covers(dest.p)) {
+      prog.set('net', 'done', 'già caricate'); prog.set('build', 'done', graph.lat.length.toLocaleString('it') + ' incroci');
+    } else { graph = await loadGraph(from, dest.p); graph.trafficAt = 0; }
+    if (!ttKey) prog.set('traffic', 'skip', 'nessuna chiave');
+    else if (Date.now() - (graph.trafficAt || 0) > 180000) await loadTraffic(graph);
+    else prog.set('traffic', 'done', 'aggiornato da poco');
     const moving = fix.speed != null && fix.speed > 2 && fix.hdg != null;
     const starts = startEdges(graph, from, moving ? fix.hdg : null), t = nearestNode(graph, dest.p);
-    if (!starts.length || t < 0) throw new Error('nessuna strada vicina');
-    const res = astar(graph, starts, t);
+    if (!starts.length || t < 0) { prog.set('astar', 'err', 'nessuna strada vicina'); throw new Error('nessuna strada vicina'); }
+    const res = await astarAsync(graph, starts, t);
     if (!res || !res.path.length) throw new Error('percorso non trovato');
+    await new Promise(r => setTimeout(r, reroute ? 0 : 350));   // un attimo per vedere tutte le fasi completate
+    prog.close();
     if (showSearch && !reroute) {
-      // inquadra partenza e arrivo, poi fa vedere A* al lavoro (a mappa ferma)
+      // inquadra tutta l'area che A* ha esplorato (più partenza e arrivo), poi fa vedere A* al lavoro
       follow = false;
       const land = innerWidth > innerHeight, side = $('side').getBoundingClientRect();
       map.setPadding({top: 0, bottom: 0, left: 0, right: 0});
-      // inquadra tutta l'area che A* esplorerà (più partenza e arrivo)
       const b = new maplibregl.LngLatBounds(res.bbox[0], res.bbox[1]).extend([from[1], from[0]]).extend([dest.p[1], dest.p[0]]);
       map.fitBounds(b, {padding: {top: 70, bottom: land ? 50 : $('hud').offsetHeight + 50, left: (land ? side.width : 0) + 50, right: 80}, bearing: 0, pitch: 0, duration: 700, maxZoom: 16});
       await new Promise(r => map.once('moveend', r));
       await astarAnimated(graph, starts, t, res.visited);
     }
     startNav(dest, res);
-    toast(`${fmtTime(nav.ct[nav.ct.length-1])} · ${fmtDist(nav.total)}`, 3000);    speak(reroute ? 'Percorso ricalcolato.' : `Percorso calcolato: ${fmtTime(nav.ct[nav.ct.length-1]).replace('min', 'minuti').replace(' h ', ' ore e ')}. ${nav.man[0].text}.`);
+    toast(`${fmtTime(nav.ct[nav.ct.length-1])} · ${fmtDist(nav.total)}`, 3000);
+    speak(reroute ? 'Percorso ricalcolato.' : `Percorso calcolato: ${fmtTime(nav.ct[nav.ct.length-1]).replace('min', 'minuti').replace(' h ', ' ore e ')}. ${nav.man[0].text}.`);
   } catch (e) {
-    toast('Errore: ' + e.message, 4000);
-    if (!reroute) speak('Non riesco a calcolare il percorso.');
+    prog.close();
+    if (prog.cancelled) toast('Calcolo annullato');
+    else { toast('Errore: ' + e.message, 5000); if (!reroute) speak('Non riesco a calcolare il percorso.'); }
   } finally { busy = false; }
 }
 function startNav(dest, res) {
@@ -958,7 +1075,6 @@ function startNav(dest, res) {
   destMarker = new maplibregl.Marker({color:'#e6261f'}).setLngLat([dest.p[1], dest.p[0]]).addTo(map);
   document.body.classList.add('nav');
   $('turn').classList.remove('reroute');
-  pitched = true; $('tilt').classList.add('on');
   if (follow || !overview) recenter();
   updateTurn();
 }
@@ -1165,7 +1281,8 @@ function recenter() {
 let gpsState = '';
 function updateGpsState(now) {
   if (!fix) return;
-  const st = now - fix.t > 6000 ? 'lost' : fix.acc > 60 ? 'weak' : '';
+  // da fermo l'iPhone può aggiornare il GPS di rado: "perso" solo se gli aggiornamenti si fermano mentre ti muovi
+  const st = now - fix.t > 10000 && (fix.speed || 0) > 1.5 ? 'lost' : fix.acc > 60 ? 'weak' : '';
   if (st === gpsState) return;
   gpsState = st;
   const el = $('gps');
@@ -1290,12 +1407,15 @@ $('askno').addEventListener('click', () => { $('ask').style.display = 'none'; pe
 $('recenter').addEventListener('click', recenter);
 $('overview').addEventListener('click', showOverview);
 $('arrok').addEventListener('click', () => $('arrive').classList.remove('show'));
-$('mode').addEventListener('click', e => { headingUp = !headingUp; e.currentTarget.classList.toggle('on', headingUp); });
-$('tilt').addEventListener('click', e => { pitched = !pitched; e.currentTarget.classList.toggle('on', pitched); });
+$('plancancel').addEventListener('click', () => prog.cancel());
+$('mode').addEventListener('click', e => { headingUp = !headingUp; store.set('headingUp', headingUp); e.currentTarget.classList.toggle('on', headingUp); });
+$('tilt').addEventListener('click', e => { pitched = !pitched; store.set('pitched', pitched); e.currentTarget.classList.toggle('on', pitched); });
 $('voice').addEventListener('click', e => { voiceOn = !voiceOn; store.set('voice', voiceOn); e.currentTarget.classList.toggle('on', voiceOn); if (!voiceOn) speechSynthesis?.cancel(); });
 $('traf').addEventListener('click', e => { if (!ttKey) { toast('Inserisci la chiave TomTom in "Cerca"'); return; }
   showTraffic = !showTraffic; store.set('traffic', showTraffic); e.currentTarget.classList.toggle('on', showTraffic); setTrafficLayer(); });
 $('voice').classList.toggle('on', voiceOn);
+$('tilt').classList.toggle('on', pitched);
+$('mode').classList.toggle('on', headingUp);
 $('traf').classList.toggle('on', showTraffic && !!ttKey);
 renderFavs();
 if (!places.home && !places.work) $('quick').style.display = 'none';
