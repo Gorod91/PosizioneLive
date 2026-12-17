@@ -189,15 +189,15 @@ body.nav #toast{top:auto;bottom:calc(140px + env(safe-area-inset-bottom))}
 #setting-for button{background:#fff;color:var(--blue);min-height:40px}
 .hdr{display:flex;justify-content:space-between;align-items:center}
 .hdr button{background:none;font-size:13px;min-height:32px;opacity:.9;color:#7fb0ff}
-#favs{display:grid;gap:6px}
-.fav{display:flex;align-items:center;gap:10px}
-.fav b{width:62px}
-.fav span{flex:1;opacity:.75;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fav button{min-height:40px;font-size:14px}
+#chips{display:flex;gap:8px;margin-top:10px}
+#chips button{display:flex;align-items:center;gap:6px;min-height:40px;font-size:15px;padding:0 14px;border-radius:20px}
+#chips svg{width:18px;height:18px;fill:currentColor}
+#chips button.unset{opacity:.55;font-weight:500}
+#shint{margin:0;opacity:.55;font-size:12px;text-align:center}
 #quick{display:flex;gap:12px;justify-content:center}
 #quick button{display:flex;align-items:center;gap:8px;height:64px;font-size:20px;padding:0 26px}
 #quick button.unset{display:none}
-@media (prefers-reduced-motion:reduce){#sheet,#sheet.open{transition:none}}
+@media (prefers-reduced-motion:reduce){#sheet,#sheet.open,#prefs,#prefs.open{transition:none}}
 #sbar{display:flex;gap:8px}
 #q{flex:1;font:16px Figtree,system-ui,sans-serif;background:#1d232d;color:#fff;border:0;border-radius:14px;padding:0 14px;min-height:48px;-webkit-user-select:text;user-select:text}
 #results{flex:1;overflow-y:auto;margin:10px 0;-webkit-overflow-scrolling:touch}
@@ -206,12 +206,41 @@ body.nav #toast{top:auto;bottom:calc(140px + env(safe-area-inset-bottom))}
 .res small{opacity:.65}
 .res:active{background:#1d232d}
 .hdr{font-size:13px;opacity:.6;margin:12px 8px 4px}
-#settings{border-top:1px solid #2a313d;padding-top:10px;display:grid;gap:8px;font-size:14px}
-#settings label{display:flex;gap:10px;align-items:center}
-#key{flex:1;font:16px Figtree,system-ui,sans-serif;background:#1d232d;color:#fff;border:0;border-radius:12px;padding:0 12px;min-height:44px;-webkit-user-select:text;user-select:text}
-#settings input[type=checkbox]{width:22px;height:22px}
-#settings select{font:16px Figtree,system-ui,sans-serif;background:#1d232d;color:#fff;border:0;border-radius:12px;padding:0 10px;min-height:44px;flex:1}
-#settings p{margin:0;opacity:.6;font-size:12px}
+/* ---- impostazioni ---- */
+#prefs{position:fixed;inset:0;background:var(--bg);z-index:6;display:flex;flex-direction:column;transform:translateX(100%);visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s .28s;
+       padding:calc(12px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+#prefs.open{transform:none;visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+#sheet{z-index:7}
+#phead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+#phead h2{margin:0;font-size:24px;font-weight:800}
+#pdone{background:var(--blue);padding:0 22px}
+#pbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;gap:14px;align-content:start;padding-bottom:6px}
+@media (orientation:landscape){#pbody{grid-template-columns:1fr 1fr;gap:14px 18px}}
+.grp{display:grid;gap:2px;align-content:start}
+.grp h3{margin:6px 6px 4px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.55}
+.card{background:var(--panel);border-radius:16px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;min-height:56px;padding:6px 14px;border-top:1px solid #232a35}
+.row:first-child{border-top:0}
+.row svg.ic{width:22px;height:22px;fill:currentColor;flex:none;opacity:.85}
+.row .t{flex:1;min-width:0}
+.row .t b{display:block;font-weight:700}
+.row .t small{display:block;opacity:.6;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row button{min-height:38px;font-size:14px;padding:0 14px;border-radius:19px}
+.row button.del{background:none;color:#ff6b62}
+label.row{cursor:pointer}
+/* interruttore stile iOS */
+.sw{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:51px;height:31px;margin:0;border-radius:16px;background:#3a4250;transition:background .2s;cursor:pointer}
+.sw::after{content:'';position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.3);transition:transform .2s}
+.sw:checked{background:var(--green)}
+.sw:checked::after{transform:translateX(20px)}
+/* tema: controllo a segmenti */
+#themeseg{display:flex;gap:4px;padding:4px;margin:6px 14px 12px;background:#0e1116;border-radius:12px}
+#themeseg button{flex:1;min-height:36px;font-size:14px;border-radius:9px;background:none;opacity:.75}
+#themeseg button.on{background:var(--btn);opacity:1}
+#key{width:100%;box-sizing:border-box;font:16px Figtree,system-ui,sans-serif;background:#0e1116;color:#fff;border:0;border-radius:12px;padding:0 12px;min-height:44px;-webkit-user-select:text;user-select:text}
+.keyrow{display:grid;gap:6px;padding:12px 14px}
+.keyrow .st{font-size:13px;opacity:.7}
+.keyrow .st.ok{color:#3ddc84;opacity:1}
 
 #start{position:fixed;inset:0;display:grid;place-content:center;gap:16px;text-align:center;padding:24px;background:var(--bg);z-index:8}
 #start h1{font-size:44px;line-height:1.05;margin:0;font-weight:800}
@@ -249,9 +278,10 @@ body.nav #toast{top:auto;bottom:calc(140px + env(safe-area-inset-bottom))}
 <div id="fab">
   <button id="overview" title="Panoramica del percorso" aria-label="Panoramica del percorso"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zm0 2.2 6 2v11.6l-6-2V6.2z"/></svg></button>
   <button id="voice" title="Voce" aria-label="Voce"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zm12 .5a4 4 0 0 1 0 5M18 7a7 7 0 0 1 0 10" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
-  <button id="traf" title="Traffico" aria-label="Traffico"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="20" rx="3"/><circle cx="12" cy="7" r="1.8" fill="#e6261f"/><circle cx="12" cy="12" r="1.8" fill="#ffc400"/><circle cx="12" cy="17" r="1.8" fill="#00a05a"/></svg></button>
   <button id="mode" class="on" title="Mappa orientata" aria-label="Mappa orientata o nord in alto"><svg viewBox="0 0 24 24"><path d="M12 2l5 18-5-4-5 4z"/></svg></button>
   <button id="tilt" title="Vista 3D" aria-label="Vista 3D">3D</button>
+  <button id="zoomlv" title="Zoom di navigazione" aria-label="Zoom di navigazione"></button>
+  <button id="gear" title="Impostazioni" aria-label="Impostazioni"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.5 7.5 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.5 7.5 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.5 7.5 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.5 7.5 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
 </div>
 
 <button id="recenter"><svg viewBox="0 0 24 24"><path d="M12 2l6 18-6-4-6 4z"/></svg>Ricentra</button>
@@ -272,14 +302,37 @@ body.nav #toast{top:auto;bottom:calc(140px + env(safe-area-inset-bottom))}
 <div id="sheet">
   <div id="sbar"><input id="q" type="search" placeholder="Cerca indirizzo o luogo" autocomplete="off" enterkeyhint="search"><button id="close">Chiudi</button></div>
   <div id="setting-for"></div>
+  <div id="chips"><button data-go="home"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/></svg>Casa</button><button data-go="work"><svg viewBox="0 0 24 24"><path d="M9 4h6v3h6v13H3V7h6zm2 3h2V6h-2z"/></svg>Lavoro</button></div>
   <div id="results"></div>
-  <div id="settings">
-    <div id="favs"></div>
-    <label>Chiave TomTom <input id="key" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="incolla qui la chiave API"></label>
-    <label><input id="tolls" type="checkbox"> Evita pedaggi</label>
-    <label><input id="showsearch" type="checkbox"> Mostra A* mentre cerca il percorso</label>
-    <label>Tema mappa <select id="theme"><option value="auto">Automatico (come l'iPhone)</option><option value="light">Chiaro</option><option value="dark">Scuro</option></select></label>
-    <p>Puoi anche tenere premuto un punto sulla mappa per navigare fin lì.</p>
+  <p id="shint">Puoi anche tenere premuto un punto sulla mappa per navigare fin lì.</p>
+</div>
+
+<div id="prefs" role="dialog" aria-label="Impostazioni">
+  <div id="phead"><h2>Impostazioni</h2><button id="pdone">Fine</button></div>
+  <div id="pbody">
+    <div class="grp">
+      <h3>Luoghi preferiti</h3>
+      <div class="card" id="favs"></div>
+      <h3>Percorso</h3>
+      <div class="card">
+        <label class="row"><span class="t"><b>Evita pedaggi</b><small>Niente autostrade a pagamento</small></span><input id="tolls" class="sw" type="checkbox"></label>
+        <label class="row"><span class="t"><b>Mostra A* al lavoro</b><small>Animazione della ricerca, solo da fermo</small></span><input id="showsearch" class="sw" type="checkbox"></label>
+      </div>
+    </div>
+    <div class="grp">
+      <h3>Mappa</h3>
+      <div class="card">
+        <div class="row" style="border:0;min-height:40px"><span class="t"><b>Tema</b></span></div>
+        <div id="themeseg"><button data-theme="auto">Automatico</button><button data-theme="light">Chiaro</button><button data-theme="dark">Scuro</button></div>
+      </div>
+      <h3>Traffico TomTom</h3>
+      <div class="card"><div class="keyrow">
+        <input id="key" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Incolla qui la chiave API">
+        <span class="st" id="keyst"></span>
+      </div></div>
+      <h3>Dati</h3>
+      <div class="card"><div class="row"><span class="t"><b>Cronologia ricerche</b><small id="histn"></small></span><button id="clearhist" class="del">Cancella</button></div></div>
+    </div>
   </div>
 </div>
 
@@ -304,7 +357,7 @@ const store = {
   set(k, v){ try { localStorage.setItem('nav_'+k, JSON.stringify(v)); } catch(_) {} }
 };
 let ttKey = store.get('key', ''), voiceOn = store.get('voice', true), avoidTolls = store.get('tolls', false),
-    showTraffic = store.get('traffic', true), showSearch = store.get('showSearch', true), history = store.get('history', []),
+    showSearch = store.get('showSearch', true), history = store.get('history', []),
     places = store.get('places', {home:null, work:null});
 const PLACE_NAME = {home:'Casa', work:'Lavoro'};
 let setMode = null;       // 'home' | 'work' mentre si imposta un preferito
@@ -359,6 +412,9 @@ let fix = null, shown = null, shownHdg = 0, compass = null;
 let camBearing = 0, camPitch = 0, camZoom = 17;
 // 3D e orientamento: restano come li ha lasciati l'utente (anche tra una navigazione e l'altra e alla riapertura)
 let follow = true, headingUp = store.get('headingUp', true), pitched = store.get('pitched', true);
+// zoom in navigazione: 3 livelli (0 normale, 1 da vicino, -1 da lontano), spostano lo zoom automatico legato alla velocità
+let navZoom = store.get('navZoom', 0);
+const NAV_ZOOM_OFS = {'-1': -1.3, '0': 0, '1': 1};
 let touching = 0, lastInteract = 0, overview = false;       // dito sulla mappa, ultimo tocco, panoramica del percorso
 let blend = 1, blendFrom = null, camPad = {top:0, bottom:0, left:0, right:0};
 let lastFrame = performance.now(), wake = null, marker, destMarker = null, map;
@@ -372,7 +428,7 @@ function setTrafficLayer() {
   if (!map.isStyleLoaded()) return;
   if (map.getLayer('traffic')) map.removeLayer('traffic');
   if (map.getSource('traffic')) map.removeSource('traffic');
-  if (!ttKey || !showTraffic) return;
+  if (!ttKey) return;
   map.addSource('traffic', {type:'vector', tiles: trafficTiles(), minzoom: 0, maxzoom: 22});
   map.addLayer({id:'traffic', type:'line', source:'traffic', 'source-layer':'Traffic flow',
     filter: ['<', ['to-number', ['get','traffic_level'], 1], 0.85],
@@ -1605,7 +1661,7 @@ function frame(now) {
       const kk = 1 - Math.exp(-dt/0.45);
       camBearing = (camBearing + angDiff(camBearing, headingUp ? shownHdg : 0)*kk + 360) % 360;
       camPitch += ((pitched ? 55 : 0) - camPitch)*kk;
-      if (nav) { const v = fix.speed || 0; const zt = v < 8 ? 17.2 : v < 17 ? 16.6 : v < 25 ? 15.9 : 15.2; camZoom += (zt - camZoom)*(1 - Math.exp(-dt/1.5)); }
+      if (nav) { const v = fix.speed || 0; const zt = (v < 8 ? 17.2 : v < 17 ? 16.6 : v < 25 ? 15.9 : 15.2) + NAV_ZOOM_OFS[navZoom]; camZoom += (zt - camZoom)*(1 - Math.exp(-dt/1.5)); }
       const c = map.getContainer(), h = c.clientHeight, land = c.clientWidth > h;
       const side = $('side').getBoundingClientRect(), turn = $('turn').getBoundingClientRect(), hud = $('hud').getBoundingClientRect();
       const pad = land
@@ -1671,19 +1727,35 @@ let shownItems = [];
 function renderResults(items, title, clearable = false) {
   shownItems = items;
   const near = fix ? fix.p : null;
-  $('results').innerHTML = (items.length ? `<div class="hdr">${esc(title)}${clearable ? '<button id="clearh">Cancella</button>' : ''}</div>` : '') + items.map((x, i) =>
+  $('results').innerHTML = (items.length ? `<div class="hdr">${esc(title)}</div>` : '') + items.map((x, i) =>
     `<button class="res" data-i="${i}"><b>${esc(x.name || 'Senza nome')}</b><small>${esc(x.sub || '')}${near ? ' · ' + fmtDist(dist(near, x.p)) : ''}</small></button>`).join('');
 }
 const showHistory = () => { renderResults(history, 'Cronologia', true);
   if (!history.length) $('results').innerHTML = '<div class="hdr">Nessuna ricerca recente</div>'; };
+const PLACE_ICON = {home: '<svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/></svg>', work: '<svg viewBox="0 0 24 24"><path d="M9 4h6v3h6v13H3V7h6zm2 3h2V6h-2z"/></svg>'};
 function renderFavs() {
-  $('favs').innerHTML = ['home','work'].map(k => `<div class="fav"><b>${PLACE_NAME[k]}</b><span>${esc(places[k] ? (places[k].sub || places[k].name) : 'non impostato')}</span>`
-    + `<button data-set="${k}">${places[k] ? 'Cambia' : 'Imposta'}</button></div>`).join('');
+  $('favs').innerHTML = ['home','work'].map(k => `<div class="row"><svg class="ic" viewBox="0 0 24 24">${PLACE_ICON[k].slice(PLACE_ICON[k].indexOf('<path'), -6)}</svg>`
+    + `<span class="t"><b>${PLACE_NAME[k]}</b><small>${esc(places[k] ? (places[k].sub || places[k].name) : 'Non impostato')}</small></span>`
+    + `<button data-set="${k}"${places[k] ? '' : ' class="on"'}>${places[k] ? 'Cambia' : 'Imposta'}</button></div>`).join('');
   for (const k of ['home','work']) for (const b of [$(k), $('go-' + k)]) b.classList.toggle('unset', !places[k]);
+  for (const b of document.querySelectorAll('#chips button')) b.classList.toggle('unset', !places[b.dataset.go]);
 }
+function renderPrefs() {
+  $('tolls').checked = avoidTolls; $('showsearch').checked = showSearch;
+  for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
+  if (document.activeElement !== $('key')) $('key').value = ttKey;
+  $('keyst').textContent = ttKey ? '✓ Chiave salvata: traffico sempre attivo sulla mappa e nel percorso' : 'Senza chiave: niente traffico, ricerca indirizzi con Photon';
+  $('keyst').classList.toggle('ok', !!ttKey);
+  $('histn').textContent = history.length ? `${history.length} ${history.length === 1 ? 'destinazione' : 'destinazioni'} recenti` : 'Vuota';
+  $('clearhist').disabled = !history.length; $('clearhist').style.opacity = history.length ? '' : '.35';
+  renderFavs();
+}
+function openPrefs() { renderPrefs(); $('prefs').classList.add('open'); }
+function closePrefs() { $('key').blur(); $('prefs').classList.remove('open'); }
 function openSheet(mode = null) {
   setMode = mode;
-  $('sheet').classList.add('open'); $('q').value = ''; $('key').value = ttKey; $('tolls').checked = avoidTolls; $('showsearch').checked = showSearch; $('theme').value = theme;
+  $('sheet').classList.add('open'); $('q').value = '';
+  $('chips').style.display = mode ? 'none' : '';
   $('setting-for').classList.toggle('on', !!mode);
   $('setting-for').innerHTML = mode ? `<span>Cerca l'indirizzo di ${PLACE_NAME[mode]}</span><button id="usehere">Posizione attuale</button>` : '';
   $('q').placeholder = mode ? `Indirizzo di ${PLACE_NAME[mode]}` : 'Cerca indirizzo o luogo';
@@ -1696,7 +1768,7 @@ function openSheet(mode = null) {
 function closeSheet() { $('sheet').classList.remove('open'); $('q').blur(); setMode = null; }
 function savePlace(kind, x) {
   places[kind] = {p: x.p, name: x.name, sub: x.sub || x.name}; store.set('places', places);
-  renderFavs(); toast(`${PLACE_NAME[kind]} salvata`);
+  renderPrefs(); if (places.home || places.work) $('quick').style.display = ''; toast(`${PLACE_NAME[kind]} salvata`);
   setTimeout(prefetchCommute, 3000);
 }
 function chooseDest(x) {
@@ -1769,7 +1841,6 @@ $('q').addEventListener('input', e => { clearTimeout(searchT); const q = e.targe
   if (q.length < 3) { showHistory(); return; } searchT = setTimeout(() => search(q), 350); });
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(searchT); const q = e.target.value.trim(); if (q) search(q); } });
 $('results').addEventListener('click', e => {
-  if (e.target.id === 'clearh') { history = []; store.set('history', history); showHistory(); return; }
   const b = e.target.closest('.res'); if (b) chooseDest(shownItems[+b.dataset.i]); });
 $('setting-for').addEventListener('click', e => {
   if (e.target.id !== 'usehere') return;
@@ -1777,9 +1848,30 @@ $('setting-for').addEventListener('click', e => {
   const k = setMode; closeSheet(); savePlace(k, {p: fix.p.slice(), name: 'Posizione salvata', sub: `${fix.p[0].toFixed(5)}, ${fix.p[1].toFixed(5)}`});
 });
 $('favs').addEventListener('click', e => { const k = e.target.dataset?.set; if (k) openSheet(k); });
-$('key').addEventListener('change', e => { ttKey = e.target.value.trim(); store.set('key', ttKey); if (graph) graph.trafficAt = 0; setTrafficLayer(); toast(ttKey ? 'Chiave salvata' : 'Chiave rimossa'); });
+$('key').addEventListener('change', e => { ttKey = e.target.value.trim(); store.set('key', ttKey); if (graph) graph.trafficAt = 0; setTrafficLayer(); renderPrefs(); toast(ttKey ? 'Chiave salvata' : 'Chiave rimossa'); });
 $('tolls').addEventListener('change', e => { avoidTolls = e.target.checked; store.set('tolls', avoidTolls); });
-$('theme').addEventListener('change', e => { theme = e.target.value; store.set('theme', theme); darkFailed = false; applyTheme(); });
+$('themeseg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  theme = b.dataset.theme; store.set('theme', theme); darkFailed = false; applyTheme(); renderPrefs(); });
+$('gear').addEventListener('click', openPrefs);
+// lente: normale → da vicino → da lontano → normale
+const ZOOM_NAME = {'0': 'normale', '1': 'da vicino', '-1': 'da lontano'};
+function renderZoomBtn() {
+  const sym = navZoom === 1 ? '<path d="M10 7v6M7 10h6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'
+            : navZoom === -1 ? '<path d="M7 10h6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' : '<circle cx="10" cy="10" r="1.6"/>';
+  $('zoomlv').innerHTML = `<svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m14.6 14.6 5.4 5.4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>${sym}</svg>`;
+  $('zoomlv').classList.toggle('on', navZoom !== 0);
+  $('zoomlv').setAttribute('aria-label', 'Zoom di navigazione: ' + ZOOM_NAME[navZoom]);
+}
+$('zoomlv').addEventListener('click', () => {
+  navZoom = navZoom === 0 ? 1 : navZoom === 1 ? -1 : 0; store.set('navZoom', navZoom); renderZoomBtn();
+  toast('Zoom ' + ZOOM_NAME[navZoom] + (nav ? '' : ' (vale in navigazione)'));
+  if (nav && !follow && !overview) recenter();
+});
+renderZoomBtn();
+$('pdone').addEventListener('click', closePrefs);
+$('clearhist').addEventListener('click', () => { history = []; store.set('history', history); renderPrefs(); toast('Cronologia cancellata'); });
+$('chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.go;
+  if (places[k]) { closeSheet(); goPlace(k); } else openSheet(k); });
 $('showsearch').addEventListener('change', e => { showSearch = e.target.checked; store.set('showSearch', showSearch); });
 $('askgo').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); if (pending) chooseDest(pending); pending = null; });
 $('askno').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); pending = null; });
@@ -1793,12 +1885,9 @@ $('mode').addEventListener('click', e => { headingUp = !headingUp; store.set('he
 $('tilt').addEventListener('click', e => { pitched = !pitched; store.set('pitched', pitched); e.currentTarget.classList.toggle('on', pitched);
   if (!follow) { lastInteract = performance.now(); map.easeTo({pitch: pitched ? 55 : 0, duration: 500}); } });
 $('voice').addEventListener('click', e => { voiceOn = !voiceOn; store.set('voice', voiceOn); e.currentTarget.classList.toggle('on', voiceOn); if (!voiceOn) speechSynthesis?.cancel(); });
-$('traf').addEventListener('click', e => { if (!ttKey) { toast('Inserisci la chiave TomTom in "Cerca"'); return; }
-  showTraffic = !showTraffic; store.set('traffic', showTraffic); e.currentTarget.classList.toggle('on', showTraffic); setTrafficLayer(); });
 $('voice').classList.toggle('on', voiceOn);
 $('tilt').classList.toggle('on', pitched);
 $('mode').classList.toggle('on', headingUp);
-$('traf').classList.toggle('on', showTraffic && !!ttKey);
 renderFavs();
 // navigazione interrotta da un aggiornamento: si riparte da soli verso la stessa destinazione
 {
@@ -1824,7 +1913,7 @@ const BUILD = (document.querySelector('meta[name="app-version"]') || {}).content
 // Mai ricaricare mentre si naviga, si calcola un percorso o si scrive nella ricerca.
 // Mai ricaricare mentre si calcola un percorso, si scrive nella ricerca o a meno di 400 m da una svolta.
 // In navigazione si può: la destinazione viene salvata e la navigazione riparte da sola dopo l'aggiornamento.
-const busyNow = () => busy || $('sheet').classList.contains('open') || $('ask').style.display === 'flex'
+const busyNow = () => busy || $('sheet').classList.contains('open') || $('prefs').classList.contains('open') || $('ask').style.display === 'flex'
   || (nav && (nav.rerouting || (nav.man[nav.k] && nav.man[nav.k].kind !== 'arrive' && nav.man[nav.k].s - nav.s < 400)));
 $('ver').textContent = 'v ' + BUILD;
 function saveResume() { if (nav) store.set('resume', {dest: {p: nav.dest.p, name: nav.dest.name, sub: nav.dest.sub}, at: Date.now()}); }
