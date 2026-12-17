@@ -397,8 +397,15 @@ function initMap() {
       const set = (id, k, v) => { try { map.setPaintProperty(id, k, v); } catch (_) {} };
       for (const L of map.getStyle().layers) {
         const sl = L['source-layer'];
-        if (sl === 'transportation' && L.type === 'line' && /casing/.test(L.id)) set(L.id, 'line-color', dark ? '#9aa4b2' : '#2f353d');
-        else if (dark) continue;
+        if (sl === 'transportation' && L.type === 'line' && /casing/.test(L.id)) set(L.id, 'line-color', dark ? '#14171c' : '#2f353d');
+        else if (dark) {
+          // tema scuro: strade schiarite su tre livelli, così anche le vie secondarie danno orientamento
+          if (sl === 'transportation' && L.type === 'line' && !/rail|path|track|ferry|aerialway|pier|bridge_rail/.test(L.id)) {
+            const c = /motorway|trunk/.test(L.id) ? '#c9cfd8' : /primary|secondary|tertiary|major/.test(L.id) ? '#a3abb7' : '#7c8592';
+            set(L.id, 'line-color', c);
+          }
+          continue;
+        }
         else if (L.type === 'background') set(L.id, 'background-color', '#d3cec5');
         else if ((sl === 'landuse' || sl === 'landcover' || sl === 'park') && L.type === 'fill') set(L.id, 'fill-opacity', .35);
         else if (sl === 'building' && L.type === 'fill') { set(L.id, 'fill-color', '#bdb7ad'); set(L.id, 'fill-outline-color', '#aea79c'); }
