@@ -2383,6 +2383,24 @@ function onOrient(e) {
 }
 
 // ================= animazione =================
+// zoom in guida come Waze: sui rettilinei si allontana quanto basta per vedere fino alla prossima svolta,
+// ma mai più lontano di MAX_ZOOM_OUT livelli rispetto allo zoom legato alla velocità (e mai sotto 14,3)
+const MAX_ZOOM_OUT = 1.8, ZOOM_FLOOR = 14.3;
+function navZoomTarget(v, c) {
+  const zSpeed = v < 8 ? 17.2 : v < 17 ? 16.6 : v < 25 ? 15.9 : 15.2;
+  let z = zSpeed;
+  const m = nav && !nav.rerouting && nav.man && nav.man[nav.k];
+  if (m) {
+    const d = Math.max(0, m.s - nav.s);
+    // pixel di mappa davanti a te (il segnaposto sta circa a 2/3 dello schermo); in 3D si vede circa il doppio
+    const h = c.clientHeight, ahead = Math.max(120, (headingUp ? 0.62 : 0.45) * h - 40) * (pitched ? 1.8 : 1);
+    const want = d * 1.15 + 40;                               // la svolta con un po' di margine oltre
+    const lat = (fix ? fix.p[0] : 45) * D2R;
+    const zFit = Math.log2(40075016.686 * Math.cos(lat) * ahead / (512 * want));
+    z = Math.min(zSpeed, Math.max(zFit, zSpeed - MAX_ZOOM_OUT, ZOOM_FLOOR));
+  }
+  return z + NAV_ZOOM_OFS[navZoom];
+}
 function frame(now) {
   const dt = Math.min((now - lastFrame)/1000, .1); lastFrame = now;
   if (fix && shown) {
@@ -2407,7 +2425,11 @@ function frame(now) {
       const kk = 1 - Math.exp(-dt/0.45);
       camBearing = (camBearing + angDiff(camBearing, headingUp ? shownHdg : 0)*kk + 360) % 360;
       camPitch += ((pitched ? 55 : 0) - camPitch)*kk;
-      if (nav) { const v = fix.speed || 0; const zt = (v < 8 ? 17.2 : v < 17 ? 16.6 : v < 25 ? 15.9 : 15.2) + NAV_ZOOM_OFS[navZoom]; camZoom += (zt - camZoom)*(1 - Math.exp(-dt/1.5)); }
+      if (nav) {
+        const zt = navZoomTarget(fix.speed || 0, map.getContainer());
+        // si allontana con calma, si avvicina un po' più svelto quando la svolta arriva
+        camZoom += (zt - camZoom)*(1 - Math.exp(-dt/(zt < camZoom ? 2.5 : 1.2)));
+      }
       const c = map.getContainer(), h = c.clientHeight, land = c.clientWidth > h;
       const side = $('side').getBoundingClientRect(), turn = $('turn').getBoundingClientRect(), hud = $('hud').getBoundingClientRect();
       const pad = land
