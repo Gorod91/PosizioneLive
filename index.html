@@ -121,9 +121,24 @@ body.nav #overview{display:grid!important}
 #planfoot button{min-height:40px;font-size:14px}
 @media (orientation:landscape){#plan{left:calc(50% + var(--side)/2)}}
 @media (prefers-reduced-motion:reduce){#recenter,#arrive,#turn,#tbar,#plan{transition:none}#turn.reroute #ticon{animation:none}#plansteps li.run .ic{animation:none}}
+/* striscia del traffico: i prossimi 50 km (o fino all'arrivo), tu a sinistra */
+#strip{position:fixed;left:12px;right:12px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:2;background:#151a22e8;border-radius:14px;padding:7px 12px 6px;display:none;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+body.nav #strip.on{display:block}
+#striplabel{font-weight:800;font-size:15px;margin-bottom:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#striplabel b{color:#ff5a4f}#striplabel em{font-style:normal;color:#ffb340}#striplabel i{font-style:normal;color:#5fd99a}
+#stripbar{position:relative;height:12px;border-radius:6px;background:#2fbf71}
+#stripme{position:absolute;left:-3px;top:50%;width:16px;height:16px;margin-top:-8px;border-radius:50%;background:#0a5cff;border:3px solid #fff;box-sizing:border-box}
+#stripscale{display:flex;justify-content:space-between;font-size:11px;opacity:.7;margin-top:3px;font-variant-numeric:tabular-nums}
+body.nav #recenter{bottom:calc(160px + env(safe-area-inset-bottom))}
+body.nav #gps{bottom:calc(160px + env(safe-area-inset-bottom))}
+@media (orientation:landscape){
+  #strip{left:calc(var(--side) + env(safe-area-inset-left) + 118px);right:calc(72px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom))}
+  body.nav #recenter{bottom:calc(92px + env(safe-area-inset-bottom))}
+  body.nav #gps{bottom:calc(96px + env(safe-area-inset-bottom))}
+}
 #ver{position:fixed;top:calc(4px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));z-index:9;font:600 11px Figtree,system-ui,sans-serif;color:#fff;background:#0009;padding:2px 7px;border-radius:8px;pointer-events:none;font-variant-numeric:tabular-nums}
 #toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);background:#000c;padding:10px 16px;border-radius:12px;font-weight:700;display:none;z-index:4;max-width:90vw;text-align:center}
-body.nav #toast{top:auto;bottom:calc(100px + env(safe-area-inset-bottom))}
+body.nav #toast{top:auto;bottom:calc(170px + env(safe-area-inset-bottom))}
 #ask{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--panel);padding:12px;border-radius:16px;display:none;gap:10px;align-items:center;z-index:4;box-shadow:0 6px 20px rgba(0,0,0,.4)}
 #ask span{font-weight:700;padding:0 6px;max-width:52vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pin{width:34px;height:46px;pointer-events:none}
@@ -249,6 +264,7 @@ body.nav #toast{top:auto;bottom:calc(100px + env(safe-area-inset-bottom))}
   <div><b>Sei arrivato</b><span id="arrname"></span></div><button id="arrok">OK</button></div>
 <div id="toast"></div>
 <div id="ver"></div>
+<div id="strip" aria-label="Traffico lungo il percorso"><div id="striplabel"></div><div id="stripbar"><i id="stripme"></i></div><div id="stripscale"><span>tu</span><span id="stripend"></span></div></div>
 <div id="ask"><span id="asktext">Navigare fino a qui?</span><button id="askgo" class="on">Vai</button><button id="askno">Annulla</button></div>
 
 <div id="sheet">
@@ -1263,7 +1279,9 @@ function startNav(dest, res) {
   nav = {dest, pts, cum, ct, path: res.path, total: cum[cum.length-1], man: buildManeuvers(g, res.path, cum), k: 1, seg: 0, s: 0, off: 0, lastRoute: Date.now(),
          // per ogni tratto: livello di traffico (h coda, s rallentato) e limite di velocità della strada
          cls: res.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : ''),
-         lim: res.path.map(e => g.ways[g.eway[e]].limit), drawnSeg: -1};
+         lim: res.path.map(e => g.ways[g.eway[e]].limit), drawnSeg: -1,
+         // secondi persi per il traffico su ogni tratto (tempo col traffico − tempo a strada libera)
+         delay: res.path.map(e => g.elen[e] / (g.espd[e] * (g.fac[e] || 1)) - g.elen[e] / g.espd[e])};
   drawRoute(true);
   if (destMarker) destMarker.remove();
   destMarker = new maplibregl.Marker({color:'#e6261f'}).setLngLat([dest.p[1], dest.p[0]]).addTo(map);
@@ -1295,6 +1313,8 @@ async function refreshTrafficNav() {
     nav.path.forEach((e, i) => ct.push(ct[ct.length - 1] + edgeTime(g, e) + (i ? turnCost(g, nav.path[i - 1], e) : 0)));
     nav.ct = ct;
     nav.cls = nav.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : '');
+    nav.delay = nav.path.map(e => g.elen[e] / (g.espd[e] * (g.fac[e] || 1)) - g.elen[e] / g.espd[e]);
+    nav.stripS = -1e9;
     drawRoute(true);
     const q = pointAt(nav.s), remaining = ct[ct.length - 1] - (ct[q.i] + (ct[q.i + 1] - ct[q.i] || 0) * q.t);
     // percorso alternativo dalla posizione attuale
@@ -1334,6 +1354,42 @@ function drawRoute(force) {
   }
   src.setData({type:'FeatureCollection', features: feats});
 }
+// striscia del traffico: finestra dei prossimi 50 km (o fino all'arrivo), a tratti colorati, e la prossima coda
+function drawStrip(sNow) {
+  const el = $('strip');
+  const hasTraffic = ttKey && graph && graph.trafficAt;
+  el.classList.toggle('on', !!hasTraffic);
+  if (!hasTraffic || !nav) return;
+  const W = Math.min(50000, nav.total - sNow);
+  if (W < 50) return;
+  const col = {h: '#e6261f', s: '#ff9500', '': '#2fbf71'};
+  const stops = []; let i = Math.max(0, nav.dispI ?? nav.seg);
+  let runC = null, runStart = 0;
+  const pct = x => Math.max(0, Math.min(100, (x - sNow) / W * 100)).toFixed(2) + '%';
+  // prossima coda: primo tratto rallentato o in coda (almeno 100 m) davanti a te
+  let jam = null;
+  for (; i < nav.pts.length - 1 && nav.cum[i] < sNow + W; i++) {
+    const c = nav.cls[i] || '', a = Math.max(nav.cum[i], sNow);
+    if (c !== runC) { if (runC !== null) stops.push(`${col[runC]} ${pct(runStart)} ${pct(a)}`); runC = c; runStart = a; }
+    if (c) {
+      if (!jam) jam = {start: a, end: nav.cum[i + 1], delay: 0, c, closed: false};
+      if (!jam.closed) { jam.end = nav.cum[i + 1]; jam.delay += nav.delay[i] || 0; if (c === 'h') jam.c = 'h'; }
+    } else if (jam && !jam.closed) { if (jam.end - jam.start < 100) jam = null; else jam.closed = true; }
+  }
+  if (runC !== null) stops.push(`${col[runC]} ${pct(runStart)} ${pct(sNow + W)}`);
+  $('stripbar').style.background = stops.length ? `linear-gradient(90deg, ${stops.join(', ')})` : col[''];
+  $('stripend').textContent = W < 50000 ? 'arrivo' : '50 km';
+  const scope = W < 50000 ? "fino all'arrivo" : 'nei prossimi 50 km';
+  let html;
+  if (jam && jam.end - jam.start >= 100) {
+    const what = jam.c === 'h' ? 'Coda' : 'Rallentamento', tag = jam.c === 'h' ? 'b' : 'em';
+    const min = Math.max(1, Math.round(jam.delay / 60)), len = fmtDist(jam.end - jam.start);
+    html = jam.start - sNow < 30
+      ? `<${tag}>${what}</${tag}> per ancora ${len} · +${min} min`
+      : `<${tag}>${what}</${tag}> tra ${fmtDist(jam.start - sNow)} · ${len} · +${min} min`;
+  } else html = `<i>Strada libera</i> ${scope}`;
+  $('striplabel').innerHTML = html;   // solo numeri e testi fissi dell'app
+}
 // a ogni fotogramma: proietta la freccia sul percorso e disegna il pezzetto da lì al punto successivo
 function updateRouteHead() {
   const src = map.getSource('route-head');
@@ -1349,6 +1405,8 @@ function updateRouteHead() {
   if (!best) return;
   const a = pts[best.i], b = pts[best.i + 1], p = [a[0] + (b[0] - a[0]) * best.t, a[1] + (b[1] - a[1]) * best.t];
   if (best.i !== nav.dispI) { nav.dispI = best.i; drawRoute(true); }
+  const sNow = nav.cum[best.i] + (nav.cum[best.i + 1] - nav.cum[best.i]) * best.t;
+  if (Math.abs(sNow - (nav.stripS ?? -1e9)) > 20) { nav.stripS = sNow; drawStrip(sNow); }
   src.setData({type:'Feature', properties:{c: nav.cls[best.i] || ''}, geometry:{type:'LineString', coordinates:[[p[1], p[0]], [b[1], b[0]]]}});
   src._headOn = true;
 }
