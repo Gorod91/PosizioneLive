@@ -222,6 +222,19 @@ body.nav #toast{top:auto;bottom:calc(140px + env(safe-area-inset-bottom))}
 .res small{opacity:.65}
 .res:active{background:#1d232d}
 .hdr{font-size:13px;opacity:.6;margin:12px 8px 4px}
+/* ---- avviso statistiche (prima apertura) ---- */
+#statsintro{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;
+  padding:calc(12px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+#statsintro.show{display:flex}
+#statsintro .box{background:var(--panel);border-radius:20px;padding:18px 20px;max-width:620px;max-height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#statsintro h2{margin:0 0 8px;font-size:21px;font-weight:800}
+#statsintro p{margin:0 0 8px;font-size:15px}
+#statsintro ul{margin:0 0 8px;padding-left:20px;font-size:14px;opacity:.85}
+#statsintro .small{font-size:13px;opacity:.65}
+#statsintro .btns{display:flex;gap:10px;margin-top:10px}
+#statsintro .btns button{flex:1}
+.card .note{margin:0;padding:4px 14px 12px;font-size:12px;opacity:.55}
+.row button+button{margin-left:-4px}
 /* ---- impostazioni ---- */
 #prefs{position:fixed;inset:0;background:var(--bg);z-index:6;display:flex;flex-direction:column;transform:translateX(100%);visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s .28s;
        padding:calc(12px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
@@ -321,6 +334,21 @@ label.row{cursor:pointer}
 </div>
 <div id="ask"><span id="asktext">Navigare fino a qui?</span><button id="askgo" class="on">Vai</button><button id="askno">Annulla</button></div>
 
+<div id="statsintro" role="dialog" aria-modal="true" aria-labelledby="sihead">
+  <div class="box">
+    <h2 id="sihead">Statistiche anonime dei percorsi</h2>
+    <p>Mentre l'app è aperta, in navigazione o anche solo con la mappa, registra in forma anonima come scorre il traffico: velocità reale per strada e per ora, tempo per attraversare gli incroci, arrivo stimato contro arrivo reale. Serviranno a stimare meglio i tempi dei percorsi.</p>
+    <ul>
+      <li>Restano solo su questo telefono: nessun invio, nessun account.</li>
+      <li>Niente tracce né coordinate: solo medie per strada e incrocio, con giorno della settimana e ora.</li>
+      <li>I primi e gli ultimi 300 m di ogni viaggio non vengono salvati.</li>
+      <li>Con lo schermo spento o l'app in secondo piano iOS ferma il GPS, quindi lì non si registra.</li>
+    </ul>
+    <p class="small">Puoi spegnerla, esportare o cancellare i dati in Impostazioni › Statistiche dei percorsi.</p>
+    <div class="btns"><button id="siok" class="on">Va bene</button><button id="sino">Non registrare</button></div>
+  </div>
+</div>
+
 <div id="sheet">
   <div id="sbar"><input id="q" type="search" placeholder="Cerca indirizzo o luogo" autocomplete="off" enterkeyhint="search"><button id="close">Chiudi</button></div>
   <div id="setting-for"></div>
@@ -356,6 +384,12 @@ label.row{cursor:pointer}
       </div></div>
       <h3>Dati</h3>
       <div class="card"><div class="row"><span class="t"><b>Cronologia ricerche</b><small id="histn"></small></span><button id="clearhist" class="del">Cancella</button></div></div>
+      <h3>Statistiche dei percorsi</h3>
+      <div class="card">
+        <label class="row"><span class="t"><b>Registra statistiche anonime</b><small>Velocità per strada e ora, tempi agli incroci, arrivo stimato e reale. Solo sul telefono</small></span><input id="statson" class="sw" type="checkbox"></label>
+        <div class="row"><span class="t"><b>Dati raccolti</b><small id="statsn"></small></span><button id="statsexp">Esporta</button><button id="statsdel" class="del">Cancella</button></div>
+        <p class="note">Si registra solo con l'app aperta e lo schermo acceso: a schermo spento o con un'altra app davanti iOS ferma il GPS delle web app.</p>
+      </div>
     </div>
   </div>
 </div>
@@ -1045,27 +1079,28 @@ function parseLimit(ms) {
   return isNaN(v) ? 0 : v;
 }
 // costruisce la rete a pezzi: ogni ~35 ms lascia respirare lo schermo (animazioni, pulsante Annulla)
-async function buildGraph(json, onp = () => {}) {
+async function buildGraph(json, onp = () => {}, chk = () => prog.check()) {
   const els = json.elements, N = els.length;
   let tY = performance.now();
-  const breathe = async (i, base, span) => { if (performance.now() - tY > 35) { onp(base + span * i / N); await pause(); prog.check(); tY = performance.now(); } };
+  const breathe = async (i, base, span) => { if (performance.now() - tY > 35) { onp(base + span * i / N); await pause(); chk(); tY = performance.now(); } };
   const nodePos = new Map(), signals = new Set();
   for (let i = 0; i < N; i++) { const el = els[i]; if (!(i & 4095)) await breathe(i, 0, .2); if (el.type === 'node') {
     nodePos.set(el.id, [el.lat, el.lon]);
     if (el.tags && el.tags.highway === 'traffic_signals') signals.add(el.id);
   } }
-  const g = {lat:[], lon:[], adj:[], inc:[], deg:[], sig:[], efrom:[], eto:[], elen:[], espd:[], eway:[], fac:null, ebr:null,
+  // nid: id OpenStreetMap dei nodi, edir: 1 se il tratto va nel verso della strada OSM, -1 se al contrario (per le statistiche)
+  const g = {lat:[], lon:[], adj:[], inc:[], deg:[], sig:[], nid:[], efrom:[], eto:[], elen:[], espd:[], eway:[], edir:[], fac:null, ebr:null,
              ways:[], grid:new Map(), ban:new Map(), nRestr:0};
   const idx = new Map(), wayByOsm = new Map();
   const vid = id => {
     let v = idx.get(id); if (v !== undefined) return v;
     const p = nodePos.get(id); v = g.lat.length; idx.set(id, v);
-    g.lat.push(p[0]); g.lon.push(p[1]); g.adj.push([]); g.inc.push([]); g.deg.push(0); g.sig.push(signals.has(id) ? 1 : 0);
+    g.lat.push(p[0]); g.lon.push(p[1]); g.adj.push([]); g.inc.push([]); g.deg.push(0); g.sig.push(signals.has(id) ? 1 : 0); g.nid.push(id);
     const key = Math.floor(p[0]*200) + '_' + Math.floor(p[1]*200);
     let c = g.grid.get(key); if (!c) g.grid.set(key, c = []); c.push(v);
     return v;
   };
-  const addEdge = (a, b, l, s, w) => { const e = g.efrom.length; g.efrom.push(a); g.eto.push(b); g.elen.push(l); g.espd.push(s); g.eway.push(w); g.adj[a].push(e); g.inc[b].push(e); };
+  const addEdge = (a, b, l, s, w, d) => { const e = g.efrom.length; g.efrom.push(a); g.eto.push(b); g.elen.push(l); g.espd.push(s); g.eway.push(w); g.edir.push(d); g.adj[a].push(e); g.inc[b].push(e); };
   for (let i0 = 0; i0 < N; i0++) {
     const el = els[i0]; if (!(i0 & 1023)) await breathe(i0, .2, .6);
     if (el.type !== 'way' || !el.tags || !el.nodes) continue;
@@ -1077,7 +1112,7 @@ async function buildGraph(json, onp = () => {}) {
     if (t.oneway === '-1') { fwd = false; back = true; }
     const w = g.ways.length;
     wayByOsm.set(el.id, w);
-    g.ways.push({name: t.name || '', ref: t.ref || '', hw, round, toll: t.toll === 'yes', limit: parseLimit(t.maxspeed), minor: MINOR_HW.has(hw),
+    g.ways.push({id: el.id, name: t.name || '', ref: t.ref || '', hw, round, toll: t.toll === 'yes', limit: parseLimit(t.maxspeed), minor: MINOR_HW.has(hw),
                  ztl: t.ztl ? ztlRule(t.ztl) : null, zn: t.ztlz || ''});
     const sp = wayKmh(t) / 3.6;
     for (let i = 0; i < ns.length; i++) {
@@ -1085,8 +1120,8 @@ async function buildGraph(json, onp = () => {}) {
       if (i === 0) continue;
       const u = vid(ns[i-1]), l = dist([g.lat[u], g.lon[u]], [g.lat[v], g.lon[v]]);
       if (l < 0.01) continue;
-      if (fwd) addEdge(u, v, l, sp, w);
-      if (back) addEdge(v, u, l, sp, w);
+      if (fwd) addEdge(u, v, l, sp, w, 1);
+      if (back) addEdge(v, u, l, sp, w, -1);
     }
   }
   const E = g.efrom.length;
@@ -1894,7 +1929,7 @@ function navOnFix(f) {
   while (nav.k < nav.man.length - 1 && nav.man[nav.k].s <= nav.s + 4) nav.k++;
   const m = nav.man[nav.k], d = m.s - nav.s, v = f.speed || 0;
   if (m.kind === 'arrive' && (d < 25 || dist(f.p, nav.dest.p) < 25)) {
-    const name = nav.dest.name; speak('Sei arrivato a destinazione.'); endNav(); showArrived(name); return;
+    const name = nav.dest.name; speak('Sei arrivato a destinazione.'); stats.arrived(); endNav(); showArrived(name); return;
   }
   const far = v > 22 ? 1000 : v > 13 ? 500 : 250, near = Math.max(35, v * 7);
   if (!m.warned && d <= far && d > near * 2) { m.warned = true; speak(`Tra ${sayDist(d)}, ${m.text.charAt(0).toLowerCase() + m.text.slice(1)}.`); }
@@ -1905,6 +1940,258 @@ function navOnFix(f) {
   }
   updateTurn();
 }
+
+// ================= statistiche anonime dei percorsi =================
+// Con l'app aperta (in navigazione o no) ogni posizione GPS viene agganciata alla strada OpenStreetMap su cui sei.
+// Si salvano solo medie, sul telefono (IndexedDB "statistiche"), senza tracce né coordinate:
+//  - tratti:   velocità reale per strada OSM, verso, giorno della settimana e ora (con la velocità che l'app
+//              aveva previsto: limite/tipo di strada, TomTom e tempo stimato dal percorso)
+//  - incroci:  tempo per attraversare ogni incrocio (100 m prima → 30 m dopo) e tempo da fermo, per svolta
+//  - viaggi:   km, durata e soste di ogni viaggio; con la navigazione anche arrivo stimato contro arrivo reale
+// Il primo e l'ultimo tratto di ogni viaggio (300 m) non vengono mai salvati: non si ricava dove parti o arrivi.
+// iOS ferma il GPS delle web app a schermo spento o con l'app in secondo piano: lì la registrazione si interrompe.
+const stats = (() => {
+  const EDGE_MAX = 25, PRIV = 300, JUNC_IN = 100, JUNC_OUT = 30;
+  let on = store.get('statsOn', null);           // null = non ancora chiesto
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('statistiche', 1);
+    r.onupgradeneeded = () => { const db = r.result;
+      db.createObjectStore('tratti'); db.createObjectStore('incroci'); db.createObjectStore('viaggi', {autoIncrement: true}); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  // ---- scrittura a gruppi (ogni 30 s e quando l'app va in secondo piano) ----
+  let qT = new Map(), qI = new Map(), qV = [];
+  const addAgg = (q, key, base, fn) => { let x = q.get(key); if (!x) q.set(key, x = {base, d: []}); x.d.push(fn); };
+  async function flush() {
+    if (!qT.size && !qI.size && !qV.length) return;
+    const T = qT, I = qI, V = qV; qT = new Map(); qI = new Map(); qV = [];
+    try {
+      const db = await open();
+      await new Promise((res, rej) => {
+        const tx = db.transaction(['tratti', 'incroci', 'viaggi'], 'readwrite');
+        for (const [name, q] of [['tratti', T], ['incroci', I]]) {
+          const st = tx.objectStore(name);
+          for (const [k, x] of q) { const r = st.get(k); r.onsuccess = () => { const v = r.result || {...x.base}; for (const fn of x.d) fn(v); st.put(v, k); }; }
+        }
+        for (const v of V) tx.objectStore('viaggi').add(v);
+        tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+      });
+    } catch (_) {}
+    renderInfo();
+  }
+  setInterval(flush, 30000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { endTrip(); flush(); } });
+  addEventListener('pagehide', () => { endTrip(); flush(); });
+  const slot = () => { const d = new Date(); return {gs: d.getDay(), ora: d.getHours(), mese: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')}; };
+
+  // ---- viaggio in corso: i dati restano in attesa finché non sono a più di 300 m da partenza e posizione attuale ----
+  let trip = null;
+  function startTrip(f) { trip = {t0: f.t, tLast: f.t, d: 0, fermo: 0, wait: [], slot: slot(), navigato: false}; }
+  function keep(fn, cumStart) { if (trip) trip.wait.push({c0: cumStart, c1: trip.d, fn}); }
+  function release(final) {
+    if (!trip) return;
+    const lim = trip.d - PRIV;
+    trip.wait = trip.wait.filter(w => { if (w.c0 < PRIV) return false; if (w.c1 <= lim) { w.fn(); return false; } return !final; });
+  }
+  function endTrip() {
+    if (!trip) return;
+    endRun(); release(true);
+    const dur = (trip.tLast - trip.t0) / 1000;
+    if (trip.d > 1000 && dur > 120) qV.push({tipo: 'viaggio', ...trip.slot, km: +(trip.d / 1000).toFixed(1), minuti: +(dur / 60).toFixed(1),
+      kmh: Math.round(trip.d / dur * 3.6), fermo_min: +(trip.fermo / 60).toFixed(1), navigato: trip.navigato});
+    trip = null; run = null; prevE = -1; juncs = []; buf = [];
+  }
+  // ---- navigazione: arrivo stimato contro arrivo reale ----
+  let nt = null, lastNav = null;
+  function watchNav() {
+    if (nav === lastNav) return;
+    if (nav && nt && nt.dest === nav.dest.p) nt.ricalcoli++;
+    else if (nav) { closeNav(false); nt = {dest: nav.dest.p, t0: performance.now(), stimato: nav.ct[nav.ct.length - 1], km: nav.total / 1000, modo: nav.mode, ricalcoli: 0, slot: slot()}; }
+    else closeNav(false);
+    lastNav = nav;
+  }
+  function closeNav(arrivato) {
+    if (!nt) return;
+    const reale = (performance.now() - nt.t0) / 1000;
+    if (on && reale > 60) qV.push({tipo: 'navigazione', ...nt.slot, km_previsti: +nt.km.toFixed(1), stimato_min: +(nt.stimato / 60).toFixed(1),
+      reale_min: +(reale / 60).toFixed(1), errore_pct: Math.round((reale / nt.stimato - 1) * 100), arrivato: arrivato, ricalcoli: nt.ricalcoli, modo: nt.modo});
+    nt = null;
+  }
+  // ---- rete stradale attorno a te quando non stai navigando ----
+  let freeG = null, loading = false, failAt = 0;
+  const covers = (g, p) => g && g.bbox && p[0] > g.bbox[0][0] + .004 && p[0] < g.bbox[1][0] - .004 && p[1] > g.bbox[0][1] + .006 && p[1] < g.bbox[1][1] - .006;
+  async function loadFree(p) {
+    if (loading || busy || Date.now() - failAt < 60000 || !navigator.onLine) return;
+    loading = true;
+    try {
+      const keys = tilesFor(p, p);
+      const quiet = {check() {}, cancelled: false, track() {}, untrack() {}, status() {}, bytes() {}, progress() {}};
+      const tiles = await ensureTiles(keys, quiet), seen = new Set(), elements = [];
+      for (const k of keys) for (const el of (tiles.get(k) || {elements: []}).elements) { const id = el.type[0] + el.id; if (!seen.has(id)) { seen.add(id); elements.push(el); } }
+      const g = await buildGraph({elements}, () => {}, () => {});
+      let s0 = 90, w0 = 180, n0 = -90, e0 = -180;
+      for (const k of keys) { const [sw, ne] = tileBox(k); s0 = Math.min(s0, sw[0]); w0 = Math.min(w0, sw[1]); n0 = Math.max(n0, ne[0]); e0 = Math.max(e0, ne[1]); }
+      g.bbox = [[s0, w0], [n0, e0]];
+      freeG = g;
+    } catch (_) { failAt = Date.now(); }
+    finally { loading = false; }
+  }
+  // ---- aggancio della posizione a una strada (map matching semplice) ----
+  let curG = null, prevE = -1;
+  function match(g, f) {
+    const ci = Math.floor(f.p[0] * 200), cj = Math.floor(f.p[1] * 200), lim = Math.max(EDGE_MAX, Math.min(f.acc, 35));
+    const near = new Set();
+    if (prevE >= 0 && g === curG) { const v = g.eto[prevE]; near.add(prevE); for (const e of g.adj[v]) { near.add(e); for (const e2 of g.adj[g.eto[e]]) near.add(e2); } }
+    let best = -1, bs = Infinity;
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++)
+      for (const v of g.grid.get(i + '_' + j) || []) for (const e of g.adj[v]) {
+        const a = f.hdg != null ? Math.abs(angDiff(g.ebr[e], f.hdg)) : 0;
+        if (a > 50) continue;
+        const r = segDist(f.p, [g.lat[g.efrom[e]], g.lon[g.efrom[e]]], [g.lat[g.eto[e]], g.lon[g.eto[e]]]);
+        if (r.d > lim) continue;
+        // a parità di distanza (sei proprio su un nodo) vince la strada che parte da lì, non quella che ci arriva
+        const sc = r.d + a / 3 + (near.size && !near.has(e) ? 15 : 0) + (r.t > .97 ? 4 : 0);
+        if (sc < bs) { bs = sc; best = e; }
+      }
+    return best;
+  }
+  // ---- tratto di strada percorso (stessa strada OSM, stesso verso) ----
+  let run = null;
+  const ctAt = (n, s) => { const q = pointAt(s); return n.ct[q.i] + ((n.ct[q.i + 1] ?? n.ct[q.i]) - n.ct[q.i]) * q.t; };
+  function endRun() {
+    const r = run; run = null;
+    if (!r || !trip) return;
+    const dt = (r.tLast - r.t0) / 1000;
+    if (r.d < 60 || dt < 3 || dt > 900) return;
+    const kmh = r.d / dt * 3.6;
+    let pred = null;
+    if (r.nav && r.nav === nav && r.s1 != null && r.s1 - r.s0 > 30) pred = ctAt(r.nav, r.s1) - ctAt(r.nav, r.s0);
+    const key = `${r.osm}:${r.dir}:${r.slot.gs}:${r.slot.ora}`;
+    keep(() => addAgg(qT, key, {strada: r.osm, verso: r.dir, tipo: r.hw, gs: r.slot.gs, ora: r.slot.ora, n: 0, m: 0, s: 0, kmh: 0, kmh2: 0, min: 999, max: 0, prev_osm: 0, tt: 0, ntt: 0, pred_s: 0, real_s: 0, np: 0, ultimo: ''}, v => {
+      v.n++; v.m += Math.round(r.d); v.s += +dt.toFixed(1); v.kmh += kmh; v.kmh2 += kmh * kmh; v.min = Math.min(v.min, Math.round(kmh)); v.max = Math.max(v.max, Math.round(kmh));
+      v.prev_osm += r.free;
+      if (r.tt) { v.tt += r.tt; v.ntt++; }
+      if (pred) { v.pred_s += pred; v.real_s += dt; v.np++; }
+      v.ultimo = r.slot.mese;
+    }), r.c0);
+  }
+  // ---- incroci: tempo fra 100 m prima e 30 m dopo, e tempo da fermo ----
+  let buf = [], juncs = [];
+  function passNodes(g, e1, e2) {
+    if (e1 === e2) return [];
+    if (g.eto[e1] === g.efrom[e2]) return [[e1, g.eto[e1], e2]];
+    for (const m of g.adj[g.eto[e1]]) if (g.eto[m] === g.efrom[e2]) return [[e1, g.eto[e1], m], [m, g.eto[m], e2]];
+    return [];
+  }
+  function finishJunc(j, f) {
+    let i = buf.length - 1;
+    while (i >= 0 && buf[i].t > j.t) i--;
+    let k = i; while (k >= 0 && dist(buf[k].p, j.p) < JUNC_IN) k--;
+    if (k < 0) return;                                   // non abbiamo i 100 m prima (GPS appena partito)
+    const t0 = buf[k].t; let fermo = 0;
+    for (let x = k + 1; x < buf.length; x++) if (buf[x].v < 1.4) fermo += (buf[x].t - buf[x - 1].t) / 1000;
+    const dur = (f.t - t0) / 1000;
+    if (dur > 600) return;
+    const key = `${j.nid}:${j.win}>${j.wout}:${j.slot.gs}:${j.slot.ora}`;
+    keep(() => addAgg(qI, key, {nodo: j.nid, da: j.win, a: j.wout, svolta: j.turn, semaforo: j.sig, gs: j.slot.gs, ora: j.slot.ora, n: 0, s: 0, fermo_s: 0, max_s: 0, ultimo: ''}, v => {
+      v.n++; v.s += +dur.toFixed(1); v.fermo_s += +fermo.toFixed(1); v.max_s = Math.max(v.max_s, Math.round(dur)); v.ultimo = j.slot.mese;
+    }), j.c0);
+  }
+  const turnName = a => Math.abs(a) < 30 ? 'dritto' : Math.abs(a) > 150 ? 'inversione' : a > 0 ? 'destra' : 'sinistra';
+
+  function onFix(f) {
+    watchNav();
+    if (!on) return;
+    const v = f.speed || 0;
+    if (!trip) { if (v > 4 && f.acc < 50) startTrip(f); else return; }
+    if (nav) trip.navigato = true;
+    const gap = (f.t - trip.tLast) / 1000;
+    if (gap > 120) { endTrip(); if (v > 4) startTrip(f); return; }
+    const last = buf[buf.length - 1];
+    if (last) { const d = dist(last.p, f.p); if (d < 300) trip.d += d; if (v < 1) trip.fermo += gap; }
+    if (gap > 10) { endRun(); prevE = -1; juncs = []; }
+    trip.tLast = f.t;
+    buf.push({t: f.t, p: f.p, v}); while (buf.length > 2 && f.t - buf[0].t > 240000) buf.shift();
+    if (v < 1) { if (!trip.still) trip.still = f.t; if (f.t - trip.still > 180000) { endTrip(); return; } } else trip.still = 0;
+    // incroci in attesa di "30 m dopo"
+    juncs = juncs.filter(j => { if (dist(f.p, j.p) >= JUNC_OUT || f.t - j.t > 120000) { if (dist(f.p, j.p) >= JUNC_OUT) finishJunc(j, f); return false; } return true; });
+    release(false);
+    if (f.acc > 35) return;
+    // strada su cui sei: quella del percorso se navighi e sei sul percorso, altrimenti la più adatta nella rete in memoria
+    let g = null, e = -1;
+    if (nav && f.onRoute && graph && !nav.rerouting) { g = graph; e = nav.path[Math.min(nav.seg, nav.path.length - 1)]; }
+    else {
+      g = covers(graph, f.p) ? graph : covers(freeG, f.p) ? freeG : null;
+      if (!g) { if (v > 3) loadFree(f.p); endRun(); prevE = -1; return; }
+      e = match(g, f);
+    }
+    if (g !== curG) { endRun(); prevE = -1; curG = g; }
+    if (e < 0) { endRun(); return; }
+    if (prevE >= 0 && e !== prevE) for (const [a, n, b] of passNodes(g, prevE, e)) {
+      if (g.deg[n] < 3) continue;
+      const w1 = g.ways[g.eway[a]], w2 = g.ways[g.eway[b]];
+      juncs.push({nid: g.nid[n], p: [g.lat[n], g.lon[n]], t: f.t, win: w1.id, wout: w2.id, turn: turnName(angDiff(g.ebr[a], g.ebr[b])), sig: g.sig[n], slot: slot(), c0: trip.d});
+    }
+    prevE = e;
+    const w = g.ways[g.eway[e]], dir = g.edir[e];
+    if (trip.d < PRIV) { run = null; return; }           // i primi 300 m del viaggio non si registrano
+    // strade lunghe: un campione ogni ~400 m (così anche l'ultimo pezzo scartato per privacy resta corto)
+    if (!run || run.osm !== w.id || run.dir !== dir || run.d >= 400) {
+      endRun();
+      run = {osm: w.id, dir, hw: w.hw, t0: f.t, tLast: f.t, d: 0, slot: slot(), c0: trip.d, free: g.espd[e] * 3.6,
+             tt: g.trafficAt && Date.now() - g.trafficAt < 600000 && g.fac[e] !== 1 ? g.espd[e] * g.fac[e] * 3.6 : 0,
+             nav: nav && f.onRoute ? nav : null, s0: nav && f.onRoute ? nav.s : null, s1: null};
+      return;
+    }
+    run.d += dist(last ? last.p : f.p, f.p); run.tLast = f.t;
+    if (run.nav && run.nav === nav && f.onRoute) run.s1 = nav.s;
+  }
+  // ---- impostazioni ----
+  async function counts() {
+    try { const db = await open(); return await new Promise(res => { const tx = db.transaction(['tratti', 'incroci', 'viaggi']), o = {};
+      for (const n of ['tratti', 'incroci', 'viaggi']) { const r = tx.objectStore(n).count(); r.onsuccess = () => o[n] = r.result; }
+      tx.oncomplete = () => res(o); tx.onerror = () => res(null); }); } catch (_) { return null; }
+  }
+  async function renderInfo() {
+    const el = $('statsn'); if (!el) return;
+    $('statson').checked = !!on;
+    const c = await counts();
+    el.textContent = !c ? 'Non disponibili' : (c.tratti || c.incroci || c.viaggi)
+      ? `${c.tratti} ${c.tratti === 1 ? 'tratto' : 'tratti'} · ${c.incroci} ${c.incroci === 1 ? 'incrocio' : 'incroci'} · ${c.viaggi} ${c.viaggi === 1 ? 'viaggio' : 'viaggi'}` : on ? 'Ancora nessun dato: si registra mentre ti muovi' : 'Registrazione spenta';
+  }
+  async function exportAll() {
+    await flush();
+    const db = await open(), out = {formato: 'navigatore-statistiche-1', esportato: slot().mese};
+    await new Promise(res => { const tx = db.transaction(['tratti', 'incroci', 'viaggi']);
+      for (const n of ['tratti', 'incroci', 'viaggi']) { const r = tx.objectStore(n).getAll(); r.onsuccess = () => out[n] = r.result; }
+      tx.oncomplete = res; tx.onerror = res; });
+    // medie già calcolate, così il file si legge anche senza programmi
+    for (const t of out.tratti || []) { t.kmh_media = Math.round(t.kmh / t.n); t.prev_osm_media = Math.round(t.prev_osm / t.n);
+      if (t.ntt) t.tomtom_media = Math.round(t.tt / t.ntt); if (t.np) t.reale_su_stimato = +(t.real_s / t.pred_s).toFixed(2); }
+    for (const j of out.incroci || []) { j.s_media = Math.round(j.s / j.n); j.fermo_medio = Math.round(j.fermo_s / j.n); }
+    const name = `statistiche-navigatore-${new Date().toISOString().slice(0, 10)}.json`;
+    const file = new File([JSON.stringify(out)], name, {type: 'application/json'});
+    try { if (navigator.canShare && navigator.canShare({files: [file]})) { await navigator.share({files: [file], title: 'Statistiche percorsi'}); return; } }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+  }
+  async function clearAll() {
+    qT = new Map(); qI = new Map(); qV = []; if (trip) trip.wait = [];
+    try { const db = await open(); await new Promise(res => { const tx = db.transaction(['tratti', 'incroci', 'viaggi'], 'readwrite');
+      for (const n of ['tratti', 'incroci', 'viaggi']) tx.objectStore(n).clear(); tx.oncomplete = res; tx.onerror = res; }); } catch (_) {}
+    renderInfo();
+  }
+  function setOn(v) {
+    on = v; store.set('statsOn', v);
+    if (!v) { if (trip) trip.wait = []; trip = null; run = null; juncs = []; buf = []; }
+    else if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    renderInfo();
+  }
+  return {onFix, setOn, renderInfo, exportAll, clearAll, flush, arrived() { if (nav) { lastNav = null; closeNav(true); } },
+          get asked() { return on !== null; }, get on() { return !!on; }};
+})();
 
 // ================= GPS =================
 function onPos(p) {
@@ -1925,6 +2212,7 @@ function onPos(p) {
   $('info').textContent = `GPS ±${Math.round(f.acc)} m`;
   map.getSource('acc')?.setData(circle(f.p, f.acc));
   if (nav) navOnFix(f);
+  stats.onFix(f);
   if (pendingPlace) { const x = pendingPlace; pendingPlace = null; planRoute(x); }
 }
 function onErr(e) {
@@ -2048,7 +2336,7 @@ function renderPrefs() {
   $('keyst').classList.toggle('ok', !!ttKey);
   $('histn').textContent = history.length ? `${history.length} ${history.length === 1 ? 'destinazione' : 'destinazioni'} recenti` : 'Vuota';
   $('clearhist').disabled = !history.length; $('clearhist').style.opacity = history.length ? '' : '.35';
-  renderFavs();
+  renderFavs(); stats.renderInfo();
 }
 function openPrefs() { renderPrefs(); $('prefs').classList.add('open'); }
 function closePrefs() { $('key').blur(); $('prefs').classList.remove('open'); }
@@ -2172,6 +2460,16 @@ $('zoomlv').addEventListener('click', () => {
 });
 renderZoomBtn();
 $('pdone').addEventListener('click', closePrefs);
+$('statson').addEventListener('change', e => { stats.setOn(e.target.checked); toast(e.target.checked ? 'Statistiche attive' : 'Statistiche spente'); });
+$('statsexp').addEventListener('click', () => stats.exportAll().catch(() => toast('Esportazione non riuscita')));
+// cancellare chiede un secondo tocco (niente finestre di conferma del browser)
+$('statsdel').addEventListener('click', e => { const b = e.currentTarget;
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Sicuro?'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Cancella'; }, 4000); return; }
+  delete b.dataset.sure; b.textContent = 'Cancella'; stats.clearAll().then(() => toast('Statistiche cancellate')); });
+// alla prima apertura: avviso sulla registrazione delle statistiche
+if (!stats.asked) $('statsintro').classList.add('show');
+$('siok').addEventListener('click', () => { stats.setOn(true); $('statsintro').classList.remove('show'); });
+$('sino').addEventListener('click', () => { stats.setOn(false); $('statsintro').classList.remove('show'); toast('Statistiche spente: puoi attivarle nelle Impostazioni'); });
 $('clearhist').addEventListener('click', () => { history = []; store.set('history', history); renderPrefs(); toast('Cronologia cancellata'); });
 $('chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.go;
   if (places[k]) { closeSheet(); goPlace(k); } else openSheet(k); });
@@ -2219,7 +2517,7 @@ const BUILD = (document.querySelector('meta[name="app-version"]') || {}).content
 // Mai ricaricare mentre si naviga, si calcola un percorso o si scrive nella ricerca.
 // Mai ricaricare mentre si calcola un percorso, si scrive nella ricerca o a meno di 400 m da una svolta.
 // In navigazione si può: la destinazione viene salvata e la navigazione riparte da sola dopo l'aggiornamento.
-const busyNow = () => busy || $('sheet').classList.contains('open') || $('prefs').classList.contains('open') || $('ask').style.display === 'flex'
+const busyNow = () => busy || $('statsintro').classList.contains('show') || $('sheet').classList.contains('open') || $('prefs').classList.contains('open') || $('ask').style.display === 'flex'
   || (nav && (nav.rerouting || (nav.man[nav.k] && nav.man[nav.k].kind !== 'arrive' && nav.man[nav.k].s - nav.s < 400)));
 $('ver').textContent = 'v ' + BUILD;
 function saveResume() { if (nav) store.set('resume', {dest: {p: nav.dest.p, name: nav.dest.name, sub: nav.dest.sub}, at: Date.now()}); }
@@ -2262,7 +2560,7 @@ addEventListener('orientationchange', () => { setTimeout(fixViewport, 120); setT
 addEventListener('resize', () => setTimeout(fixViewport, 120));
 initMap();
 // esposto solo per i test
-window.__nav = {planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
+window.__nav = {stats, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
 }
 </script>
 </body>
