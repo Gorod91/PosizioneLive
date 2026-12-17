@@ -1,0 +1,36 @@
+name: Misura le ZTL in OpenStreetMap (solo informativo)
+
+# Si lancia a mano. Scarica l'Italia da Geofabrik e conta quante ZTL sono mappate e quante delle loro strade
+# hanno gli orari di divieto. Non cambia l'app: il rapporto finisce nel riepilogo del run e come allegato.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  misura:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Strumenti
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool aria2
+          pip install --quiet osmium shapely
+      - name: Scarica l'Italia e tieni strade e aree ZTL
+        timeout-minutes: 60
+        run: |
+          U=https://download.geofabrik.de/europe/italy-latest.osm.pbf
+          aria2c -x 4 -s 4 --console-log-level=warn --summary-interval=60 --download-result=hide --lowest-speed-limit=50K --max-tries=3 -o italy.osm.pbf $U \
+            || curl -sSfL --retry 3 -o italy.osm.pbf $U
+          osmium tags-filter italy.osm.pbf w/highway nwr/boundary=limited_traffic_zone -o ztl.osm.pbf
+          rm italy.osm.pbf
+      - name: Misura
+        run: |
+          python3 strumenti/misura_ztl.py ztl.osm.pbf rapporto_ztl.md
+          cat rapporto_ztl.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rapporto-ztl
+          path: rapporto_ztl.md
