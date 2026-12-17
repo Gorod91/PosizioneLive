@@ -510,6 +510,8 @@ function speak(text) {
 let fix = null, shown = null, shownHdg = 0, compass = null;
 let camBearing = 0, camPitch = 0, camZoom = 17;
 // 3D e orientamento: restano come li ha lasciati l'utente (anche tra una navigazione e l'altra e alla riapertura)
+// inclinazione della vista 3D (gradi): 42 invece di 55, così le strade poco avanti non diventano minuscole
+const PITCH_3D = 42;
 let follow = true, headingUp = store.get('headingUp', true), pitched = store.get('pitched', true);
 // zoom in navigazione: 3 livelli (0 normale, 1 da vicino, -1 da lontano), spostano lo zoom automatico legato alla velocità
 let navZoom = store.get('navZoom', 0);
@@ -2393,7 +2395,7 @@ function navZoomTarget(v, c) {
   if (m) {
     const d = Math.max(0, m.s - nav.s);
     // pixel di mappa davanti a te (il segnaposto sta circa a 2/3 dello schermo); in 3D si vede circa il doppio
-    const h = c.clientHeight, ahead = Math.max(120, (headingUp ? 0.62 : 0.45) * h - 40) * (pitched ? 1.8 : 1);
+    const h = c.clientHeight, ahead = Math.max(120, (headingUp ? 0.62 : 0.45) * h - 40) * (pitched ? 1.5 : 1);
     const want = d * 1.15 + 40;                               // la svolta con un po' di margine oltre
     const lat = (fix ? fix.p[0] : 45) * D2R;
     const zFit = Math.log2(40075016.686 * Math.cos(lat) * ahead / (512 * want));
@@ -2424,7 +2426,7 @@ function frame(now) {
     if (follow && !touching) {
       const kk = 1 - Math.exp(-dt/0.45);
       camBearing = (camBearing + angDiff(camBearing, headingUp ? shownHdg : 0)*kk + 360) % 360;
-      camPitch += ((pitched ? 55 : 0) - camPitch)*kk;
+      camPitch += ((pitched ? PITCH_3D : 0) - camPitch)*kk;
       if (nav) {
         const zt = navZoomTarget(fix.speed || 0, map.getContainer());
         // si allontana con calma, si avvicina un po' più svelto quando la svolta arriva
@@ -2720,7 +2722,7 @@ $('mode').addEventListener('click', e => { headingUp = !headingUp; store.set('he
   // se non stai seguendo la tua posizione, il cambio vale subito per la vista che stai guardando
   if (!follow) { lastInteract = performance.now(); map.easeTo({bearing: headingUp ? shownHdg : 0, duration: 500}); } });
 $('tilt').addEventListener('click', e => { pitched = !pitched; store.set('pitched', pitched); e.currentTarget.classList.toggle('on', pitched);
-  if (!follow) { lastInteract = performance.now(); map.easeTo({pitch: pitched ? 55 : 0, duration: 500}); } });
+  if (!follow) { lastInteract = performance.now(); map.easeTo({pitch: pitched ? PITCH_3D : 0, duration: 500}); } });
 $('voice').addEventListener('click', e => { voiceOn = !voiceOn; store.set('voice', voiceOn); e.currentTarget.classList.toggle('on', voiceOn); if (!voiceOn) speechSynthesis?.cancel(); });
 $('voice').classList.toggle('on', voiceOn);
 $('tilt').classList.toggle('on', pitched);
