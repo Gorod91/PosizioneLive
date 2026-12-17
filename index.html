@@ -586,9 +586,9 @@ function initMap() {
       const set = (id, k, v) => { try { map.setPaintProperty(id, k, v); } catch (_) {} };
       for (const L of map.getStyle().layers) {
         const sl = L['source-layer'];
-        // tutte le strade (non ferrovie/sentieri) un po' più larghe, bordi compresi, per vederle meglio da lontano
+        // tutte le strade (non ferrovie/sentieri) larghe 2,6 volte lo stile originale, bordi compresi, per vederle bene da lontano
         if (sl === 'transportation' && L.type === 'line' && !/rail|path|track|ferry|aerialway|pier/.test(L.id)) {
-          const w = scaleWidth(map.getPaintProperty(L.id, 'line-width'), 1.3);
+          const w = scaleWidth(map.getPaintProperty(L.id, 'line-width'), 2.6);
           if (w !== undefined) set(L.id, 'line-width', w);
         }
         if (sl === 'transportation' && L.type === 'line' && /casing/.test(L.id)) set(L.id, 'line-color', dark ? '#14171c' : '#1a1e24');
