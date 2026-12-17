@@ -1165,7 +1165,8 @@ async function planRoute(dest, reroute = false) {
     if (!res || !res.path.length) throw new Error('percorso non trovato');
     await new Promise(r => setTimeout(r, reroute ? 0 : 350));   // un attimo per vedere tutte le fasi completate
     prog.close();
-    if (showSearch && !reroute) {
+    // animazione di A* solo da fermo: se ti stai muovendo (oltre ~7 km/h) la navigazione parte subito
+    if (showSearch && !reroute && !((fix.speed || 0) > 2)) {
       // inquadra tutta l'area che A* ha esplorato (più partenza e arrivo), poi fa vedere A* al lavoro
       follow = false;
       const land = innerWidth > innerHeight, side = $('side').getBoundingClientRect();
