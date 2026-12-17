@@ -121,6 +121,7 @@ body.nav #overview{display:grid!important}
 #planfoot button{min-height:40px;font-size:14px}
 @media (orientation:landscape){#plan{left:calc(50% + var(--side)/2)}}
 @media (prefers-reduced-motion:reduce){#recenter,#arrive,#turn,#tbar,#plan{transition:none}#turn.reroute #ticon{animation:none}#plansteps li.run .ic{animation:none}}
+#ver{position:fixed;top:calc(4px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));z-index:9;font:600 11px Figtree,system-ui,sans-serif;color:#fff;background:#0009;padding:2px 7px;border-radius:8px;pointer-events:none;font-variant-numeric:tabular-nums}
 #toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);background:#000c;padding:10px 16px;border-radius:12px;font-weight:700;display:none;z-index:4;max-width:90vw;text-align:center}
 body.nav #toast{top:auto;bottom:calc(100px + env(safe-area-inset-bottom))}
 #ask{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--panel);padding:12px;border-radius:16px;display:none;gap:10px;align-items:center;z-index:4;box-shadow:0 6px 20px rgba(0,0,0,.4)}
@@ -247,6 +248,7 @@ body.nav #toast{top:auto;bottom:calc(100px + env(safe-area-inset-bottom))}
 <div id="arrive"><svg viewBox="0 0 48 48"><path d="M14 6v36" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M16 8h20l-5 7 5 7H16z" fill="currentColor"/></svg>
   <div><b>Sei arrivato</b><span id="arrname"></span></div><button id="arrok">OK</button></div>
 <div id="toast"></div>
+<div id="ver"></div>
 <div id="ask"><span id="asktext">Navigare fino a qui?</span><button id="askgo" class="on">Vai</button><button id="askno">Annulla</button></div>
 
 <div id="sheet">
@@ -1231,7 +1233,7 @@ async function planRoute(dest, reroute = false) {
     await new Promise(r => setTimeout(r, reroute ? 0 : 350));   // un attimo per vedere tutte le fasi completate
     prog.close();
     // animazione di A* solo da fermo: se ti stai muovendo (oltre ~7 km/h) la navigazione parte subito
-    if (showSearch && !reroute && !((fix.speed || 0) > 2)) {
+    if (showSearch && !reroute && !dest.resumed && !((fix.speed || 0) > 2)) {
       // inquadra tutta l'area che A* ha esplorato (più partenza e arrivo), poi fa vedere A* al lavoro
       follow = false;
       const land = innerWidth > innerHeight, side = $('side').getBoundingClientRect();
@@ -1682,8 +1684,11 @@ $('recenter').addEventListener('click', recenter);
 $('overview').addEventListener('click', showOverview);
 $('arrok').addEventListener('click', () => $('arrive').classList.remove('show'));
 $('plancancel').addEventListener('click', () => prog.cancel());
-$('mode').addEventListener('click', e => { headingUp = !headingUp; store.set('headingUp', headingUp); e.currentTarget.classList.toggle('on', headingUp); });
-$('tilt').addEventListener('click', e => { pitched = !pitched; store.set('pitched', pitched); e.currentTarget.classList.toggle('on', pitched); });
+$('mode').addEventListener('click', e => { headingUp = !headingUp; store.set('headingUp', headingUp); e.currentTarget.classList.toggle('on', headingUp);
+  // se non stai seguendo la tua posizione, il cambio vale subito per la vista che stai guardando
+  if (!follow) { lastInteract = performance.now(); map.easeTo({bearing: headingUp ? shownHdg : 0, duration: 500}); } });
+$('tilt').addEventListener('click', e => { pitched = !pitched; store.set('pitched', pitched); e.currentTarget.classList.toggle('on', pitched);
+  if (!follow) { lastInteract = performance.now(); map.easeTo({pitch: pitched ? 55 : 0, duration: 500}); } });
 $('voice').addEventListener('click', e => { voiceOn = !voiceOn; store.set('voice', voiceOn); e.currentTarget.classList.toggle('on', voiceOn); if (!voiceOn) speechSynthesis?.cancel(); });
 $('traf').addEventListener('click', e => { if (!ttKey) { toast('Inserisci la chiave TomTom in "Cerca"'); return; }
   showTraffic = !showTraffic; store.set('traffic', showTraffic); e.currentTarget.classList.toggle('on', showTraffic); setTrafficLayer(); });
@@ -1692,6 +1697,20 @@ $('tilt').classList.toggle('on', pitched);
 $('mode').classList.toggle('on', headingUp);
 $('traf').classList.toggle('on', showTraffic && !!ttKey);
 renderFavs();
+// navigazione interrotta da un aggiornamento: si riparte da soli verso la stessa destinazione
+{
+  const r = store.get('resume', null);
+  store.set('resume', null);
+  if (r && r.dest && Date.now() - r.at < 15 * 60000) {
+    setTimeout(() => {
+      boot();
+      pendingPlace = {...r.dest, resumed: true};
+      toast('App aggiornata: riprendo la navigazione…', 0);
+      // su iPhone la voce si sblocca solo con un tocco: il primo tocco sullo schermo la riattiva
+      addEventListener('pointerdown', () => { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (_) {} }, {once: true, capture: true});
+    }, 300);
+  }
+}
 if (!places.home && !places.work) $('quick').style.display = 'none';
 
 // ================= aggiornamento automatico =================
@@ -1700,7 +1719,12 @@ if (!places.home && !places.work) $('quick').style.display = 'none';
 // l'app torna in primo piano (su iOS l'app aperta dall'icona spesso viene solo ripresa, senza ricaricare).
 const BUILD = (document.querySelector('meta[name="app-version"]') || {}).content || 'dev';
 // Mai ricaricare mentre si naviga, si calcola un percorso o si scrive nella ricerca.
-const busyNow = () => !!nav || busy || $('sheet').classList.contains('open') || $('ask').style.display === 'flex';
+// Mai ricaricare mentre si calcola un percorso, si scrive nella ricerca o a meno di 400 m da una svolta.
+// In navigazione si può: la destinazione viene salvata e la navigazione riparte da sola dopo l'aggiornamento.
+const busyNow = () => busy || $('sheet').classList.contains('open') || $('ask').style.display === 'flex'
+  || (nav && (nav.rerouting || (nav.man[nav.k] && nav.man[nav.k].kind !== 'arrive' && nav.man[nav.k].s - nav.s < 400)));
+$('ver').textContent = 'v ' + BUILD;
+function saveResume() { if (nav) store.set('resume', {dest: {p: nav.dest.p, name: nav.dest.name, sub: nav.dest.sub}, at: Date.now()}); }
 let updT = 0;
 async function checkForUpdate() {
   if (BUILD === 'dev') return;
@@ -1714,6 +1738,7 @@ async function checkForUpdate() {
     const last = store.get('reloadFor', null);
     if (last && last.v === v && Date.now() - last.at < 120000) return;
     store.set('reloadFor', {v, at: Date.now()});
+    saveResume();
     toast('Aggiornamento…');
     setTimeout(() => location.reload(), 400);
   } catch (_) { /* offline: si riprova alla prossima apertura */ }
@@ -1721,7 +1746,7 @@ async function checkForUpdate() {
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   const hadController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !busyNow()) location.reload(); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !busyNow()) { saveResume(); location.reload(); } });
   navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(reg => {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
   }).catch(() => {});
@@ -1733,7 +1758,7 @@ registerServiceWorker();
 
 initMap();
 // esposto solo per i test
-window.__nav = {mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
+window.__nav = {mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
 }
 </script>
 </body>
