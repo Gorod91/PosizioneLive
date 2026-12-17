@@ -266,7 +266,7 @@ label.row{cursor:pointer}
 #themeseg{display:flex;gap:4px;padding:4px;margin:6px 14px 12px;background:#0e1116;border-radius:12px}
 #themeseg button{flex:1;min-height:36px;font-size:14px;border-radius:9px;background:none;opacity:.75}
 #themeseg button.on{background:var(--btn);opacity:1}
-#key{width:100%;box-sizing:border-box;font:16px Figtree,system-ui,sans-serif;background:#0e1116;color:#fff;border:0;border-radius:12px;padding:0 12px;min-height:44px;-webkit-user-select:text;user-select:text}
+#key,#sburl,#sbkey{width:100%;box-sizing:border-box;font:16px Figtree,system-ui,sans-serif;background:#0e1116;color:#fff;border:0;border-radius:12px;padding:0 12px;min-height:44px;-webkit-user-select:text;user-select:text}
 .keyrow{display:grid;gap:6px;padding:12px 14px}
 .keyrow .st{font-size:13px;opacity:.7}
 .keyrow .st.ok{color:#3ddc84;opacity:1}
@@ -388,6 +388,11 @@ label.row{cursor:pointer}
       <div class="card">
         <label class="row"><span class="t"><b>Registra statistiche anonime</b><small>Velocità per strada e ora, tempi agli incroci, arrivo stimato e reale. Solo sul telefono</small></span><input id="statson" class="sw" type="checkbox"></label>
         <div class="row"><span class="t"><b>Dati raccolti</b><small id="statsn"></small></span><button id="statsexp">Esporta</button><button id="statsdel" class="del">Cancella</button></div>
+        <div class="keyrow"><b>Invio a Supabase (facoltativo)</b>
+          <input id="sburl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Project URL (https://….supabase.co)">
+          <input id="sbkey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Chiave publishable (sb_publishable_…)">
+          <span class="st" id="cloudst"></span>
+        </div>
         <p class="note">Si registra solo con l'app aperta e lo schermo acceso: a schermo spento o con un'altra app davanti iOS ferma il GPS delle web app.</p>
       </div>
     </div>
@@ -1955,26 +1960,33 @@ const stats = (() => {
   let on = store.get('statsOn', null);           // null = non ancora chiesto
   let dbp = null;
   const open = () => dbp || (dbp = new Promise((res, rej) => {
-    const r = indexedDB.open('statistiche', 1);
-    r.onupgradeneeded = () => { const db = r.result;
-      db.createObjectStore('tratti'); db.createObjectStore('incroci'); db.createObjectStore('viaggi', {autoIncrement: true}); };
+    const r = indexedDB.open('statistiche', 2);
+    r.onupgradeneeded = e => { const db = r.result;
+      if (e.oldVersion < 1) { db.createObjectStore('tratti'); db.createObjectStore('incroci'); db.createObjectStore('viaggi', {autoIncrement: true}); }
+      if (e.oldVersion < 2) db.createObjectStore('invio', {autoIncrement: true});    // campioni da mandare a Supabase
+    };
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   }));
   // ---- scrittura a gruppi (ogni 30 s e quando l'app va in secondo piano) ----
-  let qT = new Map(), qI = new Map(), qV = [];
+  let qT = new Map(), qI = new Map(), qV = [], qO = [];
+  // Supabase (facoltativo): indirizzo del progetto e chiave pubblica, salvati solo sul telefono
+  let cloud = store.get('cloud', {url: '', key: ''}), syncing = false, syncErr = '';
+  const cloudOn = () => !!(cloud.url && cloud.key);
+  const out = (t, r) => { if (cloudOn()) qO.push({t, r}); };
   const addAgg = (q, key, base, fn) => { let x = q.get(key); if (!x) q.set(key, x = {base, d: []}); x.d.push(fn); };
   async function flush() {
-    if (!qT.size && !qI.size && !qV.length) return;
-    const T = qT, I = qI, V = qV; qT = new Map(); qI = new Map(); qV = [];
+    if (!qT.size && !qI.size && !qV.length && !qO.length) return;
+    const T = qT, I = qI, V = qV, O = qO; qT = new Map(); qI = new Map(); qV = []; qO = [];
     try {
       const db = await open();
       await new Promise((res, rej) => {
-        const tx = db.transaction(['tratti', 'incroci', 'viaggi'], 'readwrite');
+        const tx = db.transaction(['tratti', 'incroci', 'viaggi', 'invio'], 'readwrite');
+        for (const o of O) tx.objectStore('invio').add(o);
         for (const [name, q] of [['tratti', T], ['incroci', I]]) {
           const st = tx.objectStore(name);
           for (const [k, x] of q) { const r = st.get(k); r.onsuccess = () => { const v = r.result || {...x.base}; for (const fn of x.d) fn(v); st.put(v, k); }; }
         }
-        for (const v of V) tx.objectStore('viaggi').add(v);
+        for (const v of V) { tx.objectStore('viaggi').add(v); const {tipo, gs, ora, mese, ...dati} = v; if (cloudOn()) tx.objectStore('invio').add({t: 'viaggi', r: {tipo, gs, ora, mese, dati}}); }
         tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
       });
     } catch (_) {}
@@ -2074,7 +2086,8 @@ const stats = (() => {
       if (r.tt) { v.tt += r.tt; v.ntt++; }
       if (pred) { v.pred_s += pred; v.real_s += dt; v.np++; }
       v.ultimo = r.slot.mese;
-    }), r.c0);
+    }) || out('tratti', {strada: r.osm, verso: r.dir, tipo: r.hw, gs: r.slot.gs, ora: r.slot.ora, mese: r.slot.mese, m: Math.round(r.d), s: +dt.toFixed(1),
+      kmh: +kmh.toFixed(1), prev_osm: Math.round(r.free), tomtom: r.tt ? Math.round(r.tt) : null, stimato_s: pred ? +pred.toFixed(1) : null}), r.c0);
   }
   // ---- incroci: tempo fra 100 m prima e 30 m dopo, e tempo da fermo ----
   let buf = [], juncs = [];
@@ -2096,7 +2109,8 @@ const stats = (() => {
     const key = `${j.nid}:${j.win}>${j.wout}:${j.slot.gs}:${j.slot.ora}`;
     keep(() => addAgg(qI, key, {nodo: j.nid, da: j.win, a: j.wout, svolta: j.turn, semaforo: j.sig, gs: j.slot.gs, ora: j.slot.ora, n: 0, s: 0, fermo_s: 0, max_s: 0, ultimo: ''}, v => {
       v.n++; v.s += +dur.toFixed(1); v.fermo_s += +fermo.toFixed(1); v.max_s = Math.max(v.max_s, Math.round(dur)); v.ultimo = j.slot.mese;
-    }), j.c0);
+    }) || out('incroci', {nodo: j.nid, da: j.win, a: j.wout, svolta: j.turn, semaforo: !!j.sig, gs: j.slot.gs, ora: j.slot.ora, mese: j.slot.mese,
+      s: +dur.toFixed(1), fermo_s: +fermo.toFixed(1)}), j.c0);
   }
   const turnName = a => Math.abs(a) < 30 ? 'dritto' : Math.abs(a) > 150 ? 'inversione' : a > 0 ? 'destra' : 'sinistra';
 
@@ -2147,6 +2161,52 @@ const stats = (() => {
     run.d += dist(last ? last.p : f.p, f.p); run.tLast = f.t;
     if (run.nav && run.nav === nav && f.onRoute) run.s1 = nav.s;
   }
+  // ---- invio a Supabase: ogni 2 minuti, a gruppi di 300; un campione si toglie dal telefono solo quando il server l'ha preso ----
+  async function sync() {
+    if (syncing || !on || !cloudOn() || !navigator.onLine) return;
+    syncing = true;
+    try {
+      await flush();
+      const db = await open();
+      for (let giro = 0; giro < 20; giro++) {
+        const rows = await new Promise(res => { const o = [], tx = db.transaction('invio'), r = tx.objectStore('invio').openCursor();
+          r.onsuccess = () => { const c = r.result; if (!c || o.length >= 300) return; o.push([c.key, c.value]); c.continue(); };
+          tx.oncomplete = () => res(o); tx.onerror = () => res([]); });
+        if (!rows.length) break;
+        const by = {}; for (const [k, v] of rows) (by[v.t] || (by[v.t] = [])).push([k, v.r]);
+        for (const [t, list] of Object.entries(by)) {
+          const h = {apikey: cloud.key, 'Content-Type': 'application/json', Prefer: 'return=minimal'};
+          if (/^eyJ/.test(cloud.key)) h.Authorization = 'Bearer ' + cloud.key;          // vecchia chiave "anon" (JWT)
+          const ac = new AbortController(), to = setTimeout(() => ac.abort(), 30000);
+          const r = await fetch(`${cloud.url}/rest/v1/${t}`, {method: 'POST', headers: h, body: JSON.stringify(list.map(x => x[1])), signal: ac.signal}).finally(() => clearTimeout(to));
+          if (!r.ok) throw new Error(`errore ${r.status}` + (r.status === 401 || r.status === 403 ? ': chiave o permessi' : r.status === 404 ? ': tabella mancante, esegui lo script SQL' : ''));
+          await new Promise(res => { const tx = db.transaction('invio', 'readwrite'); for (const [k] of list) tx.objectStore('invio').delete(k); tx.oncomplete = res; tx.onerror = res; });
+          store.set('cloudSent', store.get('cloudSent', 0) + list.length);
+        }
+      }
+      syncErr = ''; store.set('cloudAt', Date.now());
+    } catch (e) { syncErr = e.name === 'AbortError' ? 'server lento, riprovo' : e.message || 'errore'; }
+    finally { syncing = false; renderCloud(); }
+  }
+  setInterval(sync, 120000); setTimeout(sync, 15000);
+  addEventListener('online', () => setTimeout(sync, 3000));
+  function setCloud(url, key) {
+    url = url.trim().replace(/\/+$/, '').replace(/\/rest\/v1$/, '');
+    if (url && !/^https?:\/\//.test(url)) url = 'https://' + url;
+    if (url && !/^https:\/\/[a-z0-9.-]+$/i.test(url)) { toast('Indirizzo Supabase non valido'); renderCloud(); return; }
+    cloud = {url, key: key.trim()}; store.set('cloud', cloud); syncErr = '';
+    renderCloud(); if (cloudOn()) setTimeout(sync, 500);
+  }
+  function renderCloud() {
+    const el = $('cloudst'); if (!el) return;
+    if (document.activeElement !== $('sburl')) $('sburl').value = cloud.url;
+    if (document.activeElement !== $('sbkey')) $('sbkey').value = cloud.key;
+    const at = store.get('cloudAt', 0), n = store.get('cloudSent', 0);
+    el.textContent = !cloudOn() ? 'Non collegato: i dati restano solo sul telefono'
+      : syncErr ? '⚠ ' + syncErr : syncing ? 'Invio in corso…'
+      : at ? `✓ Collegato · ${n.toLocaleString('it')} campioni inviati · ultimo invio ${new Date(at).toLocaleTimeString('it', {hour: '2-digit', minute: '2-digit'})}` : 'Collegato: il primo invio parte a breve';
+    el.classList.toggle('ok', cloudOn() && !syncErr);
+  }
   // ---- impostazioni ----
   async function counts() {
     try { const db = await open(); return await new Promise(res => { const tx = db.transaction(['tratti', 'incroci', 'viaggi']), o = {};
@@ -2155,6 +2215,7 @@ const stats = (() => {
   }
   async function renderInfo() {
     const el = $('statsn'); if (!el) return;
+    renderCloud();
     $('statson').checked = !!on;
     const c = await counts();
     el.textContent = !c ? 'Non disponibili' : (c.tratti || c.incroci || c.viaggi)
@@ -2178,9 +2239,9 @@ const stats = (() => {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
   }
   async function clearAll() {
-    qT = new Map(); qI = new Map(); qV = []; if (trip) trip.wait = [];
+    qT = new Map(); qI = new Map(); qV = []; qO = []; if (trip) trip.wait = [];
     try { const db = await open(); await new Promise(res => { const tx = db.transaction(['tratti', 'incroci', 'viaggi'], 'readwrite');
-      for (const n of ['tratti', 'incroci', 'viaggi']) tx.objectStore(n).clear(); tx.oncomplete = res; tx.onerror = res; }); } catch (_) {}
+      for (const n of ['tratti', 'incroci', 'viaggi', 'invio']) tx.objectStore(n).clear(); tx.oncomplete = res; tx.onerror = res; }); } catch (_) {}
     renderInfo();
   }
   function setOn(v) {
@@ -2189,7 +2250,7 @@ const stats = (() => {
     else if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     renderInfo();
   }
-  return {onFix, setOn, renderInfo, exportAll, clearAll, flush, arrived() { if (nav) { lastNav = null; closeNav(true); } },
+  return {onFix, setOn, renderInfo, exportAll, clearAll, flush, sync, setCloud, arrived() { if (nav) { lastNav = null; closeNav(true); } },
           get asked() { return on !== null; }, get on() { return !!on; }};
 })();
 
@@ -2339,7 +2400,7 @@ function renderPrefs() {
   renderFavs(); stats.renderInfo();
 }
 function openPrefs() { renderPrefs(); $('prefs').classList.add('open'); }
-function closePrefs() { $('key').blur(); $('prefs').classList.remove('open'); }
+function closePrefs() { for (const id of ['key', 'sburl', 'sbkey']) $(id).blur(); $('prefs').classList.remove('open'); }
 function openSheet(mode = null) {
   setMode = mode;
   $('sheet').classList.add('open'); $('q').value = '';
@@ -2460,6 +2521,7 @@ $('zoomlv').addEventListener('click', () => {
 });
 renderZoomBtn();
 $('pdone').addEventListener('click', closePrefs);
+for (const id of ['sburl', 'sbkey']) $(id).addEventListener('change', () => stats.setCloud($('sburl').value, $('sbkey').value));
 $('statson').addEventListener('change', e => { stats.setOn(e.target.checked); toast(e.target.checked ? 'Statistiche attive' : 'Statistiche spente'); });
 $('statsexp').addEventListener('click', () => stats.exportAll().catch(() => toast('Esportazione non riuscita')));
 // cancellare chiede un secondo tocco (niente finestre di conferma del browser)
