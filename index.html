@@ -1306,9 +1306,9 @@ function canTurn(g, e, e2) {
 }
 const edgeTime = (g, e) => g.elen[e] / (g.espd[e] * (g.fac[e] || 1));
 // Strade secondarie (residenziali, senza classifica, zone 30/residenziali): strette, incroci, precedenze.
-// Il percorso normale le "paga" il 40% in più, così resta sulle strade principali finché può;
+// Il percorso normale le "paga" il 15% in più, così resta sulle strade principali finché può;
 // la ricerca delle scorciatoie (mode 'shortcut') le conta per il tempo che costano davvero.
-const MINOR_HW = new Set(['residential', 'unclassified', 'living_street']), MINOR_FAC = 1.4;
+const MINOR_HW = new Set(['residential', 'unclassified', 'living_street']), MINOR_FAC = 1.15;
 // tempo reale di un percorso (strade col traffico + svolte), senza il sovrapprezzo delle strade secondarie
 function pathTime(g, path, frac0 = 1) {
   let t = 0;
