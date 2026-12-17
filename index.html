@@ -58,7 +58,7 @@ body.nav #eta{display:block}
   #eta b{font-size:clamp(30px,9vw,41px)}
   #eta span{white-space:nowrap;font-size:clamp(15px,4.6vw,22px)}
   #spd{font-size:clamp(38px,11.5vw,48px)}
-  body.nav #btns #stop{flex:none;padding:0 14px}
+  body.nav #hud #btns #stop{flex:none;padding:0 14px}
 }
 #info{font-size:14px;opacity:.7}
 #btns{display:flex;gap:9px;flex-wrap:wrap;justify-content:flex-end}
@@ -76,6 +76,7 @@ body.nav .place,body.nav #dest{display:none!important}
 /* in guida i tasti tondi restano nascosti: compaiono toccando o muovendo la mappa e spariscono dopo qualche secondo */
 #fab{transition:opacity .3s}
 body.nav:not(.ctl) #fab{opacity:0;pointer-events:none}
+body.nav:not(.ctl) #btns #stop{display:none}
 @media (prefers-reduced-motion:reduce){#fab{transition:none}}
 #fab svg{width:calc(var(--fb) * .45);height:calc(var(--fb) * .45);fill:currentColor}
 #turn{transition:background .3s}
@@ -632,7 +633,8 @@ function initMap() {
   // tasti tondi in guida: un tocco o un movimento della mappa li mostra per 5 s
   map.on('click', showCtl);
   map.on('dragstart', showCtl); map.on('rotatestart', e => e.originalEvent && showCtl()); map.on('zoomstart', e => e.originalEvent && showCtl());
-  $('fab').addEventListener('pointerdown', showCtl, true);
+  // qualsiasi tocco sullo schermo durante la guida mostra i tasti (anche Termina)
+  addEventListener('pointerdown', showCtl, true);
 
   // pressione lunga = scegli destinazione
   let lpT = null, lpPt = null;
@@ -1643,9 +1645,10 @@ function placeStrip() {
 }
 if (window.ResizeObserver) { const ro = new ResizeObserver(placeStrip); ro.observe(document.getElementById('hud')); ro.observe(document.getElementById('spdrow')); }
 addEventListener('resize', placeStrip);
-let ctlT = null;
+let ctlT = null, ctlSince = 0;
 function showCtl() {
   if (!nav) return;
+  if (!document.body.classList.contains('ctl')) ctlSince = performance.now();
   document.body.classList.add('ctl');
   clearTimeout(ctlT);
   ctlT = setTimeout(() => document.body.classList.remove('ctl'), 5000);
@@ -2548,7 +2551,8 @@ $('quick').addEventListener('click', e => { const b = e.target.closest('button[d
 $('home').addEventListener('click', () => goPlace('home'));
 $('work').addEventListener('click', () => goPlace('work'));
 $('dest').addEventListener('click', () => openSheet());
-$('stop').addEventListener('click', () => { endNav('Navigazione terminata'); if ('speechSynthesis' in window) speechSynthesis.cancel(); });
+// il tocco che fa comparire Termina non deve anche premerlo
+$('stop').addEventListener('click', () => { if (performance.now() - ctlSince < 600) return; endNav('Navigazione terminata'); if ('speechSynthesis' in window) speechSynthesis.cancel(); });
 $('close').addEventListener('click', closeSheet);
 $('q').addEventListener('input', e => { clearTimeout(searchT); const q = e.target.value.trim();
   if (q.length < 3) { showHistory(); return; } searchT = setTimeout(() => search(q), 350); });
