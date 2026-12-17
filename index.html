@@ -54,6 +54,11 @@ body.nav #eta{display:block}
   body:not(.nav) #btns{flex-basis:100%;flex-wrap:nowrap}
   body:not(.nav) #btns button{flex:1}
   body.nav #info{display:none}
+  /* in verticale l'arrivo resta su due righe pulite: orario grande, poi durata · distanza senza andare a capo */
+  #eta b{font-size:clamp(30px,9vw,41px)}
+  #eta span{white-space:nowrap;font-size:clamp(15px,4.6vw,22px)}
+  #spd{font-size:clamp(38px,11.5vw,48px)}
+  body.nav #btns #stop{flex:none;padding:0 14px}
 }
 #info{font-size:14px;opacity:.7}
 #btns{display:flex;gap:9px;flex-wrap:wrap;justify-content:flex-end}
@@ -64,10 +69,15 @@ body.nav #eta{display:block}
 #btns #stop{display:none}
 body.nav #btns #stop{display:flex;flex:1}
 body.nav .place,body.nav #dest{display:none!important}
-#fab{position:fixed;right:calc(14px + env(safe-area-inset-right));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:12px;z-index:2}
-#fab button{width:55px;height:55px;padding:0;border-radius:50%;display:grid;place-items:center;background:#fffffff0;color:#151a22;box-shadow:0 3px 14px rgba(0,0,0,.3);transition:background .2s,color .2s}
+/* i tasti tondi si rimpiccioliscono un po' se lo schermo è basso (6 tasti devono stare in altezza) */
+#fab{--fb:clamp(40px,calc((100vh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 6 - 10px),55px);position:fixed;right:calc(14px + env(safe-area-inset-right));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:clamp(6px,calc(var(--fb) / 4.5),12px);z-index:2}
+#fab button{width:var(--fb);height:var(--fb);min-height:0;padding:0;border-radius:50%;display:grid;place-items:center;background:#fffffff0;color:#151a22;box-shadow:0 3px 14px rgba(0,0,0,.3);transition:background .2s,color .2s}
 #fab button.on{background:var(--blue);color:#fff}
-#fab svg{width:25px;height:25px;fill:currentColor}
+/* in guida i tasti tondi restano nascosti: compaiono toccando o muovendo la mappa e spariscono dopo qualche secondo */
+#fab{transition:opacity .3s}
+body.nav:not(.ctl) #fab{opacity:0;pointer-events:none}
+@media (prefers-reduced-motion:reduce){#fab{transition:none}}
+#fab svg{width:calc(var(--fb) * .45);height:calc(var(--fb) * .45);fill:currentColor}
 #turn{transition:background .3s}
 #turn.soon{background:#0b7a45}
 #turn.reroute{background:#4a5260}
@@ -123,7 +133,7 @@ body.nav #overview{display:grid!important}
 @media (orientation:landscape){#plan{left:calc(50% + var(--side)/2)}}
 @media (prefers-reduced-motion:reduce){#recenter,#arrive,#turn,#tbar,#plan{transition:none}#turn.reroute #ticon{animation:none}#plansteps li.run .ic{animation:none}}
 /* striscia del traffico: i prossimi 50 km (o fino all'arrivo), tu a sinistra */
-#strip{position:fixed;left:16px;right:16px;bottom:calc(101px + env(safe-area-inset-bottom));z-index:2;display:none;pointer-events:none}
+#strip{position:fixed;left:16px;right:16px;bottom:calc(var(--hudh,calc(101px + env(safe-area-inset-bottom))) + 8px);z-index:2;display:none;pointer-events:none}
 body.nav #strip.on{display:block}
 #striplabel{display:inline-block;font-weight:800;font-size:15px;margin-bottom:5px;padding:2px 9px;border-radius:9px;background:#151a22e0;white-space:nowrap}
 #striplabel:empty{display:none}
@@ -134,7 +144,8 @@ body.nav #strip.on{display:block}
 body.nav #recenter{bottom:calc(147px + env(safe-area-inset-bottom))}
 body.nav #gps{bottom:calc(147px + env(safe-area-inset-bottom))}
 @media (orientation:landscape){
-  #strip{left:calc(var(--side) + env(safe-area-inset-left) + 136px);right:calc(87px + env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom))}
+  /* a destra del riquadro velocità+limite (--spdr misurato da JS), così non ci finisce sopra */
+  #strip{left:calc(var(--spdr,calc(var(--side) + env(safe-area-inset-left) + 200px)) + 14px);right:calc(87px + env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom))}
   body.nav #recenter{bottom:calc(74px + env(safe-area-inset-bottom))}
   body.nav #gps{bottom:calc(110px + env(safe-area-inset-bottom))}
 }
@@ -618,6 +629,10 @@ function initMap() {
   el2.addEventListener('touchmove', () => { lastInteract = performance.now(); }, {capture: true, passive: true});
   const stop = e => { if (e.originalEvent) { follow = false; lastInteract = performance.now(); $('recenter').classList.add('show'); } };
   map.on('dragstart', stop); map.on('rotatestart', stop); map.on('pitchstart', stop); map.on('zoomstart', stop);
+  // tasti tondi in guida: un tocco o un movimento della mappa li mostra per 5 s
+  map.on('click', showCtl);
+  map.on('dragstart', showCtl); map.on('rotatestart', e => e.originalEvent && showCtl()); map.on('zoomstart', e => e.originalEvent && showCtl());
+  $('fab').addEventListener('pointerdown', showCtl, true);
 
   // pressione lunga = scegli destinazione
   let lpT = null, lpPt = null;
@@ -1619,9 +1634,25 @@ function startNav(dest, res) {
   if (follow || !overview) recenter();
   updateTurn();
 }
+// misure reali di barra in basso e riquadro velocità: la striscia del traffico si mette accanto senza sovrapporsi
+function placeStrip() {
+  const st = document.documentElement.style, land = innerWidth > innerHeight;
+  st.setProperty('--hudh', land ? '' : $('hud').offsetHeight + 'px');
+  const r = $('spdrow').getBoundingClientRect();
+  st.setProperty('--spdr', land && r.width ? r.right + 'px' : '');
+}
+if (window.ResizeObserver) { const ro = new ResizeObserver(placeStrip); ro.observe(document.getElementById('hud')); ro.observe(document.getElementById('spdrow')); }
+addEventListener('resize', placeStrip);
+let ctlT = null;
+function showCtl() {
+  if (!nav) return;
+  document.body.classList.add('ctl');
+  clearTimeout(ctlT);
+  ctlT = setTimeout(() => document.body.classList.remove('ctl'), 5000);
+}
 function endNav(msg) {
   hideShortcut();
-  nav = null; document.body.classList.remove('nav'); overview = false;
+  nav = null; document.body.classList.remove('nav', 'ctl'); clearTimeout(ctlT); overview = false;
   map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('route-head')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]});
