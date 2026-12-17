@@ -549,6 +549,18 @@ function initMap() {
   marker = new maplibregl.Marker({element:el, rotationAlignment:'map', pitchAlignment:'map'}).setLngLat([10.2118, 45.5416]).addTo(map);
 
   // a ogni cambio di stile (tema) si rimettono i livelli dell'app: precisione GPS, percorso, traffico
+  // moltiplica una larghezza di linea dello stile (numero, vecchio formato a stops o interpolate/step sullo zoom)
+  const scaleWidth = (w, k) => {
+    if (typeof w === 'number') return w * k;
+    if (w && Array.isArray(w.stops)) return {...w, stops: w.stops.map(([z, v]) => [z, typeof v === 'number' ? v * k : v])};
+    // interpolate: [op, tipo, zoom, z1, v1, z2, v2…] → valori da 4; step: [op, zoom, v0, z1, v1…] → valori da 2
+    if (Array.isArray(w) && (w[0] === 'interpolate' || w[0] === 'step')) {
+      const out = w.slice();
+      for (let i = w[0] === 'interpolate' ? 4 : 2; i < out.length; i += 2) if (typeof out[i] === 'number') out[i] *= k;
+      return out;
+    }
+    return undefined;
+  };
   map.on('style.load', () => {
     // strade più contrastate: bordi marcati su tutte le strade, edifici più tenui
     const dark = styleNow === 'dark';
@@ -558,7 +570,12 @@ function initMap() {
       const set = (id, k, v) => { try { map.setPaintProperty(id, k, v); } catch (_) {} };
       for (const L of map.getStyle().layers) {
         const sl = L['source-layer'];
-        if (sl === 'transportation' && L.type === 'line' && /casing/.test(L.id)) set(L.id, 'line-color', dark ? '#14171c' : '#2f353d');
+        // tutte le strade (non ferrovie/sentieri) un po' più larghe, bordi compresi, per vederle meglio da lontano
+        if (sl === 'transportation' && L.type === 'line' && !/rail|path|track|ferry|aerialway|pier/.test(L.id)) {
+          const w = scaleWidth(map.getPaintProperty(L.id, 'line-width'), 1.3);
+          if (w !== undefined) set(L.id, 'line-width', w);
+        }
+        if (sl === 'transportation' && L.type === 'line' && /casing/.test(L.id)) set(L.id, 'line-color', dark ? '#14171c' : '#1a1e24');
         else if (dark) {
           // tema scuro: strade schiarite su tre livelli, così anche le vie secondarie danno orientamento
           if (sl === 'transportation' && L.type === 'line' && !/rail|path|track|ferry|aerialway|pier|bridge_rail/.test(L.id)) {
@@ -567,10 +584,10 @@ function initMap() {
           }
           continue;
         }
-        else if (L.type === 'background') set(L.id, 'background-color', '#d3cec5');
-        else if ((sl === 'landuse' || sl === 'landcover' || sl === 'park') && L.type === 'fill') set(L.id, 'fill-opacity', .35);
-        else if (sl === 'building' && L.type === 'fill') { set(L.id, 'fill-color', '#bdb7ad'); set(L.id, 'fill-outline-color', '#aea79c'); }
-        else if (sl === 'building' && L.type === 'fill-extrusion') { set(L.id, 'fill-extrusion-color', '#bdb7ad'); set(L.id, 'fill-extrusion-opacity', .5); }
+        else if (L.type === 'background') set(L.id, 'background-color', '#c2bcb1');
+        else if ((sl === 'landuse' || sl === 'landcover' || sl === 'park') && L.type === 'fill') set(L.id, 'fill-opacity', .25);
+        else if (sl === 'building' && L.type === 'fill') { set(L.id, 'fill-color', '#aaa398'); set(L.id, 'fill-outline-color', '#9c9589'); }
+        else if (sl === 'building' && L.type === 'fill-extrusion') { set(L.id, 'fill-extrusion-color', '#aaa398'); set(L.id, 'fill-extrusion-opacity', .5); }
         else if (sl === 'transportation' && L.type === 'line' && /minor|service|street|track|path/.test(L.id) && !/casing|rail|path|track/.test(L.id)) set(L.id, 'line-color', '#ffffff');
       }
     } catch (_) {}
