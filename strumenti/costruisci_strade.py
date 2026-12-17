@@ -16,9 +16,15 @@ from collections import defaultdict
 
 import numpy as np
 import osmium
-from shapely.geometry import Polygon, MultiPolygon, box
+from shapely import wkb as shwkb
+from shapely.geometry import Point, Polygon, MultiPolygon, box, mapping, shape
 from shapely.ops import unary_union
 from shapely.prepared import prep
+from shapely.strtree import STRtree
+
+from orari_ztl import way_rule, area_rule
+
+ZTL_MANUALI = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ztl_manuali.json')
 
 # deve restare uguale a LEVELS in index.html
 LEVELS = {
@@ -64,9 +70,58 @@ def read_poly(path):
     return MultiPolygon([Polygon(e, h) for e, h in polys])
 
 
-class Reader(osmium.SimpleHandler):
+class AreeZTL(osmium.SimpleHandler):
+    """aree boundary=limited_traffic_zone di OSM (perimetro, nome, orari se ci sono)"""
     def __init__(self):
         super().__init__()
+        self.zone = []   # dict: id, nome, tag, geometria
+        self.fab = osmium.geom.WKBFactory()
+
+    def area(self, a):
+        if a.tags.get('boundary') != 'limited_traffic_zone':
+            return
+        try:
+            g = shwkb.loads(self.fab.create_multipolygon(a), hex=True)
+        except Exception:
+            return
+        if g.is_empty:
+            return
+        oid = ('w' if a.from_way() else 'r') + str(a.orig_id())
+        self.zone.append({'id': oid, 'nome': a.tags.get('name', ''), 'tag': {t.k: t.v for t in a.tags}, 'geo': g})
+
+
+def zone_ztl(pbf):
+    """aree ZTL di OSM più quelle scritte a mano (strumenti/ztl_manuali.json), con la regola oraria di ciascuna"""
+    A = AreeZTL()
+    A.apply_file(pbf, locations=True, idx='flex_mem')
+    zone = A.zone
+    man = json.load(open(ZTL_MANUALI)) if os.path.exists(ZTL_MANUALI) else []
+    by_id = {z['id']: z for z in zone}
+    for m in man:
+        z = by_id.get(m.get('osm'))
+        if z is None and m.get('poligono'):
+            z = {'id': m.get('osm') or 'm' + str(len(zone)), 'nome': '', 'tag': {}, 'geo': shape({'type': 'Polygon', 'coordinates': [m['poligono']]})}
+            zone.append(z)
+        if z is None:
+            log('ZTL a mano non trovata in OSM:', m.get('osm'), m.get('nome'))
+            continue
+        if m.get('nome'):
+            z['nome'] = m['nome']
+        if m.get('opening_hours'):
+            z['tag'] = {**{k: v for k, v in z['tag'].items() if not k.endswith(':conditional')}, 'opening_hours': m['opening_hours']}
+        z['manuale'] = True
+    for z in zone:
+        z['regola'] = area_rule(z['tag'])
+    return zone
+
+
+class Reader(osmium.SimpleHandler):
+    def __init__(self, zone=()):
+        super().__init__()
+        self.zone = list(zone)
+        self.tree = STRtree([z['geo'] for z in self.zone]) if self.zone else None
+        self.zrule = [json.dumps(z['regola'], separators=(',', ':')) for z in self.zone]
+        self.nztl = defaultdict(int)
         self.signals = set()
         self.way_id, self.way_tags, self.way_start = [], [], [0]
         self.nid, self.lat, self.lon = [], [], []
@@ -81,7 +136,9 @@ class Reader(osmium.SimpleHandler):
         hw = t.get('highway')
         if hw not in ALL:
             return
-        if t.get('access') in BAD_ACCESS or t.get('motor_vehicle') in BAD_ACCESS:
+        # divieti a orario (ZTL, chiusure stagionali): la strada resta, con la regola nel tag "ztl"
+        rule, default, base = way_rule(t)
+        if rule is None and (t.get('access') in BAD_ACCESS or t.get('motor_vehicle') in BAD_ACCESS):
             return
         ids, la, lo = [], [], []
         for n in w.nodes:
@@ -92,8 +149,25 @@ class Reader(osmium.SimpleHandler):
             lo.append(n.location.x)
         if len(ids) < 2:
             return
+        extra = ()
+        zi = None
+        if self.tree is not None:
+            m = len(ids) // 2
+            p = Point(lo[m] / 1e7, la[m] / 1e7)
+            hit = self.tree.query(p, predicate='within')
+            if len(hit):
+                zi = int(min(hit, key=lambda i: self.zone[int(i)]['geo'].area))   # la zona più piccola che la contiene
+        if rule is not None:
+            extra = (('ztl', json.dumps(rule, separators=(',', ':'))),)
+            self.nztl['orario strada'] += 1
+        elif zi is not None and base not in ('yes', 'permissive', 'designated'):
+            # dentro un'area ZTL, senza orari propri e senza un "si passa" esplicito: valgono gli orari dell'area
+            extra = (('ztl', self.zrule[zi]),)
+            self.nztl['orario area'] += 1
+        if extra and zi is not None and self.zone[zi]['nome']:
+            extra += (('ztlz', self.zone[zi]['nome']),)
         self.way_id.append(w.id)
-        self.way_tags.append(tuple((k, t[k]) for k in WAY_KEYS if k in t))
+        self.way_tags.append(tuple((k, t[k]) for k in WAY_KEYS if k in t) + extra)
         self.nid.extend(ids); self.lat.extend(la); self.lon.extend(lo)
         self.way_start.append(len(self.nid))
 
@@ -209,8 +283,11 @@ def main(pbf, outdir, copre, vicini):
             return True
         rest = b.difference(cover)
         return rest.is_empty or not near_p.intersects(rest)
-    R = Reader()
+    zone = zone_ztl(pbf)
+    log(f'aree ZTL: {len(zone)} ({sum(1 for z in zone if not z["regola"].get("u"))} con orari, {sum(1 for z in zone if z.get("manuale"))} corrette a mano)')
+    R = Reader(zone)
     R.apply_file(pbf, locations=True, idx='flex_mem')
+    log('strade con divieti a orario:', dict(R.nztl))
     R.nid_arr = np.array(R.nid, dtype=np.int64); del R.nid
     R.lat_arr = np.array(R.lat, dtype=np.int64); del R.lat
     R.lon_arr = np.array(R.lon, dtype=np.int64); del R.lon
@@ -230,7 +307,7 @@ def main(pbf, outdir, copre, vicini):
             if typ == 'w':
                 rels_by_way[ref].append(r)
 
-    index = {'creato': time.strftime('%Y-%m-%d'), 'fonte': os.path.basename(pbf), 'livelli': {}}
+    index = {'creato': time.strftime('%Y-%m-%d'), 'creato_ms': int(time.time() * 1000), 'fonte': os.path.basename(pbf), 'livelli': {}}
     total_bytes = 0
     for lv, (_, dlat, dlon) in LEVELS.items():
         keep = np.array([h in LEVEL_SETS[lv] for h in hw_of], dtype=bool)
@@ -274,6 +351,21 @@ def main(pbf, outdir, copre, vicini):
         total_bytes += nb
         index['livelli'][lv] = [f'{i}_{j}' for i, j in inside]
         log(f'livello {lv}: {len(inside)} riquadri, {nb / 1048576:.1f} MB')
+    # perimetri delle ZTL per la mappa dell'app (sempre visibili), con la regola oraria per colorarle
+    os.makedirs(outdir, exist_ok=True)
+    feats = []
+    for z in zone:
+        g = z['geo'].simplify(0.00002, preserve_topology=True)
+        if g.is_empty:
+            continue
+        gj = json.loads(json.dumps(mapping(g)))
+        def rnd(c):
+            return [round(c[0], 5), round(c[1], 5)] if isinstance(c[0], (int, float)) else [rnd(x) for x in c]
+        gj['coordinates'] = rnd(gj['coordinates'])
+        feats.append({'type': 'Feature', 'id': len(feats), 'properties': {'n': z['nome'], 'o': z['id'], 'z': json.dumps(z['regola'], separators=(',', ':'))}, 'geometry': gj})
+    with open(os.path.join(outdir, 'ztl.json'), 'w') as f:
+        json.dump({'type': 'FeatureCollection', 'features': feats}, f, separators=(',', ':'))
+    index['ztl'] = len(feats)
     with open(os.path.join(outdir, 'indice.json'), 'w') as f:
         json.dump(index, f, separators=(',', ':'))
     log(f'fatto in {time.time() - t0:.0f} s, totale {total_bytes / 1048576:.1f} MB')

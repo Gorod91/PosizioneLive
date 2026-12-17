@@ -338,6 +338,7 @@ label.row{cursor:pointer}
       <h3>Percorso</h3>
       <div class="card">
         <label class="row"><span class="t"><b>Evita pedaggi</b><small>Niente autostrade a pagamento</small></span><input id="tolls" class="sw" type="checkbox"></label>
+        <label class="row"><span class="t"><b>Evita ZTL attive</b><small>Secondo gli orari di OpenStreetMap all'ora in cui ci arrivi; senza orari noti la ZTL conta come sempre attiva</small></span><input id="ztlavoid" class="sw" type="checkbox"></label>
         <label class="row"><span class="t"><b>Proponi scorciatoie</b><small>Durante la guida, se strade secondarie fanno arrivare prima</small></span><input id="shortcuts" class="sw" type="checkbox"></label>
         <label class="row"><span class="t"><b>Mostra A* al lavoro</b><small>Animazione della ricerca, solo da fermo</small></span><input id="showsearch" class="sw" type="checkbox"></label>
       </div>
@@ -379,7 +380,7 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem('nav_'+k); return v == null ? d : JSON.parse(v); } catch(_) { return d; } },
   set(k, v){ try { localStorage.setItem('nav_'+k, JSON.stringify(v)); } catch(_) {} }
 };
-let ttKey = store.get('key', ''), voiceOn = store.get('voice', true), avoidTolls = store.get('tolls', false),
+let ttKey = store.get('key', ''), voiceOn = store.get('voice', true), avoidTolls = store.get('tolls', false), avoidZtl = store.get('ztl', true),
     showSearch = store.get('showSearch', true), history = store.get('history', []),
     places = store.get('places', {home:null, work:null});
 const PLACE_NAME = {home:'Casa', work:'Lavoro'};
@@ -543,6 +544,7 @@ function initMap() {
     map.addLayer({id:'arrow-line', type:'line', source:'man-arrow', filter:['==',['geometry-type'],'LineString'], layout:{'line-join':'round','line-cap':'butt'},
       paint:{'line-color':'#ffffff','line-width':['interpolate',['exponential',1.6],['zoom'],12,4,15,8,17,15,19,32]}});
     setTrafficLayer();
+    addZtlLayers();
     if (nav) { nav.drawnSeg = -1; nav.arrowK = -1; drawRoute(true); }
     if (fix) map.getSource('acc').setData(circle(fix.p, fix.acc));
   });
@@ -774,7 +776,8 @@ const STRADE = new URL('strade/', location.href).href;
 let stradeIdx = null;
 function stradeIndice() {
   if (stradeIdx) return stradeIdx;
-  const make = j => { const set = new Set(); for (const [lv, ks] of Object.entries(j.livelli || {})) for (const k of ks) set.add(lv + ':' + k.replace('_', ':')); return set; };
+  const make = j => { const set = new Set(); for (const [lv, ks] of Object.entries(j.livelli || {})) for (const k of ks) set.add(lv + ':' + k.replace('_', ':'));
+    set.creato = j.creato_ms || Date.parse(j.creato || '') || 0; return set; };
   return stradeIdx = (async () => {
     if (typeof DecompressionStream === 'undefined') return new Set();
     try {
@@ -824,6 +827,83 @@ function decodeStrade(u8) {
     els.push({type: 'relation', id, tags: t, members});
   }
   return {elements: els};
+}
+
+// ---- ZTL e divieti a orario ----
+// strumenti/costruisci_strade.py (con strumenti/orari_ztl.py) mette nei riquadri, per le strade con un divieto
+// a orario, il tag "ztl": {"r": [[orario, permesso], ...], "d": permesso altrimenti, "u": 1 se l'orario non è noto}.
+// Orario = selettori {d: [[mese, giorno, mese, giorno]], w: giorni (bit 0 lun … bit 6 dom, bit 7 festivi), t: [[da, a]] minuti}.
+// Dentro un'area ZTL senza orari propri valgono quelli dell'area; senza orari noti la ZTL è sempre attiva.
+const ztlCache = new Map();
+function ztlRule(s) { let r = ztlCache.get(s); if (r === undefined) { try { r = JSON.parse(s); } catch (_) { r = null; } ztlCache.set(s, r); } return r; }
+function easterMonday(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mo = Math.floor((h + l - 7 * m + 114) / 31), da = (h + l - 7 * m + 114) % 31 + 1;
+  const em = new Date(y, mo - 1, da + 1); return (em.getMonth() + 1) * 100 + em.getDate();
+}
+const HOLI = [101, 106, 425, 501, 602, 815, 1101, 1208, 1225, 1226];
+const isHoliday = dt => { const x = (dt.getMonth() + 1) * 100 + dt.getDate(); return HOLI.includes(x) || x === easterMonday(dt.getFullYear()); };
+function ztlSel(s, dt, min) {
+  if (s.d) { const x = (dt.getMonth() + 1) * 100 + dt.getDate();
+    if (!s.d.some(([m1, d1, m2, d2]) => { const a = m1 * 100 + d1, b = m2 * 100 + d2; return a <= b ? a <= x && x <= b : x >= a || x <= b; })) return false; }
+  if (s.w != null) { const bit = 1 << ((dt.getDay() + 6) % 7); if (!(s.w & bit) && !(s.w & 128 && isHoliday(dt))) return false; }
+  return s.t ? s.t.some(([a, b]) => a <= min && min < b) : true;
+}
+function ztlSched(sels, dt) {
+  const min = dt.getHours() * 60 + dt.getMinutes(), prev = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() - 1);
+  return sels.some(s => ztlSel(s, dt, min) || (s.t && s.t.some(([, b]) => b > 1440) && ztlSel(s, prev, min + 1440)));
+}
+// true se a quell'ora la strada (o la zona) è vietata
+function ztlActive(rule, dt) {
+  if (!rule) return false;
+  for (const [sels, ok] of rule.r) if (ztlSched(sels, dt)) return !ok;
+  return !rule.d;
+}
+// testo breve per l'avviso: "attiva", con "(orari non noti)" se l'orario non si è capito
+const ztlName = w => w.zn || 'zona a traffico limitato';
+// perimetri delle ZTL (strade/ztl.json sul sito), sempre disegnati sulla mappa, rossi quando sono attive adesso
+let ztlGeo = null;
+async function loadZtlGeo() {
+  if (ztlGeo) return ztlGeo;
+  try {
+    const r = await fetch(STRADE + 'ztl.json', {cache: 'no-cache'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    ztlGeo = await r.json(); idb.set('meta:ztl', {at: Date.now(), json: ztlGeo});
+  } catch (_) { const c = await idb.get('meta:ztl'); if (c) ztlGeo = c.json; }
+  if (ztlGeo) for (const f of ztlGeo.features) f.properties.rule = ztlRule(f.properties.z);
+  return ztlGeo;
+}
+function drawZtl() {
+  const src = map && map.getSource('ztl'); if (!src || !ztlGeo) return;
+  const now = new Date();
+  for (const f of ztlGeo.features) {
+    const p = f.properties;
+    p.on = ztlActive(p.rule, now) ? 1 : 0;
+    p.lab = (p.n || 'ZTL') + (p.rule && p.rule.u ? ' · orari non noti' : p.on ? ' · attiva' : ' · non attiva');
+  }
+  src.setData(ztlGeo);
+}
+function addZtlLayers() {
+  map.addSource('ztl', {type: 'geojson', data: ztlGeo || {type: 'FeatureCollection', features: []}});
+  map.addLayer({id: 'ztl-fill', type: 'fill', source: 'ztl', paint: {'fill-color': ['case', ['==', ['get', 'on'], 1], '#e6261f', '#8a8f98'], 'fill-opacity': ['case', ['==', ['get', 'on'], 1], .14, .06]}}, 'route-casing');
+  map.addLayer({id: 'ztl-line', type: 'line', source: 'ztl', layout: {'line-join': 'round'},
+    paint: {'line-color': ['case', ['==', ['get', 'on'], 1], '#c4161c', '#6b717b'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 16, 3], 'line-dasharray': [3, 2]}}, 'route-casing');
+  map.addLayer({id: 'ztl-label', type: 'symbol', source: 'ztl', minzoom: 13,
+    layout: {'text-field': ['get', 'lab'], 'text-size': 12, 'text-font': ['Noto Sans Bold'], 'symbol-placement': 'point'},
+    paint: {'text-color': ['case', ['==', ['get', 'on'], 1], '#a10f14', '#4a4f57'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}});
+  drawZtl();
+}
+setInterval(drawZtl, 60000);
+// tratti del percorso in ZTL attiva all'ora in cui ci arrivi: [{nome, sconosciuto, m (metri dall'inizio)}]
+function ztlOnPath(g, path, ct, cum, t0 = Date.now()) {
+  const out = []; let prev = false;
+  path.forEach((e, i) => {
+    const w = g.ways[g.eway[e]], on = !!w.ztl && ztlActive(w.ztl, new Date(t0 + ct[i] * 1000));
+    if (on && !prev) out.push({nome: ztlName(w), sconosciuto: !!w.ztl.u, m: cum[i]});
+    prev = on;
+  });
+  return out;
 }
 
 // il server principale dice da solo fra quanti secondi avrà un posto libero
@@ -890,7 +970,8 @@ async function ensureTiles(keys, ctl) {
   for (const k of keys) {
     const c = await idb.get('tile:' + k);
     // i riquadri del sito si riscaricano dopo una settimana (costa poco e prende gli aggiornamenti settimanali)
-    if (c && Date.now() - c.at < (idx.has(k) ? 7 * 864e5 : TILE_TTL)) { out.set(k, c.json); cachedN++; } else missing.push([k, c]);
+    // e subito se sul sito ce n'è una versione preparata dopo (es. con dati nuovi come le ZTL)
+    if (c && Date.now() - c.at < (idx.has(k) ? 7 * 864e5 : TILE_TTL) && !(idx.has(k) && c.at < idx.creato)) { out.set(k, c.json); cachedN++; } else missing.push([k, c]);
   }
   ctl.progress(0, missing.length, cachedN);
   // riquadri pronti sul sito: 8 alla volta; quelli da Overpass: 2 alla volta (i server gratuiti non ne vogliono di più)
@@ -994,7 +1075,8 @@ async function buildGraph(json, onp = () => {}) {
     if (t.oneway === '-1') { fwd = false; back = true; }
     const w = g.ways.length;
     wayByOsm.set(el.id, w);
-    g.ways.push({name: t.name || '', ref: t.ref || '', hw, round, toll: t.toll === 'yes', limit: parseLimit(t.maxspeed), minor: MINOR_HW.has(hw)});
+    g.ways.push({name: t.name || '', ref: t.ref || '', hw, round, toll: t.toll === 'yes', limit: parseLimit(t.maxspeed), minor: MINOR_HW.has(hw),
+                 ztl: t.ztl ? ztlRule(t.ztl) : null, zn: t.ztlz || ''});
     const sp = wayKmh(t) / 3.6;
     for (let i = 0; i < ns.length; i++) {
       const v = vid(ns[i]); g.deg[v] += (i === 0 || i === ns.length - 1) ? 1 : 2;
@@ -1181,10 +1263,16 @@ function pathTime(g, path, frac0 = 1) {
   path.forEach((e, i) => { t += edgeTime(g, e) * (i ? 1 : frac0) + (i ? turnCost(g, path[i - 1], e) : 0); });
   return t;
 }
+// ZTL attive (e strade chiuse a orario): entrare costa un'ora in più, così A* le evita se c'è un'altra strada
+// ma ci entra se la destinazione è dentro (o se parti da dentro: uscire non costa nulla).
+// L'ora che conta è quella in cui arrivi su quella strada: partenza + tempo stimato fin lì.
+const ZTL_PEN = 3600;
 function astarSearch(g, starts, target, mode = 'normal') {
   const T = normTarget(g, target), finPrev = new Map(), frac0 = new Map();
   const cost = mode === 'shortcut' ? e => edgeTime(g, e) : e => edgeTime(g, e) * (g.ways[g.eway[e]].minor ? MINOR_FAC : 1);
   const E = g.efrom.length, G = new Float64Array(E).fill(Infinity), P = new Int32Array(E).fill(-1), closed = new Uint8Array(E);
+  const t0 = Date.now(), RT = new Float64Array(E), Z = new Uint8Array(E);   // RT: secondi veri fino alla fine dell'arco; Z: arco in ZTL attiva
+  const ztlOn = (e, sec) => { const w = g.ways[g.eway[e]]; return avoidZtl && w.ztl ? ztlActive(w.ztl, new Date(t0 + sec * 1000)) : false; };
   const tl = T.p[0], tlo = T.p[1], kx = Math.cos(tl*D2R)*D2R*R, ky = D2R*R, vmax = 140/3.6;
   const h = v => Math.hypot((g.lon[v]-tlo)*kx, (g.lat[v]-tl)*ky) / vmax * 0.98;
   const ok = e => g.fac[e] !== 0 && !(avoidTolls && g.ways[g.eway[e]].toll);
@@ -1195,7 +1283,7 @@ function astarSearch(g, starts, target, mode = 'normal') {
   const pop = () => { const top = hv[0], lv = hv.pop(), lk = hk.pop(); if (hv.length) { let i = 0;
       for (;;) { let c = 2*i + 1; if (c >= hv.length) break; if (c + 1 < hv.length && hk[c+1] < hk[c]) c++; if (hk[c] >= lk) break; hv[i] = hv[c]; hk[i] = hk[c]; i = c; }
       hv[i] = lv; hk[i] = lk; } return top; };
-  for (const {e, frac} of starts) if (ok(e)) { const c = cost(e) * frac; if (c < G[e]) { G[e] = c; frac0.set(e, frac); push(e, c + h(g.eto[e])); } }
+  for (const {e, frac} of starts) if (ok(e)) { const c = cost(e) * frac; if (c < G[e]) { G[e] = c; RT[e] = edgeTime(g, e) * frac; Z[e] = ztlOn(e, 0) ? 1 : 0; frac0.set(e, frac); push(e, c + h(g.eto[e])); } }
   // la ricerca avanza a passi: step(max) espande al massimo "max" archi e annota quelli chiusi in "fresh"
   const S = {visited: 0, done: false, last: -1, end: -1, fresh: [], P, g,
     step(max) {
@@ -1208,8 +1296,9 @@ function astarSearch(g, starts, target, mode = 'normal') {
         if (pen !== undefined && !finPrev.has(v)) { finPrev.set(v, e); push(-(v + 1), G[e] + pen); }
         for (const e2 of g.adj[v]) {
           if (closed[e2] || !ok(e2) || !canTurn(g, e, e2)) continue;
-          const nd = G[e] + turnCost(g, e, e2) + cost(e2);
-          if (nd < G[e2]) { G[e2] = nd; P[e2] = e; push(e2, nd + h(g.eto[e2])); }
+          const tc = turnCost(g, e, e2), z = ztlOn(e2, RT[e] + tc) ? 1 : 0;
+          const nd = G[e] + tc + cost(e2) + (z && !Z[e] ? ZTL_PEN : 0);
+          if (nd < G[e2]) { G[e2] = nd; P[e2] = e; RT[e2] = RT[e] + tc + edgeTime(g, e2); Z[e2] = z; push(e2, nd + h(g.eto[e2])); }
         }
       }
       if (!hv.length) S.done = true;
@@ -1443,8 +1532,12 @@ async function planRoute(dest, reroute = false, mode = 'normal') {
       await astarAnimated(graph, starts, t, res.visited);
     }
     startNav(dest, res);
-    toast(`${fmtTime(nav.ct[nav.ct.length-1])} · ${fmtDist(nav.total)}`, 3000);
-    speak(reroute ? 'Percorso ricalcolato.' : `Percorso calcolato: ${fmtTime(nav.ct[nav.ct.length-1]).replace('min', 'minuti').replace(' h ', ' ore e ')}. ${nav.man[0].text}.`);
+    // ZTL attive sul percorso (destinazione dentro una ZTL, o ZTL non evitate): avviso scritto e a voce
+    const zt = ztlOnPath(graph, nav.path, nav.ct, nav.cum);
+    const ztTxt = zt.length ? `Attenzione: il percorso entra in ${zt[0].nome.startsWith('ZTL') ? 'una ' + zt[0].nome : zt[0].nome}${zt[0].sconosciuto ? ' (orari non noti)' : ' attiva'} fra ${fmtDist(zt[0].m)}` : '';
+    toast(`${fmtTime(nav.ct[nav.ct.length-1])} · ${fmtDist(nav.total)}` + (ztTxt ? ' · ' + ztTxt : ''), ztTxt ? 7000 : 3000);
+    speak((reroute ? 'Percorso ricalcolato.' : `Percorso calcolato: ${fmtTime(nav.ct[nav.ct.length-1]).replace('min', 'minuti').replace(' h ', ' ore e ')}. ${nav.man[0].text}.`)
+      + (ztTxt && !reroute ? ' ' + ztTxt.replace(/ZTL/g, 'zeta ti elle') + '.' : ''));
   } catch (e) {
     prog.close();
     if (prog.cancelled) toast('Calcolo annullato');
@@ -1946,7 +2039,7 @@ function renderFavs() {
   for (const b of document.querySelectorAll('#chips button')) b.classList.toggle('unset', !places[b.dataset.go]);
 }
 function renderPrefs() {
-  $('tolls').checked = avoidTolls; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn;
+  $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn;
   for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
   if (document.activeElement !== $('key')) $('key').value = ttKey;
   $('keyst').textContent = ttKey ? '✓ Chiave salvata: traffico sempre attivo sulla mappa e nel percorso' : 'Senza chiave: niente traffico, ricerca indirizzi con Photon';
@@ -2032,6 +2125,7 @@ async function boot(kind) {
   navigator.geolocation.watchPosition(onPos, onErr, {enableHighAccuracy:true, maximumAge:0, timeout:20000});
   keepAwake();
   stradeIndice();                                                    // elenco dei riquadri pronti, in anticipo
+  loadZtlGeo().then(drawZtl);                                        // perimetri delle ZTL per la mappa
   $('start').style.display = 'none';
   requestAnimationFrame(t => { lastFrame = t; frame(t); });
 }
@@ -2056,6 +2150,7 @@ $('setting-for').addEventListener('click', e => {
 $('favs').addEventListener('click', e => { const k = e.target.dataset?.set; if (k) openSheet(k); });
 $('key').addEventListener('change', e => { ttKey = e.target.value.trim(); store.set('key', ttKey); if (graph) graph.trafficAt = 0; setTrafficLayer(); renderPrefs(); toast(ttKey ? 'Chiave salvata' : 'Chiave rimossa'); });
 $('tolls').addEventListener('change', e => { avoidTolls = e.target.checked; store.set('tolls', avoidTolls); });
+$('ztlavoid').addEventListener('change', e => { avoidZtl = e.target.checked; store.set('ztl', avoidZtl); });
 $('themeseg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
   theme = b.dataset.theme; store.set('theme', theme); darkFailed = false; applyTheme(); renderPrefs(); });
 $('gear').addEventListener('click', openPrefs);
@@ -2165,7 +2260,7 @@ addEventListener('orientationchange', () => { setTimeout(fixViewport, 120); setT
 addEventListener('resize', () => setTimeout(fixViewport, 120));
 initMap();
 // esposto solo per i test
-window.__nav = {mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
+window.__nav = {planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
 }
 </script>
 </body>
