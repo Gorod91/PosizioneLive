@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # per salvare il rapporto nel ramo "rapporti"
 
 jobs:
   misura:
@@ -30,6 +30,17 @@ jobs:
         run: |
           python3 strumenti/misura_ztl.py ztl.osm.pbf rapporto_ztl.md
           cat rapporto_ztl.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Salva il rapporto nel ramo "rapporti" (leggibile anche senza scaricare l'allegato)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
+          mkdir -p /tmp/r && cp rapporto_ztl.md /tmp/r/
+          git fetch --depth 1 origin rapporti && git checkout -B rapporti FETCH_HEAD || git checkout --orphan rapporti
+          git rm -rq --cached . 2>/dev/null || true
+          cp /tmp/r/rapporto_ztl.md .
+          git add rapporto_ztl.md
+          git commit -q -m "Rapporto ZTL $(date -u +%F)"
+          git push -q origin HEAD:rapporti
       - uses: actions/upload-artifact@v4
         with:
           name: rapporto-ztl
