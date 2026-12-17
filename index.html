@@ -1279,6 +1279,44 @@ function endNav(msg) {
   if (!follow) recenter();
   if (msg) toast(msg);
 }
+// ---- traffico aggiornato durante la guida ----
+// Ogni 3 minuti: riscarica il traffico, aggiorna colori e orario d'arrivo del percorso attuale, rifà A*
+// dalla posizione attuale e, se trova una strada più veloce di almeno 2 minuti, avvisa e cambia percorso.
+async function refreshTrafficNav() {
+  if (!nav || busy || nav.rerouting || !fix || !ttKey || !graph) return;
+  busy = true;
+  const old = nav;
+  try {
+    await loadTraffic(graph);
+    if (nav !== old) return;
+    const g = graph, ct = [0];
+    nav.path.forEach((e, i) => ct.push(ct[ct.length - 1] + edgeTime(g, e) + (i ? turnCost(g, nav.path[i - 1], e) : 0)));
+    nav.ct = ct;
+    nav.cls = nav.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : '');
+    drawRoute(true);
+    const q = pointAt(nav.s), remaining = ct[ct.length - 1] - (ct[q.i] + (ct[q.i + 1] - ct[q.i] || 0) * q.t);
+    // percorso alternativo dalla posizione attuale
+    const moving = fix.speed != null && fix.speed > 2 && fix.hdg != null;
+    const starts = startEdges(g, fix.p, moving ? fix.hdg : null), t = destGoals(g, nav.dest.p);
+    if (!starts.length || !t.goals.size) return;
+    const res = await astarAsync(g, starts, t);
+    if (nav !== old || !res) return;
+    const gain = remaining - res.time;
+    if (gain > 120) {
+      const min = Math.round(gain / 60);
+      speak(`Trovato un percorso più veloce: risparmi ${min} ${min === 1 ? 'minuto' : 'minuti'}.`);
+      startNav(nav.dest, res);
+      toast(`Percorso più veloce: −${min} min`, 4000);
+    }
+    updateTurn();
+  } catch (_) { /* si riprova al giro dopo */ }
+  finally {
+    busy = false;
+    // aggiorna anche le code colorate sulla mappa
+    try { const src = map.getSource('traffic'); if (src && src.setTiles) src.setTiles([trafficTiles()[0] + '&t=' + Date.now()]); } catch (_) {}
+  }
+}
+setInterval(() => { if (nav && graph && Date.now() - (graph.trafficAt || 0) > 180000) refreshTrafficNav(); }, 20000);
 // disegna solo la parte di percorso ancora da fare, a tratti colorati secondo il traffico
 function drawRoute(force) {
   const src = map.getSource('route');
