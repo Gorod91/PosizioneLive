@@ -45,8 +45,8 @@ body.nav #turn{display:flex}
 #unit{font-size:12px;opacity:.65}
 #mid{flex:1}
 #eta{display:none;line-height:1.15}
-#eta b{display:block;font-weight:800;font-size:24px;font-variant-numeric:tabular-nums}
-#eta span{font-size:14px;opacity:.8;font-weight:700}
+#eta b{display:block;font-weight:800;font-size:36px;line-height:1.05;font-variant-numeric:tabular-nums}
+#eta span{display:block;font-size:21px;font-weight:800;opacity:.9;margin-top:2px;font-variant-numeric:tabular-nums}
 body.nav #eta{display:block}
 @media (orientation:portrait){
   #hud{flex-wrap:wrap;row-gap:8px}
@@ -475,13 +475,14 @@ function wayKmh(t) {
   if (!ms || isNaN(ms)) return def;
   return Math.min(ms * (/motorway|trunk/.test(t.highway) ? 0.92 : 0.8), def * 1.4);
 }
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 // ================= avanzamento del calcolo percorso =================
 // Pannello con le fasi del calcolo (strade, rete stradale, traffico, A*): cosa sta facendo l'app, da quanto,
 // quanti dati ha scaricato, con Annulla. Durante un ricalcolo in guida le stesse informazioni vanno nel riquadro della svolta.
 const prog = (() => {
   const STEPS = [['net', 'Strade (OpenStreetMap)'], ['build', 'Rete stradale'], ['traffic', 'Traffico (TomTom)'], ['astar', 'A* cerca il percorso']];
-  let st = {}, t0 = 0, timer = 0, silent = false, cancelled = false, ctrl = null, cur = null, open = false;
+  let st = {}, t0 = 0, timer = 0, silent = false, cancelled = false, cur = null, open = false;
+  const ctrls = new Set();
   const secs = ms => Math.floor(ms / 1000) + ' s';
   const text = s => !s ? '' : (s.since && s.state === 'run' ? (s.detail ? s.detail + ' · ' : '') + secs(performance.now() - s.since) : s.detail || '');
   function render() {
@@ -514,9 +515,9 @@ const prog = (() => {
     },
     close() { open = false; clearInterval(timer); $('plan').classList.remove('show'); },
     check() { if (cancelled) throw new Error('annullato'); },
-    cancel() { cancelled = true; if (ctrl) ctrl.abort(); },
+    cancel() { cancelled = true; for (const c of ctrls) c.abort(); ctrls.clear(); },
     get cancelled() { return cancelled; },
-    newCtrl() { return (ctrl = new AbortController()); }
+    track(c) { ctrls.add(c); }, untrack(c) { ctrls.delete(c); }
   };
 })();
 const pause = () => new Promise(r => setTimeout(r, 0));
@@ -548,69 +549,142 @@ const idb = (() => {
     get: k => tx('readonly', s => s.get(k)).catch(() => null),
     set: (k, v) => tx('readwrite', s => s.put(v, k)).catch(() => null),
     prune: () => tx('readwrite', s => { const r = s.openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return;
-      if (!c.value || Date.now() - c.value.at > 7 * 864e5) c.delete(); c.continue(); }; }).catch(() => null)
+      if (!c.value || !String(c.key).startsWith('tile:') || Date.now() - c.value.at > 90 * 864e5) c.delete(); c.continue(); }; }).catch(() => null)
   };
 })();
-async function loadGraph(a0, b0) {
-  // punti arrotondati a ~500 m: partendo da posti vicini si riusa la stessa copia salvata
-  const r5 = p => [Math.round(p[0] * 200) / 200, Math.round(p[1] * 200) / 200];
-  const a = r5(a0), b = r5(b0);
-  const D = dist(a, b), pad = Math.max(2500, D * 0.15) + 600;
-  const sw = move(move([Math.min(a[0],b[0]), Math.min(a[1],b[1])], pad, 180), pad, 270);
-  const ne = move(move([Math.max(a[0],b[0]), Math.max(a[1],b[1])], pad, 0), pad, 90);
-  const bb = `${sw[0].toFixed(5)},${sw[1].toFixed(5)},${ne[0].toFixed(5)},${ne[1].toFixed(5)}`;
-  const acc = '["access"!~"^(private|no)$"]["motor_vehicle"!~"^(private|no)$"]';
-  const way = (cls, area) => `way["highway"~"^(${cls})$"]${acc}(${area});`;
-  const around = (r, p) => `around:${r},${p[0]},${p[1]}`;
-  const local = 'tertiary|tertiary_link|unclassified|residential|living_street';
-  // più il viaggio è lungo, più si scaricano solo le strade grandi nel mezzo (molti meno dati),
-  // tenendo tutte le strade vicino a partenza e arrivo
-  let parts;
-  if (D <= 40000) parts = [way('motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link|secondary_link', bb)];
-  else if (D <= 150000) parts = [way('motorway|trunk|primary|motorway_link|trunk_link|primary_link', bb),
-    ...[a, b].map(p => way('secondary|secondary_link|tertiary', around(12000, p)))];
-  else parts = [way('motorway|trunk|motorway_link|trunk_link', bb),
-    ...[a, b].map(p => way('primary|primary_link|secondary|secondary_link', around(20000, p))),
-    ...[a, b].map(p => way('tertiary', around(8000, p)))];
-  parts.push(...[a, b].map(p => way(local, around(3000, p))));
-  const q = `[out:json][timeout:120];(${parts.join('')})->.w;`
-          // strade, poi i loro nodi (con i tag: servono i semafori), poi i divieti di svolta che le riguardano
-          + `.w out body qt;node(w.w);out qt;rel(bw.w)["type"="restriction"];out body qt;`;
-  const key = q;
-  let json = null, lastErr;
-  prog.set('net', 'run', 'cerco sul telefono');
-  const cached = await idb.get(key);
-  prog.check();
-  if (cached && Date.now() - cached.at < 7 * 864e5) { json = cached.json; prog.set('net', 'done', 'già sul telefono'); }
-  // i server Overpass sono gratuiti e spesso occupati: a volte rispondono con un errore (anche "200" con una
-  // pagina XML/HTML al posto dei dati). Si prova il server successivo, e si fa un secondo giro dopo una pausa.
-  const hint = D > 40000 ? 'viaggio lungo, anche 1 minuto' : 'il server prepara i dati';
-  for (let round = 0; round < 2 && !json; round++) {
-    if (round) { prog.set('net', 'run', 'server occupati, riprovo', {timer: true}); await new Promise(r => setTimeout(r, 2500)); prog.check(); }
-    for (let k = 0; k < OVERPASS.length && !json; k++) {
-      const ac = prog.newCtrl(), to = setTimeout(() => ac.abort(), 100000);
-      prog.set('net', 'run', k || round ? `server ${k + 1} di ${OVERPASS.length}` : hint, {timer: true});
+// ---- strade a riquadri ----
+// La zona del viaggio è coperta da riquadri fissi: tutte le strade vicino a partenza e arrivo (L),
+// solo quelle più grandi nel mezzo (M, P, T secondo la lunghezza del viaggio). Ogni riquadro è una richiesta
+// piccola (i server gratuiti la accettano molto più volentieri di una enorme) e resta sul telefono 30 giorni.
+const ACC = '["access"!~"^(private|no)$"]["motor_vehicle"!~"^(private|no)$"]';
+const LEVELS = {
+  L: {cls: 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link', dLat: .05, dLon: .07},
+  M: {cls: 'motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link', dLat: .15, dLon: .2},
+  P: {cls: 'motorway|trunk|primary|motorway_link|trunk_link|primary_link', dLat: .3, dLon: .4},
+  T: {cls: 'motorway|trunk|motorway_link|trunk_link', dLat: .8, dLon: 1.1}
+};
+const TILE_TTL = 30 * 864e5;
+function tilesFor(a, b) {
+  const D = dist(a, b), need = [];
+  const addBox = (lv, sw, ne) => { const L = LEVELS[lv];
+    for (let i = Math.floor(sw[0] / L.dLat); i <= Math.floor(ne[0] / L.dLat); i++)
+      for (let j = Math.floor(sw[1] / L.dLon); j <= Math.floor(ne[1] / L.dLon); j++) { const k = `${lv}:${i}:${j}`; if (!need.includes(k)) need.push(k); } };
+  const around = (lv, p, r) => addBox(lv, move(move(p, r, 180), r, 270), move(move(p, r, 0), r, 90));
+  const box = pad => [move(move([Math.min(a[0], b[0]), Math.min(a[1], b[1])], pad, 180), pad, 270), move(move([Math.max(a[0], b[0]), Math.max(a[1], b[1])], pad, 0), pad, 90)];
+  around('L', a, 3000); around('L', b, 3000);                       // prima le strade vicine a partenza e arrivo
+  if (D <= 40000) addBox('M', ...box(Math.max(2500, D * .15)));
+  else if (D <= 150000) { around('M', a, 12000); around('M', b, 12000); addBox('P', ...box(D * .15)); }
+  else { around('M', a, 8000); around('M', b, 8000); around('P', a, 20000); around('P', b, 20000); addBox('T', ...box(D * .12)); }
+  return need;
+}
+function tileBox(key) { const [lv, i, j] = key.split(':'), L = LEVELS[lv]; return [[+i * L.dLat, +j * L.dLon], [(+i + 1) * L.dLat, (+j + 1) * L.dLon]]; }
+function tileQuery(key) {
+  const [lv] = key.split(':'), [sw, ne] = tileBox(key);
+  return `[out:json][timeout:40][maxsize:134217728];way["highway"~"^(${LEVELS[lv].cls})$"]${ACC}(${sw[0].toFixed(4)},${sw[1].toFixed(4)},${ne[0].toFixed(4)},${ne[1].toFixed(4)})->.w;`
+       // strade, poi i loro nodi (con i tag: servono i semafori), poi i divieti di svolta che le riguardano
+       + `.w out body qt;node(w.w);out qt;rel(bw.w)["type"="restriction"];out body qt;`;
+}
+// il server principale dice da solo fra quanti secondi avrà un posto libero
+async function overpassWait() {
+  try { const t = await (await fetch('https://overpass-api.de/api/status', {cache: 'no-store'})).text();
+    if (/(\d+) slots? available now/.test(t) && !/^0 slots/m.test(t)) return 0;
+    const m = [...t.matchAll(/in (\d+) seconds/g)].map(x => +x[1]); return m.length ? Math.min(...m) : null; } catch (_) { return null; }
+}
+// scarica un riquadro provando i server; se sono tutti occupati aspetta (con conto alla rovescia) e riprova
+async function fetchTile(key, ctl) {
+  const q = 'data=' + encodeURIComponent(tileQuery(key));
+  const waits = [4, 8, 15, 25, 40];
+  for (let attempt = 0; ; attempt++) {
+    let busyMsg = 'server occupati';
+    for (let k = 0; k < OVERPASS.length; k++) {
+      ctl.check();
+      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 45000);
+      ctl.track(ac);
       try {
-        const txt = await fetchProgress(OVERPASS[k], {method:'POST', body:'data=' + encodeURIComponent(q), signal: ac.signal,
-          headers:{'Content-Type':'application/x-www-form-urlencoded'}}, n => prog.set('net', 'run', 'scarico ' + MB(n), {timer: false}));
-        prog.set('net', 'run', 'leggo i dati', {timer: false});
-        await pause();
+        if (k) ctl.status(`server ${k + 1} di ${OVERPASS.length}`);
+        const txt = await fetchProgress(OVERPASS[k], {method: 'POST', body: q, signal: ac.signal, headers: {'Content-Type': 'application/x-www-form-urlencoded'}}, n => ctl.bytes(key, n));
         const j = JSON.parse(txt);
-        if (!j.elements || (j.remark && /error|timeout|runtime/i.test(j.remark) && !j.elements.length)) throw new Error(j.remark || 'risposta vuota');
-        json = j; prog.set('net', 'done', MB(txt.length));
-      } catch (e) { lastErr = e; prog.check(); }
-      finally { clearTimeout(to); }
+        if (!j.elements || (j.remark && /error|timeout|runtime|out of memory/i.test(j.remark))) throw new Error(j.remark || 'risposta vuota');
+        return j;
+      } catch (e) { ctl.check(); ctl.bytes(key, 0); if (/429|504/.test(e.message)) busyMsg = 'server pieni'; }
+      finally { clearTimeout(to); ctl.untrack(ac); }
     }
+    if (attempt >= waits.length) throw new Error('server occupati, riprova più tardi');
+    let w = waits[attempt];
+    const sw = await overpassWait(); if (sw != null) w = Math.max(2, Math.min(60, sw + 1));
+    for (let s = w; s > 0; s--) { ctl.status(`${busyMsg}, riprovo tra ${s} s`); await new Promise(r => setTimeout(r, 1000)); ctl.check(); }
   }
-  if (!json) {
-    // server irraggiungibili: va bene anche una copia più vecchia di 7 giorni
-    if (cached) { json = cached.json; prog.set('net', 'done', 'copia salvata (server occupati)'); }
-    else { prog.set('net', 'err', 'server occupati'); throw new Error('strade non scaricate, server occupati (' + (lastErr?.message || '?').slice(0, 60) + ')'); }
-  } else if (!cached || cached.json !== json) { idb.set(key, {at: Date.now(), json}); idb.prune(); }
-  const g = await buildGraph(json, f => prog.set('build', 'run', Math.round(f * 100) + '%', {frac: f}));
+}
+// riquadri necessari: dalla memoria del telefono se ci sono, altrimenti dai server (2 alla volta)
+async function ensureTiles(keys, ctl) {
+  const out = new Map(); let fetched = 0, cachedN = 0;
+  const missing = [];
+  for (const k of keys) {
+    const c = await idb.get('tile:' + k);
+    if (c && Date.now() - c.at < TILE_TTL) { out.set(k, c.json); cachedN++; } else missing.push([k, c]);
+  }
+  ctl.progress(0, missing.length, cachedN);
+  let next = 0;
+  const worker = async () => {
+    while (next < missing.length) {
+      const [k, old] = missing[next++];
+      try { const j = await fetchTile(k, ctl); out.set(k, j); idb.set('tile:' + k, {at: Date.now(), json: j}); }
+      catch (e) { if (ctl.cancelled) throw e; if (old) out.set(k, old.json); else throw e; }   // server giù: va bene anche una copia vecchia
+      fetched++; ctl.progress(fetched, missing.length, cachedN);
+    }
+  };
+  await Promise.all([worker(), worker()]);
+  idb.prune();
+  return out;
+}
+async function loadGraph(a, b) {
+  const keys = tilesFor(a, b), bytes = new Map();
+  // riga di stato: "riquadro 3 di 8 (+4 già salvati) · 2,1 MB", oppure l'attesa "server occupati, riprovo tra 8 s"
+  let line = '', wait = '', frac = 0, timed = false;
+  const mb = () => { let t = 0; for (const v of bytes.values()) t += v; return t; };
+  const show = () => prog.set('net', 'run', [wait || line, mb() ? MB(mb()) : ''].filter(Boolean).join(' · '), {frac, timer: timed && !wait});
+  const ctl = {
+    check: () => prog.check(), get cancelled() { return prog.cancelled; },
+    track: c => prog.track(c), untrack: c => prog.untrack(c),
+    status: m => { wait = m; show(); },
+    bytes: (k, n) => { bytes.set(k, n); if (n) wait = ''; show(); },
+    progress: (done, total, cached) => {
+      wait = ''; frac = total ? done / total : 0; timed = true;
+      line = !total ? 'già sul telefono' : `riquadro ${Math.min(done + 1, total)} di ${total}` + (cached ? ` (+${cached} già salvati)` : '');
+      show();
+    }
+  };
+  prog.set('net', 'run', 'cerco sul telefono');
+  const tiles = await ensureTiles(keys, ctl);
+  // unisce i riquadri togliendo i doppioni (una strada a cavallo di due riquadri arriva da entrambi)
+  const seen = new Set(), elements = [];
+  let total = 0; for (const v of bytes.values()) total += v;
+  for (const k of keys) for (const el of (tiles.get(k) || {elements: []}).elements) { const id = el.type[0] + el.id; if (!seen.has(id)) { seen.add(id); elements.push(el); } }
+  prog.set('net', 'done', total ? MB(total) : 'già sul telefono');
+  const g = await buildGraph({elements}, f => prog.set('build', 'run', Math.round(f * 100) + '%', {frac: f}));
   prog.set('build', 'done', g.lat.length.toLocaleString('it') + ' incroci');
-  g.bbox = [sw, ne];
+  g.tiles = new Set(keys);
+  // area coperta (per il traffico): l'unione dei riquadri
+  let s0 = 90, w0 = 180, n0 = -90, e0 = -180;
+  for (const k of keys) { const [sw, ne] = tileBox(k); s0 = Math.min(s0, sw[0]); w0 = Math.min(w0, sw[1]); n0 = Math.max(n0, ne[0]); e0 = Math.max(e0, ne[1]); }
+  g.bbox = [[s0, w0], [n0, e0]];
   return g;
+}
+// in background: prepara i riquadri del tragitto casa-lavoro, così il tasto parte anche a server giù
+let prefetching = false;
+async function prefetchCommute() {
+  if (prefetching || !places.home || !places.work || !navigator.onLine) return;
+  prefetching = true;
+  try {
+    const keys = tilesFor(places.home.p, places.work.p);
+    const quiet = {check() {}, cancelled: false, track() {}, untrack() {}, status() {}, bytes() {}, progress() {}};
+    for (const k of keys) {
+      while (busy) await new Promise(r => setTimeout(r, 3000));         // lascia la precedenza ai calcoli dell'utente
+      const c = await idb.get('tile:' + k);
+      if (c && Date.now() - c.at < TILE_TTL * .8) continue;
+      try { const j = await fetchTile(k, quiet); await idb.set('tile:' + k, {at: Date.now(), json: j}); } catch (_) { break; }
+    }
+  } finally { prefetching = false; }
 }
 function parseLimit(ms) {
   if (!ms) return 0;
@@ -690,7 +764,6 @@ async function buildGraph(json, onp = () => {}) {
     }
     if (any) g.nRestr++;
   }
-  g.covers = p => p[0] > g.bbox[0][0] && p[0] < g.bbox[1][0] && p[1] > g.bbox[0][1] && p[1] < g.bbox[1][1];
   return g;
 }
 // partenza: la strada più vicina nella direzione in cui ti muovi (così non ti fa fare inversioni a U)
@@ -1030,7 +1103,7 @@ async function planRoute(dest, reroute = false) {
   try {
     const from = fix.p.slice();
     if (dist(from, dest.p) < 40) { prog.close(); toast('Sei già qui'); return; }
-    if (graph && graph.covers(from) && graph.covers(dest.p)) {
+    if (graph && graph.tiles && tilesFor(from, dest.p).every(k => graph.tiles.has(k))) {
       prog.set('net', 'done', 'già caricate'); prog.set('build', 'done', graph.lat.length.toLocaleString('it') + ' incroci');
     } else { graph = await loadGraph(from, dest.p); graph.trafficAt = 0; }
     if (!ttKey) prog.set('traffic', 'skip', 'nessuna chiave');
@@ -1211,6 +1284,7 @@ function onPos(p) {
     if (f.hdg == null && d > 3) f.hdg = bearing(fix.p, f.p);
   }
   fix = f;
+  if (!shown) { setTimeout(prefetchCommute, 8000); }
   if (!shown) { shown = f.p.slice(); map.jumpTo({center:[f.p[1], f.p[0]], zoom:16}); camZoom = 16; }
   const kmh = (f.speed || 0) * 3.6;
   $('spd').textContent = kmh < 1 ? '0' : Math.round(kmh);
@@ -1344,6 +1418,7 @@ function closeSheet() { $('sheet').classList.remove('open'); $('q').blur(); setM
 function savePlace(kind, x) {
   places[kind] = {p: x.p, name: x.name, sub: x.sub || x.name}; store.set('places', places);
   renderFavs(); toast(`${PLACE_NAME[kind]} salvata`);
+  setTimeout(prefetchCommute, 3000);
 }
 function chooseDest(x) {
   if (setMode) { const k = setMode; closeSheet(); savePlace(k, x); return; }
@@ -1483,7 +1558,7 @@ registerServiceWorker();
 
 initMap();
 // esposto solo per i test
-window.__nav = {mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
+window.__nav = {mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
 }
 </script>
 </body>
