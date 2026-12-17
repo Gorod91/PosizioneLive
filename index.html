@@ -600,27 +600,36 @@ async function fetchTile(key, ctl) {
     ctl.check();
     let busyMsg = 'server occupati';
     const res = await new Promise(resolve => {
-      let k = 0, live = 0, settled = false, hedgeT = 0;
-      const acs = [];
-      const finish = v => { if (settled) return; settled = true; clearTimeout(hedgeT); for (const a of acs) a.abort(); resolve(v); };
-      const launch = () => {
-        clearTimeout(hedgeT);
-        if (settled) return;
-        if (k >= OVERPASS.length) { if (!live) finish(null); return; }
-        const idx = k++; live++;
+      // al massimo 2 richieste in corso per riquadro; un server che ha appena fallito si riprova dopo 5 s
+      // (spesso è solo un momento di carico); dopo 75 s, o 3 errori per server, si passa all'attesa lunga
+      const t0 = Date.now(), nextOk = OVERPASS.map(() => 0), fails = OVERPASS.map(() => 0), live = new Set(), acs = [];
+      let settled = false, timer = 0;
+      const finish = v => { if (settled) return; settled = true; clearTimeout(timer); for (const a of acs) a.abort(); resolve(v); };
+      const pick = () => { const now = Date.now(); for (let i = 0; i < OVERPASS.length; i++) if (!live.has(i) && now >= nextOk[i] && fails[i] < 3) return i; return -1; };
+      const start = i => {
+        live.add(i);
         const ac = new AbortController(), to = setTimeout(() => ac.abort(), 60000);
         acs.push(ac); ctl.track(ac);
-        if (idx) ctl.status(idx === 1 ? 'server lento, provo anche un altro' : `provo il server ${idx + 1} di ${OVERPASS.length}`);
-        fetchProgress(OVERPASS[idx], {method: 'POST', body: q, signal: ac.signal, headers: {'Content-Type': 'application/x-www-form-urlencoded'}}, n => { if (!settled) ctl.bytes(key, n); })
+        if (live.size > 1) ctl.status('server lento, provo anche un altro');
+        fetchProgress(OVERPASS[i], {method: 'POST', body: q, signal: ac.signal, headers: {'Content-Type': 'application/x-www-form-urlencoded'}}, n => { if (!settled) ctl.bytes(key, n); })
           .then(txt => { const j = JSON.parse(txt);
             if (!j.elements || (j.remark && /error|timeout|runtime|out of memory/i.test(j.remark))) throw new Error(j.remark || 'risposta vuota');
             finish(j); })
-          .catch(e => { if (/429|504|502/.test(e.message)) busyMsg = 'server pieni'; live--;
-            if (ctl.cancelled) finish(null); else launch(); })      // errore: si passa subito al server successivo
+          .catch(e => { if (/429|504|502/.test(e.message)) busyMsg = 'server pieni';
+            live.delete(i); fails[i]++; nextOk[i] = Date.now() + 5000;
+            if (ctl.cancelled) finish(null); else tick(); })
           .finally(() => { clearTimeout(to); ctl.untrack(ac); });
-        hedgeT = setTimeout(launch, 8000);                             // nessuna risposta in 8 s: un altro in parallelo
       };
-      launch();
+      const tick = () => {
+        clearTimeout(timer);
+        if (settled) return;
+        const giveUp = Date.now() - t0 > 75000 || fails.every(f => f >= 3);
+        if (giveUp && !live.size) return finish(null);
+        if (!giveUp && live.size < 2) { const i = pick(); if (i >= 0) start(i); }
+        // con una richiesta in corso: se tra 8 s non ha risposto se ne aggiunge un'altra; senza: si riprova tra 2 s
+        timer = setTimeout(tick, live.size ? 8000 : 2000);
+      };
+      tick();
     });
     ctl.check();
     if (res) return res;
