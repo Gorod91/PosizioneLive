@@ -6,9 +6,10 @@ per ogni riquadro (stessa griglia e stessi tipi di strada dei livelli L, M, P, T
 percorribili in auto, i loro nodi (con i semafori) e i divieti di svolta. Ogni riquadro diventa un piccolo
 file binario compresso (vedi FORMATO in fondo) che l'app scarica da GitHub Pages.
 
-Uso: costruisci_strade.py estratto.osm.pbf confine.poly cartella_uscita
-Il file .poly (confine dell'estratto) serve a pubblicare solo i riquadri interamente coperti dai dati:
-per quelli a cavallo del confine l'app continua a usare Overpass.
+Uso: costruisci_strade.py estratto.osm.pbf cartella_uscita copre1.poly,copre2.poly,... vicino1.poly,vicino2.poly,...
+I confini (.poly di Geofabrik) servono a pubblicare solo i riquadri completi: un riquadro è pubblicato se tocca
+i paesi dell'estratto ("copre") e la parte che ne resta fuori non tocca nessun paese vicino non scaricato
+(lì ci sarebbero strade che l'estratto non ha). Per gli altri riquadri l'app continua a usare Overpass.
 """
 import gzip, json, math, os, sys, time
 from collections import defaultdict
@@ -16,6 +17,7 @@ from collections import defaultdict
 import numpy as np
 import osmium
 from shapely.geometry import Polygon, MultiPolygon, box
+from shapely.ops import unary_union
 from shapely.prepared import prep
 
 # deve restare uguale a LEVELS in index.html
@@ -194,9 +196,19 @@ def encode_tile(ways, R, rels):
     return gzip.compress(bytes(head + body), 9, mtime=0)
 
 
-def main(pbf, poly_path, outdir):
+def main(pbf, outdir, copre, vicini):
     t0 = time.time()
-    poly = prep(read_poly(poly_path))
+    cover = unary_union([read_poly(p) for p in copre.split(',')])
+    near = unary_union([read_poly(p) for p in vicini.split(',') if p]) if vicini else None
+    cover_p, near_p = prep(cover), (prep(near) if near is not None else None)
+
+    def complete(b):
+        if not cover_p.intersects(b):
+            return False
+        if near_p is None or cover_p.contains(b):
+            return True
+        rest = b.difference(cover)
+        return rest.is_empty or not near_p.intersects(rest)
     R = Reader()
     R.apply_file(pbf, locations=True, idx='flex_mem')
     R.nid_arr = np.array(R.nid, dtype=np.int64); del R.nid
@@ -239,11 +251,11 @@ def main(pbf, poly_path, outdir):
         for w, i, j in pairs:
             tiles[(i, j)].append(w)
         # riquadri interamente dentro il confine dell'estratto (anche quelli senza strade: mare, monti)
-        minx, miny, maxx, maxy = poly.context.bounds
+        minx, miny, maxx, maxy = cover.bounds
         inside = []
         for i in range(math.floor(miny / dlat), math.floor(maxy / dlat) + 1):
             for j in range(math.floor(minx / dlon), math.floor(maxx / dlon) + 1):
-                if poly.contains(box(j * dlon, i * dlat, (j + 1) * dlon, (i + 1) * dlat)):
+                if complete(box(j * dlon, i * dlat, (j + 1) * dlon, (i + 1) * dlat)):
                     inside.append((i, j))
         os.makedirs(os.path.join(outdir, lv), exist_ok=True)
         nb = 0
@@ -268,4 +280,4 @@ def main(pbf, poly_path, outdir):
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:5])

@@ -1,6 +1,6 @@
 name: Prepara le strade (OpenStreetMap)
 
-# Una volta a settimana scarica le strade d'Italia da Geofabrik (copia gratuita di OpenStreetMap, aggiornata ogni giorno),
+# Una volta a settimana scarica le strade d'Italia (e dei paesi confinanti piccoli) da Geofabrik (copia gratuita di OpenStreetMap, aggiornata ogni giorno),
 # le divide nei riquadri che usa l'app (strumenti/costruisci_strade.py) e le mette nella release "strade".
 # Poi ripubblica il sito: pages.yml copia i riquadri accanto all'app, così il telefono li scarica da GitHub Pages
 # invece di aspettare i server Overpass.
@@ -31,26 +31,33 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool aria2
           pip install --quiet osmium shapely numpy
-      - name: Scarica l'Italia da Geofabrik
-        timeout-minutes: 40
+      - name: Scarica da Geofabrik e tieni solo strade, semafori e divieti di svolta
+        timeout-minutes: 60
         run: |
-          # 4 connessioni (un solo collegamento a Geofabrik da GitHub è molto lento); se va male, il mirror francese
-          aria2c -q -x 4 -s 4 --summary-interval=0 --lowest-speed-limit=200K --max-tries=3 -o italia.osm.pbf https://download.geofabrik.de/europe/italy-latest.osm.pbf \
-            || aria2c -q -x 4 -s 4 --lowest-speed-limit=200K -o italia.osm.pbf https://download.openstreetmap.fr/extracts/europe/italy-latest.osm.pbf
-          curl -sSfL -o italia.poly https://download.geofabrik.de/europe/italy.poly
-          ls -la italia.*
-      - name: Solo strade, semafori e divieti di svolta
-        run: |
-          osmium tags-filter italia.osm.pbf w/highway n/highway=traffic_signals r/type=restriction -o strade.osm.pbf
-          rm italia.osm.pbf
-          ls -la strade.osm.pbf
+          # Italia più i paesi confinanti piccoli (per i viaggi verso Svizzera, Austria, Slovenia).
+          # Francia e Germania sono troppo grandi: i riquadri che le toccano restano a Overpass.
+          G=https://download.geofabrik.de/europe
+          for p in italy switzerland austria slovenia monaco liechtenstein; do
+            # 4 connessioni (un solo collegamento a Geofabrik da GitHub è molto lento)
+            aria2c -q -x 4 -s 4 --lowest-speed-limit=200K --max-tries=3 -o $p.osm.pbf $G/$p-latest.osm.pbf
+            osmium tags-filter $p.osm.pbf w/highway n/highway=traffic_signals r/type=restriction -o $p.strade.osm.pbf
+            rm $p.osm.pbf
+            curl -sSfL -o $p.poly $G/$p.poly
+          done
+          for p in france germany czech-republic slovakia hungary croatia; do curl -sSfL -o $p.poly $G/$p.poly; done
+          osmium merge *.strade.osm.pbf -o strade.osm.pbf
+          ls -la *.osm.pbf
       - name: Riquadri
         run: |
-          python3 strumenti/costruisci_strade.py strade.osm.pbf italia.poly strade
+          python3 strumenti/costruisci_strade.py strade.osm.pbf strade \
+            italy.poly,switzerland.poly,austria.poly,slovenia.poly,monaco.poly,liechtenstein.poly \
+            france.poly,germany.poly,czech-republic.poly,slovakia.poly,hungary.poly,croatia.poly
           du -sh strade; find strade -type f | wc -l
-      - name: Confronto con Overpass (riquadro di Malpensa, solo informativo)
+      - name: Confronto con Overpass (Malpensa e Chiasso, solo informativo)
         continue-on-error: true
-        run: python3 strumenti/confronta_overpass.py strade L:912:124
+        run: |
+          python3 strumenti/confronta_overpass.py strade L:912:124
+          python3 strumenti/confronta_overpass.py strade L:916:128   # Chiasso, a cavallo del confine svizzero
       - name: Release "strade"
         run: |
           tar -cf strade.tar strade
