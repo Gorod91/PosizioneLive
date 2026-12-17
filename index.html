@@ -143,6 +143,22 @@ body.nav #gps{bottom:calc(128px + env(safe-area-inset-bottom))}
 body.nav #toast{top:auto;bottom:calc(140px + env(safe-area-inset-bottom))}
 #ask{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--panel);padding:12px;border-radius:16px;display:none;gap:10px;align-items:center;z-index:4;box-shadow:0 6px 20px rgba(0,0,0,.4)}
 #ask span{font-weight:700;padding:0 6px;max-width:52vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* avviso scorciatoia: compare durante la guida, sparisce da solo (barra che si consuma) */
+#short{position:fixed;left:50%;bottom:calc(134px + env(safe-area-inset-bottom));transform:translate(-50%,16px);width:min(460px,94vw);box-sizing:border-box;background:var(--panel);
+  padding:10px 10px 14px 14px;border-radius:18px;display:flex;gap:10px;align-items:center;z-index:4;box-shadow:0 8px 26px rgba(0,0,0,.5);border:2px solid #2fbf71;
+  opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;overflow:hidden}
+#short.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#short .si{width:30px;height:30px;fill:#2fbf71;flex:none}
+#short .st{flex:1;display:grid;min-width:0}
+#short b{font-size:18px;white-space:nowrap}#short b span{color:#5fd99a}
+#short small{font-size:13px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#short button{min-height:50px;font-size:16px;padding:0 16px}
+#shorttake{background:#00a05a}
+#shortbar{position:absolute;left:0;bottom:0;height:4px;width:100%;background:#2fbf71;transform-origin:left}
+#short.show #shortbar{animation:shortcd 15s linear forwards}
+@keyframes shortcd{to{transform:scaleX(0)}}
+@media (orientation:landscape){#short{left:calc(50% + var(--side)/2);bottom:auto;top:calc(14px + env(safe-area-inset-top))}}
+@media (prefers-reduced-motion:reduce){#short{transition:none}}
 .pin{width:34px;height:46px;pointer-events:none}
 .pin svg{width:100%;height:100%;filter:drop-shadow(0 3px 5px rgba(0,0,0,.4));animation:pindrop .35s cubic-bezier(.3,1.4,.6,1)}
 @keyframes pindrop{from{transform:translateY(-24px);opacity:0}to{transform:none;opacity:1}}
@@ -297,6 +313,12 @@ label.row{cursor:pointer}
 <div id="toast"></div>
 <div id="ver"></div>
 <div id="strip" aria-label="Traffico lungo il percorso"><div id="striplabel"></div><div id="stripbar"><i id="stripme"></i></div><div id="stripscale"><span>tu</span><span id="stripend"></span></div></div>
+<div id="short" role="alert">
+  <svg class="si" viewBox="0 0 24 24"><path d="M5 21V10a4 4 0 0 1 4-4h6.2l-2.6-2.6L14 2l5 5-5 5-1.4-1.4L15.2 8H9a2 2 0 0 0-2 2v11z"/></svg>
+  <div class="st"><b>Scorciatoia <span id="shortmin"></span></b><small id="shortsub"></small></div>
+  <button id="shorttake" class="on">Prendi</button><button id="shortno">No</button>
+  <i id="shortbar"></i>
+</div>
 <div id="ask"><span id="asktext">Navigare fino a qui?</span><button id="askgo" class="on">Vai</button><button id="askno">Annulla</button></div>
 
 <div id="sheet">
@@ -316,6 +338,7 @@ label.row{cursor:pointer}
       <h3>Percorso</h3>
       <div class="card">
         <label class="row"><span class="t"><b>Evita pedaggi</b><small>Niente autostrade a pagamento</small></span><input id="tolls" class="sw" type="checkbox"></label>
+        <label class="row"><span class="t"><b>Proponi scorciatoie</b><small>Durante la guida, se strade secondarie fanno arrivare prima</small></span><input id="shortcuts" class="sw" type="checkbox"></label>
         <label class="row"><span class="t"><b>Mostra A* al lavoro</b><small>Animazione della ricerca, solo da fermo</small></span><input id="showsearch" class="sw" type="checkbox"></label>
       </div>
     </div>
@@ -504,6 +527,12 @@ function initMap() {
       paint:{'line-color':['match',['get','c'],'h','#7d0e0e','s','#a85a00','#0640b8'],'line-width':['interpolate',['linear'],['zoom'],10,5,17,16]}});
     map.addLayer({id:'head-line', type:'line', source:'route-head', layout:{'line-join':'round','line-cap':'round'},
       paint:{'line-color':['match',['get','c'],'h','#e6261f','s','#ff9500','#3d8bff'],'line-width':['interpolate',['linear'],['zoom'],10,3,17,11]}});
+    // scorciatoia proposta: tratteggio verde sopra il percorso, finché l'avviso è aperto
+    map.addSource('shortcut', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
+    map.addLayer({id:'shortcut-casing', type:'line', source:'shortcut', layout:{'line-join':'round','line-cap':'round'},
+      paint:{'line-color':'#0b5e34','line-width':['interpolate',['linear'],['zoom'],10,5,17,14]}});
+    map.addLayer({id:'shortcut-line', type:'line', source:'shortcut', layout:{'line-join':'round'},
+      paint:{'line-color':'#5fd99a','line-width':['interpolate',['linear'],['zoom'],10,3,17,9],'line-dasharray':[1.2,1]}});
     // freccia della prossima manovra, disegnata sulla strada
     map.addSource('man-arrow', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
     map.addLayer({id:'arrow-casing', type:'line', source:'man-arrow', filter:['==',['geometry-type'],'LineString'], layout:{'line-join':'round','line-cap':'round'},
@@ -965,7 +994,7 @@ async function buildGraph(json, onp = () => {}) {
     if (t.oneway === '-1') { fwd = false; back = true; }
     const w = g.ways.length;
     wayByOsm.set(el.id, w);
-    g.ways.push({name: t.name || '', ref: t.ref || '', hw, round, toll: t.toll === 'yes', limit: parseLimit(t.maxspeed)});
+    g.ways.push({name: t.name || '', ref: t.ref || '', hw, round, toll: t.toll === 'yes', limit: parseLimit(t.maxspeed), minor: MINOR_HW.has(hw)});
     const sp = wayKmh(t) / 3.6;
     for (let i = 0; i < ns.length; i++) {
       const v = vid(ns[i]); g.deg[v] += (i === 0 || i === ns.length - 1) ? 1 : 2;
@@ -1142,8 +1171,19 @@ function canTurn(g, e, e2) {
   return true;
 }
 const edgeTime = (g, e) => g.elen[e] / (g.espd[e] * (g.fac[e] || 1));
-function astarSearch(g, starts, target) {
-  const T = normTarget(g, target), finPrev = new Map();
+// Strade secondarie (residenziali, senza classifica, zone 30/residenziali): strette, incroci, precedenze.
+// Il percorso normale le "paga" il 40% in più, così resta sulle strade principali finché può;
+// la ricerca delle scorciatoie (mode 'shortcut') le conta per il tempo che costano davvero.
+const MINOR_HW = new Set(['residential', 'unclassified', 'living_street']), MINOR_FAC = 1.4;
+// tempo reale di un percorso (strade col traffico + svolte), senza il sovrapprezzo delle strade secondarie
+function pathTime(g, path, frac0 = 1) {
+  let t = 0;
+  path.forEach((e, i) => { t += edgeTime(g, e) * (i ? 1 : frac0) + (i ? turnCost(g, path[i - 1], e) : 0); });
+  return t;
+}
+function astarSearch(g, starts, target, mode = 'normal') {
+  const T = normTarget(g, target), finPrev = new Map(), frac0 = new Map();
+  const cost = mode === 'shortcut' ? e => edgeTime(g, e) : e => edgeTime(g, e) * (g.ways[g.eway[e]].minor ? MINOR_FAC : 1);
   const E = g.efrom.length, G = new Float64Array(E).fill(Infinity), P = new Int32Array(E).fill(-1), closed = new Uint8Array(E);
   const tl = T.p[0], tlo = T.p[1], kx = Math.cos(tl*D2R)*D2R*R, ky = D2R*R, vmax = 140/3.6;
   const h = v => Math.hypot((g.lon[v]-tlo)*kx, (g.lat[v]-tl)*ky) / vmax * 0.98;
@@ -1155,7 +1195,7 @@ function astarSearch(g, starts, target) {
   const pop = () => { const top = hv[0], lv = hv.pop(), lk = hk.pop(); if (hv.length) { let i = 0;
       for (;;) { let c = 2*i + 1; if (c >= hv.length) break; if (c + 1 < hv.length && hk[c+1] < hk[c]) c++; if (hk[c] >= lk) break; hv[i] = hv[c]; hk[i] = hk[c]; i = c; }
       hv[i] = lv; hk[i] = lk; } return top; };
-  for (const {e, frac} of starts) if (ok(e)) { const c = edgeTime(g, e) * frac; if (c < G[e]) { G[e] = c; push(e, c + h(g.eto[e])); } }
+  for (const {e, frac} of starts) if (ok(e)) { const c = cost(e) * frac; if (c < G[e]) { G[e] = c; frac0.set(e, frac); push(e, c + h(g.eto[e])); } }
   // la ricerca avanza a passi: step(max) espande al massimo "max" archi e annota quelli chiusi in "fresh"
   const S = {visited: 0, done: false, last: -1, end: -1, fresh: [], P, g,
     step(max) {
@@ -1168,7 +1208,7 @@ function astarSearch(g, starts, target) {
         if (pen !== undefined && !finPrev.has(v)) { finPrev.set(v, e); push(-(v + 1), G[e] + pen); }
         for (const e2 of g.adj[v]) {
           if (closed[e2] || !ok(e2) || !canTurn(g, e, e2)) continue;
-          const nd = G[e] + turnCost(g, e, e2) + edgeTime(g, e2);
+          const nd = G[e] + turnCost(g, e, e2) + cost(e2);
           if (nd < G[e2]) { G[e2] = nd; P[e2] = e; push(e2, nd + h(g.eto[e2])); }
         }
       }
@@ -1183,13 +1223,21 @@ function astarSearch(g, starts, target) {
       let a0 = 90, a1 = -90, o0 = 180, o1 = -180;
       for (let e = 0; e < E; e++) if (closed[e]) { const v = g.eto[e], la = g.lat[v], lo = g.lon[v];
         if (la < a0) a0 = la; if (la > a1) a1 = la; if (lo < o0) o0 = lo; if (lo > o1) o1 = lo; }
-      return {path, time: G[S.end], visited: S.visited, bbox: [[o0, a0], [o1, a1]]};
+      // real: secondi veri (senza sovrapprezzo), compreso il tratto finale a piedi
+      const real = pathTime(g, path, frac0.get(path[0]) ?? 1) + (T.goals.get(g.eto[S.end]) || 0);
+      return {path, time: G[S.end], real, mode, visited: S.visited, bbox: [[o0, a0], [o1, a1]]};
     }};
   return S;
 }
-function astar(g, starts, t) { const S = astarSearch(g, starts, t); S.step(Infinity); return S.result(); }
-async function astarAsync(g, starts, t) {
-  const S = astarSearch(g, starts, t);
+function astar(g, starts, t, mode) { const S = astarSearch(g, starts, t, mode); S.step(Infinity); return S.result(); }
+// A* in sottofondo durante la guida: a pezzetti da ~12 ms, così mappa e freccia restano fluide
+async function astarQuiet(g, starts, t, mode) {
+  const S = astarSearch(g, starts, t, mode);
+  while (!S.done) { const t0 = performance.now(); while (!S.done && performance.now() - t0 < 12) S.step(1500); S.fresh.length = 0; await pause(); }
+  return S.result();
+}
+async function astarAsync(g, starts, t, mode) {
+  const S = astarSearch(g, starts, t, mode);
   prog.set('astar', 'run', '', {timer: true});
   while (!S.done) {
     const t0 = performance.now();
@@ -1362,7 +1410,7 @@ function iconSvg(m) {
 
 // ================= pianificazione =================
 let busy = false;
-async function planRoute(dest, reroute = false) {
+async function planRoute(dest, reroute = false, mode = 'normal') {
   if (!fix) { toast('Aspetto il segnale GPS…'); return; }
   if (busy) return; busy = true;
   // pannello con le fasi del calcolo; durante la guida (ricalcolo) le informazioni vanno nel riquadro della svolta
@@ -1379,7 +1427,7 @@ async function planRoute(dest, reroute = false) {
     const moving = fix.speed != null && fix.speed > 2 && fix.hdg != null;
     const starts = startEdges(graph, from, moving ? fix.hdg : null), t = destGoals(graph, dest.p);
     if (!starts.length || !t.goals.size) { prog.set('astar', 'err', 'nessuna strada vicina'); throw new Error('nessuna strada vicina'); }
-    const res = await astarAsync(graph, starts, t);
+    const res = await astarAsync(graph, starts, t, mode);
     if (!res || !res.path.length) throw new Error('percorso non trovato');
     await new Promise(r => setTimeout(r, reroute ? 0 : 350));   // un attimo per vedere tutte le fasi completate
     prog.close();
@@ -1411,7 +1459,8 @@ function startNav(dest, res) {
     // tempo stimato: strada (con traffico) + costo della svolta per entrarci
     ct.push(ct[ct.length-1] + edgeTime(g, e) + (i ? turnCost(g, res.path[i-1], e) : 0));
   });
-  nav = {dest, pts, cum, ct, path: res.path, total: cum[cum.length-1], man: buildManeuvers(g, res.path, cum), k: 1, seg: 0, s: 0, off: 0, lastRoute: Date.now(),
+  hideShortcut();
+  nav = {dest, pts, cum, ct, path: res.path, mode: res.mode || 'normal', total: cum[cum.length-1], man: buildManeuvers(g, res.path, cum), k: 1, seg: 0, s: 0, off: 0, lastRoute: Date.now(),
          // per ogni tratto: livello di traffico (h coda, s rallentato) e limite di velocità della strada
          cls: res.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : ''),
          lim: res.path.map(e => g.ways[g.eway[e]].limit), drawnSeg: -1,
@@ -1426,6 +1475,7 @@ function startNav(dest, res) {
   updateTurn();
 }
 function endNav(msg) {
+  hideShortcut();
   nav = null; document.body.classList.remove('nav'); overview = false;
   map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('route-head')?.setData({type:'FeatureCollection', features:[]});
@@ -1452,14 +1502,14 @@ async function refreshTrafficNav() {
     nav.delay = nav.path.map(e => g.elen[e] / (g.espd[e] * (g.fac[e] || 1)) - g.elen[e] / g.espd[e]);
     nav.stripS = -1e9;
     drawRoute(true);
-    const q = pointAt(nav.s), remaining = ct[ct.length - 1] - (ct[q.i] + (ct[q.i + 1] - ct[q.i] || 0) * q.t);
+    const remaining = remainingTime();
     // percorso alternativo dalla posizione attuale
     const moving = fix.speed != null && fix.speed > 2 && fix.hdg != null;
     const starts = startEdges(g, fix.p, moving ? fix.hdg : null), t = destGoals(g, nav.dest.p);
     if (!starts.length || !t.goals.size) return;
     const res = await astarAsync(g, starts, t);
     if (nav !== old || !res) return;
-    const gain = remaining - res.time;
+    const gain = remaining - res.real;
     if (gain > 120) {
       const min = Math.round(gain / 60);
       speak(`Trovato un percorso più veloce: risparmi ${min} ${min === 1 ? 'minuto' : 'minuti'}.`);
@@ -1475,6 +1525,97 @@ async function refreshTrafficNav() {
   }
 }
 setInterval(() => { if (nav && graph && Date.now() - (graph.trafficAt || 0) > 180000) refreshTrafficNav(); }, 20000);
+// secondi che mancano all'arrivo sul percorso attuale (dal punto in cui sei)
+function remainingTime() {
+  const ct = nav.ct, q = pointAt(nav.s);
+  return ct[ct.length - 1] - (ct[q.i] + (ct[q.i + 1] - ct[q.i] || 0) * q.t);
+}
+// ---- scorciatoie ----
+// Ogni minuto, mentre guidi, A* cerca in sottofondo un percorso che può usare liberamente le strade
+// secondarie (quello normale le evita finché può). Se fa arrivare prima di almeno 1,5 minuti (e del 5%),
+// passa per almeno 250 m di stradine e la deviazione è abbastanza avanti da poterci arrivare con calma,
+// compare un avviso: tocchi "Prendi" e la navigazione segue la scorciatoia; se non rispondi sparisce da solo.
+const SHORT_SHOW = 15000;
+let shortcutsOn = store.get('shortcuts', true), shortOffer = null, shortNext = 0, shortNo = null, shortTimer = 0;
+function shortcutGeo(g, path) {
+  return {type: 'Feature', properties: {}, geometry: {type: 'LineString',
+    coordinates: [[g.lon[g.efrom[path[0]]], g.lat[g.efrom[path[0]]]], ...path.map(e => [g.lon[g.eto[e]], g.lat[g.eto[e]]])]}};
+}
+function hideShortcut(declined) {
+  clearTimeout(shortTimer);
+  if (declined && shortOffer) shortNo = {gain: shortOffer.gain, at: Date.now()};
+  shortOffer = null;
+  $('short').classList.remove('show');
+  map && map.getSource('shortcut')?.setData({type: 'FeatureCollection', features: []});
+}
+function shortcutWorth(g, res, remaining) {
+  if (!res || !nav) return null;
+  const gain = remaining - res.real;
+  if (gain < Math.max(90, remaining * .05)) return null;
+  const onRoute = new Set(nav.path);
+  let i = 0, ahead = 0, minor = 0;
+  while (i < res.path.length && onRoute.has(res.path[i])) ahead += g.elen[res.path[i++]];
+  if (i >= res.path.length) return null;
+  for (const e of res.path) if (!onRoute.has(e) && g.ways[g.eway[e]].minor) minor += g.elen[e];
+  if (minor < 250) return null;
+  return {res, gain, minor, ahead, div: i};
+}
+async function checkShortcut() {
+  if (!shortcutsOn || !nav || nav.mode === 'shortcut' || busy || nav.rerouting || !fix || !graph || shortOffer || Date.now() < shortNext) return;
+  if (!fix.onRoute) return;
+  const remaining = remainingTime();
+  if (remaining < 240) return;                          // quasi arrivato: non vale la pena
+  busy = true; shortNext = Date.now() + 60000;
+  const old = nav, g = graph, from = fix.p.slice(), v = fix.speed || 0;
+  try {
+    const moving = v > 2 && fix.hdg != null;
+    const starts = startEdges(g, from, moving ? fix.hdg : null), t = destGoals(g, nav.dest.p);
+    if (!starts.length || !t.goals.size) return;
+    const o = shortcutWorth(g, await astarQuiet(g, starts, t, 'shortcut'), remaining);
+    if (!o || nav !== old) return;
+    if (o.ahead < Math.max(150, v * 10)) return;        // la deviazione è troppo vicina per decidere con calma
+    // già rifiutata da poco: la ripropone solo se ora conviene almeno 2 minuti in più
+    if (shortNo && Date.now() - shortNo.at < 15 * 60000 && o.gain < shortNo.gain + 120) return;
+    offerShortcut(o, from);
+  } catch (_) {}
+  finally { busy = false; }
+}
+function offerShortcut(o, from) {
+  const min = Math.max(1, Math.round(o.gain / 60));
+  shortOffer = {...o, from, min};
+  $('shortmin').textContent = `−${min} min`;
+  $('shortsub').textContent = `${fmtDist(o.minor)} di strade secondarie`;
+  const bar = $('shortbar'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
+  $('short').classList.add('show');
+  map.getSource('shortcut')?.setData({type: 'FeatureCollection', features: [shortcutGeo(graph, o.res.path.slice(o.div))]});
+  speak(`C'è una scorciatoia per strade secondarie: risparmi ${min} ${min === 1 ? 'minuto' : 'minuti'}. Tocca Prendi per usarla.`);
+  shortTimer = setTimeout(() => hideShortcut(true), SHORT_SHOW);
+}
+async function takeShortcut() {
+  const o = shortOffer; if (!o || !nav) { hideShortcut(); return; }
+  clearTimeout(shortTimer); shortOffer = null; $('short').classList.remove('show');
+  const old = nav, g = graph;
+  let res = o.res;
+  // ti sei spostato da quando è stata calcolata: la ricalcola da dove sei (in un attimo, il grafo è già pronto)
+  if (fix && dist(fix.p, o.from) > 40) {
+    const wait = () => new Promise(r => setTimeout(r, 100));
+    for (let i = 0; busy && i < 50; i++) await wait();
+    busy = true;
+    try {
+      const moving = (fix.speed || 0) > 2 && fix.hdg != null;
+      const starts = startEdges(g, fix.p, moving ? fix.hdg : null), t = destGoals(g, nav.dest.p);
+      res = starts.length && t.goals.size ? await astarQuiet(g, starts, t, 'shortcut') : null;
+    } catch (_) { res = null; } finally { busy = false; }
+    if (nav !== old) return hideShortcut();
+    const ok = res && remainingTime() - res.real > 30;
+    if (!ok) { hideShortcut(); toast('La scorciatoia non conviene più'); return; }
+  }
+  const gain = Math.max(1, Math.round((remainingTime() - res.real) / 60));
+  startNav(nav.dest, res);
+  speak('Ok, prendo la scorciatoia.');
+  toast(`Scorciatoia: −${gain} min`, 3500);
+}
+setInterval(checkShortcut, 15000);
 // disegna solo la parte di percorso ancora da fare, a tratti colorati secondo il traffico
 function drawRoute(force) {
   const src = map.getSource('route');
@@ -1650,7 +1791,7 @@ function navOnFix(f) {
       nav.lastRoute = Date.now(); nav.rerouting = true; updateTurn();
       speak('Ricalcolo il percorso.');
       const old = nav;
-      planRoute(nav.dest, true).finally(() => { if (nav === old) { old.rerouting = false; updateTurn(); } });
+      planRoute(nav.dest, true, nav.mode).finally(() => { if (nav === old) { old.rerouting = false; updateTurn(); } });
     }
     if (nav.rerouting) return;
   }
@@ -1805,7 +1946,7 @@ function renderFavs() {
   for (const b of document.querySelectorAll('#chips button')) b.classList.toggle('unset', !places[b.dataset.go]);
 }
 function renderPrefs() {
-  $('tolls').checked = avoidTolls; $('showsearch').checked = showSearch;
+  $('tolls').checked = avoidTolls; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn;
   for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
   if (document.activeElement !== $('key')) $('key').value = ttKey;
   $('keyst').textContent = ttKey ? '✓ Chiave salvata: traffico sempre attivo sulla mappa e nel percorso' : 'Senza chiave: niente traffico, ricerca indirizzi con Photon';
@@ -1937,6 +2078,9 @@ $('pdone').addEventListener('click', closePrefs);
 $('clearhist').addEventListener('click', () => { history = []; store.set('history', history); renderPrefs(); toast('Cronologia cancellata'); });
 $('chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.go;
   if (places[k]) { closeSheet(); goPlace(k); } else openSheet(k); });
+$('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
+$('shorttake').addEventListener('click', takeShortcut);
+$('shortno').addEventListener('click', () => hideShortcut(true));
 $('showsearch').addEventListener('change', e => { showSearch = e.target.checked; store.set('showSearch', showSearch); });
 $('askgo').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); if (pending) chooseDest(pending); pending = null; });
 $('askno').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); pending = null; });
