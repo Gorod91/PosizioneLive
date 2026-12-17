@@ -852,7 +852,9 @@ function ztlSel(s, dt, min) {
 }
 function ztlSched(sels, dt) {
   const min = dt.getHours() * 60 + dt.getMinutes(), prev = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() - 1);
-  return sels.some(s => ztlSel(s, dt, min) || (s.t && s.t.some(([, b]) => b > 1440) && ztlSel(s, prev, min + 1440)));
+  let hit = false;
+  for (const s of sels) if (ztlSel(s, dt, min) || (s.t && s.t.some(([, b]) => b > 1440) && ztlSel(s, prev, min + 1440))) { if (s.x) return false; hit = true; }   // x: "off" (es. PH off)
+  return hit;
 }
 // true se a quell'ora la strada (o la zona) è vietata
 function ztlActive(rule, dt) {

@@ -95,7 +95,7 @@ def zone_ztl(pbf):
     A = AreeZTL()
     A.apply_file(pbf, locations=True, idx='flex_mem')
     zone = A.zone
-    man = json.load(open(ZTL_MANUALI)) if os.path.exists(ZTL_MANUALI) else []
+    man = json.load(open(ZTL_MANUALI, encoding='utf-8'))['zone'] if os.path.exists(ZTL_MANUALI) else []
     by_id = {z['id']: z for z in zone}
     for m in man:
         z = by_id.get(m.get('osm'))

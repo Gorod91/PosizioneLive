@@ -1,0 +1,84 @@
+{
+ "_nota": "ZTL corrette o aggiunte a mano. 'osm' = area boundary=limited_traffic_zone (w/r + id); 'nome' e 'opening_hours' (orari in cui la ZTL è attiva) sostituiscono quelli di OSM; senza 'opening_hours' restano gli orari di OSM. Per una ZTL che in OSM non c'è: 'poligono' = [[lon, lat], ...] chiuso. Brescia (dic 2026): settori senza orari in OSM = varchi attivi 24 ore (Comune/Brescia Mobilità), gli altri hanno già 8-20 o 8-16 in OSM.",
+ "zone": [
+  {
+   "osm": "w1535641013",
+   "nome": "ZTL Brescia (sempre attiva)",
+   "opening_hours": "24/7"
+  },
+  {
+   "osm": "w1535641014",
+   "nome": "ZTL Brescia (sempre attiva)",
+   "opening_hours": "24/7"
+  },
+  {
+   "osm": "w1535641015",
+   "nome": "ZTL Brescia (sempre attiva)",
+   "opening_hours": "24/7"
+  },
+  {
+   "osm": "w1535641016",
+   "nome": "ZTL Brescia (sempre attiva)",
+   "opening_hours": "24/7"
+  },
+  {
+   "osm": "w1535641018",
+   "nome": "ZTL Brescia (sempre attiva)",
+   "opening_hours": "24/7"
+  },
+  {
+   "osm": "w1535641020",
+   "nome": "ZTL Brescia (sempre attiva)",
+   "opening_hours": "24/7"
+  },
+  {
+   "osm": "w1535641023",
+   "nome": "ZTL Brescia (sempre attiva)",
+   "opening_hours": "24/7"
+  },
+  {
+   "osm": "w1535641007",
+   "nome": "ZTL Brescia (8-20)"
+  },
+  {
+   "osm": "w1535641008",
+   "nome": "ZTL Brescia (8-20)"
+  },
+  {
+   "osm": "w1535641009",
+   "nome": "ZTL Brescia (8-20)"
+  },
+  {
+   "osm": "w1535641010",
+   "nome": "ZTL Brescia (8-20)"
+  },
+  {
+   "osm": "w1535641011",
+   "nome": "ZTL Brescia (8-20)"
+  },
+  {
+   "osm": "w1535641012",
+   "nome": "ZTL Brescia (8-20)"
+  },
+  {
+   "osm": "w1535641017",
+   "nome": "ZTL Brescia (8-20)"
+  },
+  {
+   "osm": "w1535641019",
+   "nome": "ZTL Brescia (8-20)"
+  },
+  {
+   "osm": "w1535641021",
+   "nome": "ZTL Brescia (8-20)"
+  },
+  {
+   "osm": "w1535641022",
+   "nome": "ZTL Brescia (8-20)"
+  },
+  {
+   "osm": "w1535641006",
+   "nome": "ZTL Brescia (8-16)"
+  }
+ ]
+}

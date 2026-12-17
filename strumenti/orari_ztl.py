@@ -8,7 +8,7 @@ permesso: 1 = si passa, 0 = vietato.
 Orario = lista di selettori, ognuno {"d": [[m1, g1, m2, g2], ...], "w": maschera, "t": [[da, a], ...]}
 (campi assenti = sempre). Mesi 1-12, giorni 1-31, intervalli che scavalcano l'anno ammessi (Nov-May).
 Maschera dei giorni: bit 0 = lunedì ... bit 6 = domenica, bit 7 = festivi (PH).
-Minuti dalla mezzanotte; "a" può superare 1440 (es. 21:00-02:00 → [1260, 1560]): la parte dopo mezzanotte
+Un selettore con "x": 1 esclude ("PH off"). Minuti dalla mezzanotte; "a" può superare 1440 (es. 21:00-02:00 → [1260, 1560]): la parte dopo mezzanotte
 vale nel giorno dopo, come in opening_hours. L'app ha lo stesso valutatore (ztlActive in index.html).
 """
 import re, time
@@ -77,6 +77,9 @@ def parse_rule(r):
         raise NonCapito(r)
     sel = {}
     r = r.replace('winter', 'Nov-Apr').replace('summer', 'Jun-Sep')
+    r = re.sub(r'\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\s*,\s+(?=(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b)', r'\1,', r)   # "Su, PH" → "Su,PH"
+    if r.endswith(' off') or r == 'off':      # "PH off": in quei giorni l'orario non vale
+        r = r[:-3].strip(); sel['x'] = 1
     if r == '24/7' or r == '':
         return sel
     toks = r.split()
@@ -286,12 +289,13 @@ def sched_match(sels, dt):
     import datetime
     m = dt.hour * 60 + dt.minute
     prev = dt - datetime.timedelta(days=1)
+    hit = False
     for s in sels:
-        if sel_match(s, dt, m):
-            return True
-        if 't' in s and any(b > 1440 for _, b in s['t']) and sel_match(s, prev, m + 1440):
-            return True
-    return False
+        if sel_match(s, dt, m) or ('t' in s and any(b > 1440 for _, b in s['t']) and sel_match(s, prev, m + 1440)):
+            if s.get('x'):
+                return False       # "off" (es. PH off): in quel momento l'orario non vale
+            hit = True
+    return hit
 
 
 def forbidden(rule, dt):
