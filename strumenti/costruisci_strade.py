@@ -17,7 +17,7 @@ from collections import defaultdict
 import numpy as np
 import osmium
 from shapely import wkb as shwkb
-from shapely.geometry import Point, Polygon, MultiPolygon, box, mapping, shape
+from shapely.geometry import LineString, Point, Polygon, MultiPolygon, box, mapping, shape
 from shapely.ops import unary_union
 from shapely.prepared import prep
 from shapely.strtree import STRtree
@@ -152,11 +152,23 @@ class Reader(osmium.SimpleHandler):
         extra = ()
         zi = None
         if self.tree is not None:
-            m = len(ids) // 2
-            p = Point(lo[m] / 1e7, la[m] / 1e7)
-            hit = self.tree.query(p, predicate='within')
+            # dentro la ZTL se almeno metà della strada (in lunghezza) è nel perimetro. Non basta un punto:
+            # i settori (es. Brescia) finiscono proprio agli incroci, dove stanno i nodi delle strade, e le vie
+            # lasciate libere passano nello spazio fra un settore e l'altro.
+            ls = LineString([(x / 1e7, y / 1e7) for x, y in zip(lo, la)])
+            hit = self.tree.query(ls, predicate='intersects') if ls.length > 0 else []
             if len(hit):
-                zi = int(min(hit, key=lambda i: self.zone[int(i)]['geo'].area))   # la zona più piccola che la contiene
+                best, bf = None, 0
+                for i in hit:
+                    f = ls.intersection(self.zone[int(i)]['geo']).length / ls.length
+                    if f > bf:
+                        best, bf = int(i), f
+                if best is not None and bf < .5:
+                    # la strada può stare in più settori uno accanto all'altro: conta il totale
+                    tot = sum(ls.intersection(self.zone[int(i)]['geo']).length for i in hit) / ls.length
+                    if tot < .5:
+                        best = None
+                zi = best
         if rule is not None:
             extra = (('ztl', json.dumps(rule, separators=(',', ':'))),)
             self.nztl['orario strada'] += 1
