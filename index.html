@@ -392,16 +392,18 @@ function initMap() {
     // strade più contrastate: bordi marcati su tutte le strade, edifici più tenui
     const dark = styleNow === 'dark';
     try {
+      // tema chiaro: sfondo più scuro e spento, case grigio medio, strade chiare con bordo quasi nero,
+      // così le strade sono la cosa più chiara della mappa. Tema scuro: bordi chiari.
+      const set = (id, k, v) => { try { map.setPaintProperty(id, k, v); } catch (_) {} };
       for (const L of map.getStyle().layers) {
         const sl = L['source-layer'];
-        if (sl === 'transportation' && L.type === 'line' && /casing/.test(L.id)) {
-          map.setPaintProperty(L.id, 'line-color', dark ? '#8b95a3' : '#5f6670');
-        } else if (dark) { /* nel tema scuro gli edifici restano come sono */
-        } else if (sl === 'building' && L.type === 'fill') {
-          map.setPaintProperty(L.id, 'fill-color', '#efebe6'); map.setPaintProperty(L.id, 'fill-outline-color', '#e2ddd6');
-        } else if (sl === 'building' && L.type === 'fill-extrusion') {
-          map.setPaintProperty(L.id, 'fill-extrusion-color', '#efebe6'); map.setPaintProperty(L.id, 'fill-extrusion-opacity', .35);
-        }
+        if (sl === 'transportation' && L.type === 'line' && /casing/.test(L.id)) set(L.id, 'line-color', dark ? '#9aa4b2' : '#2f353d');
+        else if (dark) continue;
+        else if (L.type === 'background') set(L.id, 'background-color', '#d3cec5');
+        else if ((sl === 'landuse' || sl === 'landcover' || sl === 'park') && L.type === 'fill') set(L.id, 'fill-opacity', .35);
+        else if (sl === 'building' && L.type === 'fill') { set(L.id, 'fill-color', '#bdb7ad'); set(L.id, 'fill-outline-color', '#aea79c'); }
+        else if (sl === 'building' && L.type === 'fill-extrusion') { set(L.id, 'fill-extrusion-color', '#bdb7ad'); set(L.id, 'fill-extrusion-opacity', .5); }
+        else if (sl === 'transportation' && L.type === 'line' && /minor|service|street|track|path/.test(L.id) && !/casing|rail|path|track/.test(L.id)) set(L.id, 'line-color', '#ffffff');
       }
     } catch (_) {}
     map.addSource('acc', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
