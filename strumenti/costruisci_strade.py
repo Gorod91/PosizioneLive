@@ -70,6 +70,16 @@ def read_poly(path):
     return MultiPolygon([Polygon(e, h) for e, h in polys])
 
 
+def firma_geo(g):
+    """impronta di un perimetro: i suoi vertici arrotondati (non dipende dall'ordine né dal verso)"""
+    import hashlib
+    pts = set()
+    for p in getattr(g, 'geoms', [g]):
+        for ring in [p.exterior, *p.interiors]:
+            pts.update((round(x, 6), round(y, 6)) for x, y in ring.coords)
+    return hashlib.sha1(json.dumps(sorted(pts)).encode()).hexdigest()[:16]
+
+
 class AreeZTL(osmium.SimpleHandler):
     """aree boundary=limited_traffic_zone di OSM (perimetro, nome, orari se ci sono)"""
     def __init__(self):
@@ -99,12 +109,22 @@ def zone_ztl(pbf):
     by_id = {z['id']: z for z in zone}
     for m in man:
         z = by_id.get(m.get('osm'))
-        if z is None and m.get('poligono'):
-            z = {'id': m.get('osm') or 'm' + str(len(zone)), 'nome': '', 'tag': {}, 'geo': shape({'type': 'Polygon', 'coordinates': [m['poligono']]})}
+        if z is None and m.get('firma'):
+            log('ZTL a mano: in OSM non c\'è più, la tolgo:', m.get('osm'), m.get('nome'))
+            continue
+        if z is None and (m.get('poligono') or m.get('geometria')):
+            g = shape(m['geometria']) if m.get('geometria') else shape({'type': 'Polygon', 'coordinates': [m['poligono']]})
+            z = {'id': m.get('osm') or 'm' + str(len(zone)), 'nome': '', 'tag': {}, 'geo': g}
             zone.append(z)
         if z is None:
             log('ZTL a mano non trovata in OSM:', m.get('osm'), m.get('nome'))
             continue
+        if m.get('geometria'):
+            # perimetro ridisegnato a mano: vale finché quello di OSM resta com'era quando l'abbiamo ridisegnato
+            if not m.get('firma') or m['firma'] == firma_geo(z['geo']):
+                z['geo'] = shape(m['geometria'])
+            else:
+                log('ZTL a mano: il perimetro in OSM è cambiato, uso quello di OSM:', m.get('osm'), m.get('nome'))
         if m.get('nome'):
             z['nome'] = m['nome']
         if m.get('opening_hours'):
