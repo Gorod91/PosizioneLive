@@ -120,6 +120,8 @@ class Reader(osmium.SimpleHandler):
         super().__init__()
         self.zone = list(zone)
         self.tree = STRtree([z['geo'] for z in self.zone]) if self.zone else None
+        for z in self.zone:   # perimetro ristretto di ~3 m (i gradi di longitudine valgono ~0,7 di quelli di latitudine qui)
+            z['dentro'] = z['geo'].buffer(-0.000027)
         self.zrule = [json.dumps(z['regola'], separators=(',', ':')) for z in self.zone]
         self.nztl = defaultdict(int)
         self.signals = set()
@@ -152,23 +154,19 @@ class Reader(osmium.SimpleHandler):
         extra = ()
         zi = None
         if self.tree is not None:
-            # dentro la ZTL se almeno metà della strada (in lunghezza) è nel perimetro. Non basta un punto:
-            # i settori (es. Brescia) finiscono proprio agli incroci, dove stanno i nodi delle strade, e le vie
-            # lasciate libere passano nello spazio fra un settore e l'altro.
+            # Quando una strada è nella ZTL. I perimetri di OSM sono poco precisi e spesso passano proprio sopra
+            # le vie libere (Brescia: Via Fratelli Lombardi, Via Trieste corrono sul bordo dei settori), mentre
+            # le vie davvero nella ZTL hanno di solito il divieto scritto sulla strada (motorcar=private...).
+            # Quindi: con un divieto sulla strada basta che metà della via stia nel perimetro (bordo compreso);
+            # senza divieto metà della via deve stare almeno 3 m all'interno del perimetro.
             ls = LineString([(x / 1e7, y / 1e7) for x, y in zip(lo, la)])
             hit = self.tree.query(ls, predicate='intersects') if ls.length > 0 else []
             if len(hit):
-                best, bf = None, 0
-                for i in hit:
-                    f = ls.intersection(self.zone[int(i)]['geo']).length / ls.length
-                    if f > bf:
-                        best, bf = int(i), f
-                if best is not None and bf < .5:
-                    # la strada può stare in più settori uno accanto all'altro: conta il totale
-                    tot = sum(ls.intersection(self.zone[int(i)]['geo']).length for i in hit) / ls.length
-                    if tot < .5:
-                        best = None
-                zi = best
+                restr = base is not None and not default
+                geo = (lambda i: self.zone[i]['geo']) if restr else (lambda i: self.zone[i]['dentro'])
+                parts = {int(i): ls.intersection(geo(int(i))).length / ls.length for i in hit}
+                if sum(parts.values()) >= .5:
+                    zi = max(parts, key=parts.get)
         if rule is not None:
             extra = (('ztl', json.dumps(rule, separators=(',', ':'))),)
             self.nztl['orario strada'] += 1
