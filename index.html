@@ -590,25 +590,41 @@ async function overpassWait() {
     if (/(\d+) slots? available now/.test(t) && !/^0 slots/m.test(t)) return 0;
     const m = [...t.matchAll(/in (\d+) seconds/g)].map(x => +x[1]); return m.length ? Math.min(...m) : null; } catch (_) { return null; }
 }
-// scarica un riquadro provando i server; se sono tutti occupati aspetta (con conto alla rovescia) e riprova
+// scarica un riquadro. Si parte dal server principale; se non risponde entro 8 secondi se ne interroga
+// anche un altro in parallelo (senza abbandonare il primo) e vince chi arriva prima. Se falliscono tutti,
+// si aspetta (con conto alla rovescia, usando l'attesa indicata dal server) e si riprova.
 async function fetchTile(key, ctl) {
   const q = 'data=' + encodeURIComponent(tileQuery(key));
   const waits = [4, 8, 15, 25, 40];
   for (let attempt = 0; ; attempt++) {
+    ctl.check();
     let busyMsg = 'server occupati';
-    for (let k = 0; k < OVERPASS.length; k++) {
-      ctl.check();
-      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 45000);
-      ctl.track(ac);
-      try {
-        if (k) ctl.status(`server ${k + 1} di ${OVERPASS.length}`);
-        const txt = await fetchProgress(OVERPASS[k], {method: 'POST', body: q, signal: ac.signal, headers: {'Content-Type': 'application/x-www-form-urlencoded'}}, n => ctl.bytes(key, n));
-        const j = JSON.parse(txt);
-        if (!j.elements || (j.remark && /error|timeout|runtime|out of memory/i.test(j.remark))) throw new Error(j.remark || 'risposta vuota');
-        return j;
-      } catch (e) { ctl.check(); ctl.bytes(key, 0); if (/429|504/.test(e.message)) busyMsg = 'server pieni'; }
-      finally { clearTimeout(to); ctl.untrack(ac); }
-    }
+    const res = await new Promise(resolve => {
+      let k = 0, live = 0, settled = false, hedgeT = 0;
+      const acs = [];
+      const finish = v => { if (settled) return; settled = true; clearTimeout(hedgeT); for (const a of acs) a.abort(); resolve(v); };
+      const launch = () => {
+        clearTimeout(hedgeT);
+        if (settled) return;
+        if (k >= OVERPASS.length) { if (!live) finish(null); return; }
+        const idx = k++; live++;
+        const ac = new AbortController(), to = setTimeout(() => ac.abort(), 60000);
+        acs.push(ac); ctl.track(ac);
+        if (idx) ctl.status(idx === 1 ? 'server lento, provo anche un altro' : `provo il server ${idx + 1} di ${OVERPASS.length}`);
+        fetchProgress(OVERPASS[idx], {method: 'POST', body: q, signal: ac.signal, headers: {'Content-Type': 'application/x-www-form-urlencoded'}}, n => { if (!settled) ctl.bytes(key, n); })
+          .then(txt => { const j = JSON.parse(txt);
+            if (!j.elements || (j.remark && /error|timeout|runtime|out of memory/i.test(j.remark))) throw new Error(j.remark || 'risposta vuota');
+            finish(j); })
+          .catch(e => { if (/429|504|502/.test(e.message)) busyMsg = 'server pieni'; live--;
+            if (ctl.cancelled) finish(null); else launch(); })      // errore: si passa subito al server successivo
+          .finally(() => { clearTimeout(to); ctl.untrack(ac); });
+        hedgeT = setTimeout(launch, 8000);                             // nessuna risposta in 8 s: un altro in parallelo
+      };
+      launch();
+    });
+    ctl.check();
+    if (res) return res;
+    ctl.bytes(key, 0);
     if (attempt >= waits.length) throw new Error('server occupati, riprova più tardi');
     let w = waits[attempt];
     const sw = await overpassWait(); if (sw != null) w = Math.max(2, Math.min(60, sw + 1));
