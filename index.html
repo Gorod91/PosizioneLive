@@ -699,7 +699,7 @@ const idb = (() => {
     get: k => tx('readonly', s => s.get(k)).catch(() => null),
     set: (k, v) => tx('readwrite', s => s.put(v, k)).catch(() => null),
     prune: () => tx('readwrite', s => { const r = s.openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return;
-      if (!c.value || !String(c.key).startsWith('tile:') || Date.now() - c.value.at > 90 * 864e5) c.delete(); c.continue(); }; }).catch(() => null)
+      if (!c.value || !/^(tile|meta):/.test(String(c.key)) || Date.now() - c.value.at > 90 * 864e5) c.delete(); c.continue(); }; }).catch(() => null)
   };
 })();
 // ---- strade a riquadri ----
@@ -736,6 +736,67 @@ function tileQuery(key) {
        // strade, poi i loro nodi (con i tag: servono i semafori), poi i divieti di svolta che le riguardano
        + `.w out body qt;node(w.w);out qt;rel(bw.w)["type"="restriction"];out body qt;`;
 }
+// ---- strade già pronte sul sito dell'app ----
+// Una volta a settimana GitHub Actions prepara i riquadri di tutta Italia da OpenStreetMap (Geofabrik) e li
+// pubblica accanto all'app (cartella strade/, vedi strumenti/costruisci_strade.py). Arrivano dalla CDN di GitHub
+// in pochi decimi di secondo, molti insieme e senza code. Overpass resta per i riquadri fuori dall'elenco
+// (all'estero, a cavallo del confine) e se il sito non risponde.
+const STRADE = new URL('strade/', location.href).href;
+let stradeIdx = null;
+function stradeIndice() {
+  if (stradeIdx) return stradeIdx;
+  const make = j => { const set = new Set(); for (const [lv, ks] of Object.entries(j.livelli || {})) for (const k of ks) set.add(lv + ':' + k.replace('_', ':')); return set; };
+  return stradeIdx = (async () => {
+    if (typeof DecompressionStream === 'undefined') return new Set();
+    try {
+      const ac = new AbortController(); setTimeout(() => ac.abort(), 6000);
+      const r = await fetch(STRADE + 'indice.json', {cache: 'no-cache', signal: ac.signal});
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json(); idb.set('meta:strade', {at: Date.now(), json: j});
+      return make(j);
+    } catch (_) { const c = await idb.get('meta:strade'); stradeIdx = null; return c ? make(c.json) : new Set(); }   // senza rete: l'ultimo elenco salvato
+  })();
+}
+async function fetchPronto(key, ctl) {
+  const [lv, i, j] = key.split(':'), ac = new AbortController(), to = setTimeout(() => ac.abort(), 20000);
+  ctl.track(ac);
+  try {
+    const r = await fetch(`${STRADE}${lv}/${i}_${j}.bin`, {signal: ac.signal});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const gz = new Uint8Array(await r.arrayBuffer()); ctl.bytes(key, gz.length);
+    const raw = new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    return decodeStrade(raw);
+  } finally { clearTimeout(to); ctl.untrack(ac); }
+}
+// riquadro preparato su GitHub Pages (formato di strumenti/costruisci_strade.py) → stessi elementi di Overpass
+function decodeStrade(u8) {
+  let o = 0;
+  const uv = () => { let v = 0, m = 1, b; do { b = u8[o++]; v += (b & 127) * m; m *= 128; } while (b & 128); return v; };
+  const sv = () => { const v = uv(); return v % 2 ? -(v + 1) / 2 : v / 2; };
+  if (String.fromCharCode(u8[0], u8[1], u8[2], u8[3]) !== 'PLS1') throw new Error('formato strade sconosciuto');
+  o = 4;
+  const td = new TextDecoder(), S = [];
+  for (let n = uv(); n--;) { const l = uv(); S.push(td.decode(u8.subarray(o, o + l))); o += l; }
+  const tags = () => { const t = {}; for (let n = uv(); n--;) { const k = S[uv()]; t[k] = S[uv()]; } return t; };
+  const els = [], nodes = [];
+  let id = 0, la = 0, lo = 0;
+  for (let n = uv(); n--;) { id += sv(); la += sv(); lo += sv(); const el = {type: 'node', id, lat: la / 1e7, lon: lo / 1e7}; nodes.push(el); els.push(el); }
+  for (let n = uv(), i = 0; n--;) { i += uv(); nodes[i].tags = {highway: 'traffic_signals'}; }
+  id = 0;
+  for (let n = uv(); n--;) {
+    id += sv(); const t = tags(), ns = [];
+    for (let m = uv(), r = 0; m--;) { r += sv(); ns.push(nodes[r].id); }
+    els.push({type: 'way', id, tags: t, nodes: ns});
+  }
+  id = 0;
+  for (let n = uv(); n--;) {
+    id += sv(); const t = tags(), members = [];
+    for (let m = uv(); m--;) { const ty = ['node', 'way', 'relation'][uv()]; members.push({type: ty, ref: uv(), role: S[uv()]}); }
+    els.push({type: 'relation', id, tags: t, members});
+  }
+  return {elements: els};
+}
+
 // il server principale dice da solo fra quanti secondi avrà un posto libero
 async function overpassWait() {
   try { const t = await (await fetch('https://overpass-api.de/api/status', {cache: 'no-store'})).text();
@@ -746,6 +807,7 @@ async function overpassWait() {
 // anche un altro in parallelo (senza abbandonare il primo) e vince chi arriva prima. Se falliscono tutti,
 // si aspetta (con conto alla rovescia, usando l'attesa indicata dal server) e si riprova.
 async function fetchTile(key, ctl) {
+  if ((await stradeIndice()).has(key)) { try { return await fetchPronto(key, ctl); } catch (e) { ctl.check(); } }   // se il sito non risponde: Overpass
   const q = 'data=' + encodeURIComponent(tileQuery(key));
   const waits = [4, 8, 15, 25, 40];
   for (let attempt = 0; ; attempt++) {
@@ -795,22 +857,24 @@ async function fetchTile(key, ctl) {
 // riquadri necessari: dalla memoria del telefono se ci sono, altrimenti dai server (2 alla volta)
 async function ensureTiles(keys, ctl) {
   const out = new Map(); let fetched = 0, cachedN = 0;
-  const missing = [];
+  const missing = [], idx = await stradeIndice();
   for (const k of keys) {
     const c = await idb.get('tile:' + k);
-    if (c && Date.now() - c.at < TILE_TTL) { out.set(k, c.json); cachedN++; } else missing.push([k, c]);
+    // i riquadri del sito si riscaricano dopo una settimana (costa poco e prende gli aggiornamenti settimanali)
+    if (c && Date.now() - c.at < (idx.has(k) ? 7 * 864e5 : TILE_TTL)) { out.set(k, c.json); cachedN++; } else missing.push([k, c]);
   }
   ctl.progress(0, missing.length, cachedN);
-  let next = 0;
-  const worker = async () => {
-    while (next < missing.length) {
-      const [k, old] = missing[next++];
+  // riquadri pronti sul sito: 8 alla volta; quelli da Overpass: 2 alla volta (i server gratuiti non ne vogliono di più)
+  const fast = missing.filter(([k]) => idx.has(k)), slow = missing.filter(([k]) => !idx.has(k));
+  const worker = async list => {
+    while (list.length) {
+      const [k, old] = list.shift();
       try { const j = await fetchTile(k, ctl); out.set(k, j); idb.set('tile:' + k, {at: Date.now(), json: j}); }
       catch (e) { if (ctl.cancelled) throw e; if (old) out.set(k, old.json); else throw e; }   // server giù: va bene anche una copia vecchia
       fetched++; ctl.progress(fetched, missing.length, cachedN);
     }
   };
-  await Promise.all([worker(), worker()]);
+  await Promise.all([...Array(8)].map(() => worker(fast)).concat([worker(slow), worker(slow)]));
   idb.prune();
   return out;
 }
@@ -1826,6 +1890,7 @@ async function boot(kind) {
   if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
   navigator.geolocation.watchPosition(onPos, onErr, {enableHighAccuracy:true, maximumAge:0, timeout:20000});
   keepAwake();
+  stradeIndice();                                                    // elenco dei riquadri pronti, in anticipo
   $('start').style.display = 'none';
   requestAnimationFrame(t => { lastFrame = t; frame(t); });
 }

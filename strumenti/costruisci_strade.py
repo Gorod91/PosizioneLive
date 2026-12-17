@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""Prepara i riquadri delle strade per l'app, da un estratto OpenStreetMap (.osm.pbf, per esempio Geofabrik).
+
+Fa in anticipo, una volta sola, quello che l'app chiedeva ai server Overpass riquadro per riquadro:
+per ogni riquadro (stessa griglia e stessi tipi di strada dei livelli L, M, P, T di index.html) le strade
+percorribili in auto, i loro nodi (con i semafori) e i divieti di svolta. Ogni riquadro diventa un piccolo
+file binario compresso (vedi FORMATO in fondo) che l'app scarica da GitHub Pages.
+
+Uso: costruisci_strade.py estratto.osm.pbf cartella_uscita copre1.poly,copre2.poly,... vicino1.poly,vicino2.poly,...
+I confini (.poly di Geofabrik) servono a pubblicare solo i riquadri completi: un riquadro è pubblicato se tocca
+i paesi dell'estratto ("copre") e la parte che ne resta fuori non tocca nessun paese vicino non scaricato
+(lì ci sarebbero strade che l'estratto non ha). Per gli altri riquadri l'app continua a usare Overpass.
+"""
+import gzip, json, math, os, sys, time
+from collections import defaultdict
+
+import numpy as np
+import osmium
+from shapely.geometry import Polygon, MultiPolygon, box
+from shapely.ops import unary_union
+from shapely.prepared import prep
+
+# deve restare uguale a LEVELS in index.html
+LEVELS = {
+    'L': ('motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link', .05, .07),
+    'M': ('motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link', .15, .2),
+    'P': ('motorway|trunk|primary|motorway_link|trunk_link|primary_link', .3, .4),
+    'T': ('motorway|trunk|motorway_link|trunk_link', .8, 1.1),
+}
+ALL = set(LEVELS['L'][0].split('|'))
+LEVEL_SETS = {lv: set(c.split('|')) for lv, (c, _, _) in LEVELS.items()}
+WAY_KEYS = ('highway', 'oneway', 'junction', 'name', 'ref', 'maxspeed', 'toll')
+REL_KEYS = ('type', 'restriction', 'restriction:motorcar', 'except')
+BAD_ACCESS = ('private', 'no')
+
+
+def log(*a):
+    print(time.strftime('%H:%M:%S'), *a, flush=True)
+
+
+def read_poly(path):
+    rings, cur, name_line = [], None, True
+    with open(path) as f:
+        lines = [l.strip() for l in f]
+    polys = []  # (esterno, [buchi])
+    i = 1
+    while i < len(lines):
+        head = lines[i]
+        if head == 'END' or head == '':
+            i += 1
+            continue
+        hole = head.startswith('!')
+        pts = []
+        i += 1
+        while lines[i] != 'END':
+            x, y = lines[i].split()[:2]
+            pts.append((float(x), float(y)))
+            i += 1
+        i += 1
+        if hole and polys:
+            polys[-1][1].append(pts)
+        else:
+            polys.append((pts, []))
+    return MultiPolygon([Polygon(e, h) for e, h in polys])
+
+
+class Reader(osmium.SimpleHandler):
+    def __init__(self):
+        super().__init__()
+        self.signals = set()
+        self.way_id, self.way_tags, self.way_start = [], [], [0]
+        self.nid, self.lat, self.lon = [], [], []
+        self.rels = []
+
+    def node(self, n):
+        if n.tags.get('highway') == 'traffic_signals':
+            self.signals.add(n.id)
+
+    def way(self, w):
+        t = w.tags
+        hw = t.get('highway')
+        if hw not in ALL:
+            return
+        if t.get('access') in BAD_ACCESS or t.get('motor_vehicle') in BAD_ACCESS:
+            return
+        ids, la, lo = [], [], []
+        for n in w.nodes:
+            if not n.location.valid():
+                continue
+            ids.append(n.ref)
+            la.append(n.location.y)   # interi in 1e-7 gradi
+            lo.append(n.location.x)
+        if len(ids) < 2:
+            return
+        self.way_id.append(w.id)
+        self.way_tags.append(tuple((k, t[k]) for k in WAY_KEYS if k in t))
+        self.nid.extend(ids); self.lat.extend(la); self.lon.extend(lo)
+        self.way_start.append(len(self.nid))
+
+    def relation(self, r):
+        t = r.tags
+        if t.get('type') != 'restriction' or not (t.get('restriction') or t.get('restriction:motorcar')):
+            return
+        mem = [(m.type, m.ref, m.role) for m in r.members]
+        self.rels.append((r.id, tuple((k, t[k]) for k in REL_KEYS if k in t), mem))
+
+
+# ---------- formato binario ----------
+def uvar(out, v):
+    while True:
+        b = v & 0x7f
+        v >>= 7
+        if v:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            return
+
+
+def svar(out, v):
+    uvar(out, (v << 1) if v >= 0 else ((-v << 1) - 1))
+
+
+def encode_tile(ways, R, rels):
+    """ways: indici nell'elenco delle strade di R; rels: relazioni (id, tags, membri)."""
+    strings, sidx = [], {}
+
+    def s(x):
+        i = sidx.get(x)
+        if i is None:
+            i = sidx[x] = len(strings)
+            strings.append(x)
+        return i
+
+    # nodi nell'ordine in cui le strade li percorrono: coordinate e id vicini fra loro, numeri piccoli
+    node_order, node_pos = [], {}
+    way_refs = []
+    for w in ways:
+        a, b = R.way_start[w], R.way_start[w + 1]
+        refs = []
+        for k in range(a, b):
+            nid = R.nid_arr[k]
+            p = node_pos.get(nid)
+            if p is None:
+                p = node_pos[nid] = len(node_order)
+                node_order.append(k)
+            refs.append(p)
+        way_refs.append(refs)
+
+    body = bytearray()
+    # nodi
+    uvar(body, len(node_order))
+    pid = plat = plon = 0
+    sig = []
+    for i, k in enumerate(node_order):
+        nid, la, lo = int(R.nid_arr[k]), int(R.lat_arr[k]), int(R.lon_arr[k])
+        svar(body, nid - pid); svar(body, la - plat); svar(body, lo - plon)
+        pid, plat, plon = nid, la, lo
+        if nid in R.signals:
+            sig.append(i)
+    uvar(body, len(sig))
+    prev = 0
+    for i in sig:
+        uvar(body, i - prev); prev = i
+    # strade
+    uvar(body, len(ways))
+    pid = 0
+    for w, refs in zip(ways, way_refs):
+        wid = R.way_id[w]
+        svar(body, wid - pid); pid = wid
+        tags = R.way_tags[w]
+        uvar(body, len(tags))
+        for k, v in tags:
+            uvar(body, s(k)); uvar(body, s(v))
+        uvar(body, len(refs))
+        pr = 0
+        for r in refs:
+            svar(body, r - pr); pr = r
+    # divieti di svolta
+    uvar(body, len(rels))
+    pid = 0
+    for rid, tags, mem in rels:
+        svar(body, rid - pid); pid = rid
+        uvar(body, len(tags))
+        for k, v in tags:
+            uvar(body, s(k)); uvar(body, s(v))
+        uvar(body, len(mem))
+        for typ, ref, role in mem:
+            uvar(body, 'nwr'.index(typ)); uvar(body, ref); uvar(body, s(role))
+
+    head = bytearray(b'PLS1')
+    uvar(head, len(strings))
+    for x in strings:
+        e = x.encode('utf-8')
+        uvar(head, len(e)); head += e
+    return gzip.compress(bytes(head + body), 9, mtime=0)
+
+
+def main(pbf, outdir, copre, vicini):
+    t0 = time.time()
+    cover = unary_union([read_poly(p) for p in copre.split(',')])
+    near = unary_union([read_poly(p) for p in vicini.split(',') if p]) if vicini else None
+    cover_p, near_p = prep(cover), (prep(near) if near is not None else None)
+
+    def complete(b):
+        if not cover_p.intersects(b):
+            return False
+        if near_p is None or cover_p.contains(b):
+            return True
+        rest = b.difference(cover)
+        return rest.is_empty or not near_p.intersects(rest)
+    R = Reader()
+    R.apply_file(pbf, locations=True, idx='flex_mem')
+    R.nid_arr = np.array(R.nid, dtype=np.int64); del R.nid
+    R.lat_arr = np.array(R.lat, dtype=np.int64); del R.lat
+    R.lon_arr = np.array(R.lon, dtype=np.int64); del R.lon
+    NW = len(R.way_id)
+    log(f'letti: {NW} strade, {len(R.nid_arr)} riferimenti a nodi, {len(R.rels)} divieti, {len(R.signals)} semafori')
+
+    starts = np.array(R.way_start, dtype=np.int64)
+    way_of = np.repeat(np.arange(NW), np.diff(starts))
+    hw_of = [dict(t)['highway'] for t in R.way_tags]
+    lat = R.lat_arr / 1e7
+    lon = R.lon_arr / 1e7
+
+    # divieti per strada: un divieto va nei riquadri di ogni strada che lo riguarda
+    rels_by_way = defaultdict(list)
+    for r in R.rels:
+        for typ, ref, role in r[2]:
+            if typ == 'w':
+                rels_by_way[ref].append(r)
+
+    index = {'creato': time.strftime('%Y-%m-%d'), 'fonte': os.path.basename(pbf), 'livelli': {}}
+    total_bytes = 0
+    for lv, (_, dlat, dlon) in LEVELS.items():
+        keep = np.array([h in LEVEL_SETS[lv] for h in hw_of], dtype=bool)
+        sel = keep[way_of]
+        ci = np.floor(lat / dlat).astype(np.int64)
+        cj = np.floor(lon / dlon).astype(np.int64)
+        # riquadri di ogni nodo...
+        pairs = set(zip(way_of[sel].tolist(), ci[sel].tolist(), cj[sel].tolist()))
+        # ...più quelli attraversati da un tratto che salta da un riquadro all'altro
+        same_way = way_of[1:] == way_of[:-1]
+        jump = same_way & sel[1:] & ((ci[1:] != ci[:-1]) | (cj[1:] != cj[:-1]))
+        for k in np.nonzero(jump)[0].tolist():
+            w = int(way_of[k])
+            for i in range(min(ci[k], ci[k + 1]), max(ci[k], ci[k + 1]) + 1):
+                for j in range(min(cj[k], cj[k + 1]), max(cj[k], cj[k + 1]) + 1):
+                    pairs.add((w, i, j))
+        tiles = defaultdict(list)
+        for w, i, j in pairs:
+            tiles[(i, j)].append(w)
+        # riquadri interamente dentro il confine dell'estratto (anche quelli senza strade: mare, monti)
+        minx, miny, maxx, maxy = cover.bounds
+        inside = []
+        for i in range(math.floor(miny / dlat), math.floor(maxy / dlat) + 1):
+            for j in range(math.floor(minx / dlon), math.floor(maxx / dlon) + 1):
+                if complete(box(j * dlon, i * dlat, (j + 1) * dlon, (i + 1) * dlat)):
+                    inside.append((i, j))
+        os.makedirs(os.path.join(outdir, lv), exist_ok=True)
+        nb = 0
+        for (i, j) in inside:
+            ways = sorted(tiles.get((i, j), []), key=lambda w: R.way_id[w])
+            seen, rels = set(), []
+            for w in ways:
+                for r in rels_by_way.get(R.way_id[w], ()):
+                    if r[0] not in seen:
+                        seen.add(r[0]); rels.append(r)
+            rels.sort(key=lambda r: r[0])
+            data = encode_tile(ways, R, rels)
+            with open(os.path.join(outdir, lv, f'{i}_{j}.bin'), 'wb') as f:
+                f.write(data)
+            nb += len(data)
+        total_bytes += nb
+        index['livelli'][lv] = [f'{i}_{j}' for i, j in inside]
+        log(f'livello {lv}: {len(inside)} riquadri, {nb / 1048576:.1f} MB')
+    with open(os.path.join(outdir, 'indice.json'), 'w') as f:
+        json.dump(index, f, separators=(',', ':'))
+    log(f'fatto in {time.time() - t0:.0f} s, totale {total_bytes / 1048576:.1f} MB')
+
+
+if __name__ == '__main__':
+    main(*sys.argv[1:5])
