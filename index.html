@@ -823,7 +823,9 @@ function buildManeuvers(g, path, cum) {
         if (g.adj[node].some(e => !W(e).round)) { exits++; if (j + 1 < path.length && !W(path[j+1]).round) { outW = W(path[j+1]); break; } }
       }
       exits = Math.max(1, Math.min(8, exits));
-      man.push({i, s:cum[i], kind:'round', exit:exits, ang:0, text:`Alla rotonda prendi la ${ORD[exits]} uscita${outW ? onRoad(outW) : ''}`});
+      const exitNode = g.eto[path[Math.min(j, path.length - 1)]];
+      man.push({i, s:cum[i], kind:'round', exit:exits, ang:0, rb: roundaboutShape(g, v, exitNode, g.eto[e2]),
+                text:`Alla rotonda prendi la ${ORD[exits]} uscita${outW ? onRoad(outW) : ''}`});
       continue;
     }
     if (g.deg[v] <= 2) continue;               // nessun incrocio qui
@@ -844,9 +846,56 @@ function buildManeuvers(g, path, cum) {
   man.push({i:path.length, s:cum[cum.length-1], kind:'arrive', ang:0, text:'Sei arrivato a destinazione'});
   return man;
 }
+// Forma reale della rotonda da attraversare: si percorre l'anello completo (anche se in OSM è diviso in più
+// strade) e per ogni punto in cui si collega un'altra strada si calcola l'angolo attorno al centro.
+// Gli angoli sono ruotati in modo che il punto da cui entri stia sempre in basso (180°), come lo vedi guidando.
+function roundaboutShape(g, vIn, vOut, vNext) {
+  const isRound = e => g.ways[g.eway[e]].round;
+  const ring = [vIn]; let n = vIn;
+  for (let k = 0; k < 80; k++) {
+    const e = g.adj[n].find(isRound); if (e === undefined) break;
+    n = g.eto[e]; if (n === vIn) break; ring.push(n);
+  }
+  if (ring.length < 3) return null;
+  const c = [ring.reduce((s, v) => s + g.lat[v], 0) / ring.length, ring.reduce((s, v) => s + g.lon[v], 0) / ring.length];
+  const pos = v => [g.lat[v], g.lon[v]];
+  const rot = bearing(c, pos(vIn)) - 180;
+  const rel = v => ((bearing(c, pos(v)) - rot) % 360 + 360) % 360;
+  const arms = [];
+  for (const v of ring) {
+    if (v === vIn || v === vOut) continue;
+    const canExit = g.adj[v].some(e => !isRound(e)), canEnter = g.inc[v].some(e => !isRound(e));
+    if (canExit || canEnter) arms.push({a: Math.round(rel(v)), k: canExit ? 'exit' : 'entry'});
+  }
+  // verso di percorrenza: in Italia antiorario, ma lo si ricava dal percorso (vale anche all'estero)
+  const ccw = rel(vNext) < 180;
+  return {arms, aout: Math.round(rel(vOut)), ccw};
+}
+function roundaboutIcon(m) {
+  const P = (t, r) => { t *= D2R; return [(24 + r * Math.sin(t)).toFixed(2), (24 - r * Math.cos(t)).toFixed(2)]; };
+  const R = 10.5, rb = m.rb, out = rb.aout;
+  let s = `<circle cx="24" cy="24" r="${R}" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="4"/>`;
+  // le altre strade collegate alla rotonda: uscite più marcate, strade solo in entrata più tenui
+  for (const a of rb.arms) { const p = P(a.a, R + 2), q = P(a.a, 20.5);
+    s += `<path d="M${p}L${q}" stroke="#fff" stroke-opacity="${a.k === 'exit' ? .6 : .28}" stroke-width="${a.k === 'exit' ? 3.5 : 2.5}" stroke-linecap="round"/>`; }
+  // il tuo percorso: entri dal basso, giri nel verso della rotonda ed esci dall'uscita vera
+  let sweep = rb.ccw ? (180 - out + 360) % 360 : (out - 180 + 360) % 360;
+  if (sweep < 8) sweep = 360;
+  const sf = rb.ccw ? 0 : 1, mid = rb.ccw ? 180 - sweep / 2 : 180 + sweep / 2;
+  const arc = sweep > 300
+    ? `A${R} ${R} 0 0 ${sf} ${P(mid, R)}A${R} ${R} 0 0 ${sf} ${P(out, R)}`
+    : `A${R} ${R} 0 ${sweep > 180 ? 1 : 0} ${sf} ${P(out, R)}`;
+  const t = out * D2R, base = [24 + 16.5 * Math.sin(t), 24 - 16.5 * Math.cos(t)], pp = [Math.cos(t), Math.sin(t)];
+  const tip = P(out, 23.5), w1 = [(base[0] + 6 * pp[0]).toFixed(2), (base[1] + 6 * pp[1]).toFixed(2)], w2 = [(base[0] - 6 * pp[0]).toFixed(2), (base[1] - 6 * pp[1]).toFixed(2)];
+  s += `<path d="M${P(180, 23.5)}L${P(180, R)}${arc}L${base[0].toFixed(2)},${base[1].toFixed(2)}" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+  s += `<path d="M${tip}L${w1}L${w2}Z" fill="#fff" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>`;
+  s += `<text x="24" y="28" font-size="11" font-weight="800" text-anchor="middle" fill="#fff" font-family="Figtree,sans-serif">${m.exit}</text>`;
+  return s;
+}
 function iconSvg(m) {
   if (!m) return '';
   if (m.kind === 'arrive') return '<path d="M14 6v36" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M16 8h20l-5 7 5 7H16z" fill="#fff"/>';
+  if (m.kind === 'round' && m.rb) return roundaboutIcon(m);
   if (m.kind === 'round') return '<circle cx="24" cy="28" r="9" fill="none" stroke="#fff" stroke-width="4"/><path d="M24 19V5m-6 6 6-6 6 6" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
     + `<text x="24" y="33" font-size="13" font-weight="800" text-anchor="middle" fill="#fff" font-family="Figtree,sans-serif">${m.exit}</text>`;
   if (m.ang === 180) return '<path d="M30 42V18a8 8 0 0 0-16 0v10m-7-7 7 8 7-8" stroke="#fff" stroke-width="4.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
@@ -1290,7 +1339,7 @@ registerServiceWorker();
 
 initMap();
 // esposto solo per i test
-window.__nav = {mvtDecode, buildGraph, astar, buildManeuvers, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
+window.__nav = {mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
 }
 </script>
 </body>
