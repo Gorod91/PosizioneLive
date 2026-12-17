@@ -1,6 +1,7 @@
 // Come nelle app Cantina e Palestrina: i file dell'app sono sempre verificati sul server (no-cache),
 // così dopo un aggiornamento non si mescolano file vecchi della cache di Safari con file nuovi.
-// Resta una copia in cache, usata solo offline. Mappe, strade e traffico (altri siti) non passano di qui.
+// Resta una copia in cache, usata solo offline. Mappe, strade e traffico (altri siti) non passano di qui;
+// nemmeno i riquadri delle strade pubblicati con l'app (cartella strade/), che l'app salva già in IndexedDB.
 const CACHE = 'navigatore-v1';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png'];
 
@@ -19,7 +20,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.endsWith('/version.json')) return;
+  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.endsWith('/version.json') || url.pathname.includes('/strade/')) return;
   const key = url.origin + url.pathname;
   const fresh = req.mode === 'navigate'
     ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })

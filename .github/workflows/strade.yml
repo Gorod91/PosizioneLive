@@ -1,0 +1,58 @@
+name: Prepara le strade (OpenStreetMap)
+
+# Una volta a settimana scarica le strade d'Italia da Geofabrik (copia gratuita di OpenStreetMap, aggiornata ogni giorno),
+# le divide nei riquadri che usa l'app (strumenti/costruisci_strade.py) e le mette nella release "strade".
+# Poi ripubblica il sito: pages.yml copia i riquadri accanto all'app, così il telefono li scarica da GitHub Pages
+# invece di aspettare i server Overpass.
+on:
+  schedule:
+    - cron: '17 2 * * 1'      # lunedì notte
+  workflow_dispatch:
+  push:
+    branches: [strade-veloci]   # PROVA, da togliere
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: strade
+  cancel-in-progress: false
+
+jobs:
+  strade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Strumenti
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+          pip install --quiet osmium shapely numpy
+      - name: Scarica l'Italia da Geofabrik
+        run: |
+          curl -sSfL -o italia.osm.pbf https://download.geofabrik.de/europe/italy-latest.osm.pbf
+          curl -sSfL -o italia.poly https://download.geofabrik.de/europe/italy.poly
+          ls -la italia.*
+      - name: Solo strade, semafori e divieti di svolta
+        run: |
+          osmium tags-filter italia.osm.pbf w/highway n/highway=traffic_signals r/type=restriction -o strade.osm.pbf
+          rm italia.osm.pbf
+          ls -la strade.osm.pbf
+      - name: Riquadri
+        run: |
+          python3 strumenti/costruisci_strade.py strade.osm.pbf italia.poly strade
+          du -sh strade; find strade -type f | wc -l
+      - name: Confronto con Overpass (riquadro di Malpensa, solo informativo)
+        continue-on-error: true
+        run: python3 strumenti/confronta_overpass.py strade L:912:124
+      - name: Release "strade"
+        run: |
+          tar -cf strade.tar strade
+          gh release view strade >/dev/null 2>&1 || gh release create strade --title "Strade per l'app" --notes "Riquadri delle strade preparati da strade.yml. Non toccare: li usa la pubblicazione del sito." --latest=false
+          gh release upload strade strade.tar --clobber
+      - name: Ripubblica il sito
+        if: github.ref == 'refs/heads/main'
+        run: gh workflow run pages.yml --ref main
