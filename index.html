@@ -141,7 +141,17 @@ body.nav #toast{top:auto;bottom:calc(100px + env(safe-area-inset-bottom))}
   #turn .row{display:flex;gap:10px;align-items:center}
   #ticon{width:54px;height:54px}
   #hud{position:static;flex:1;flex-direction:column;align-items:stretch;justify-content:flex-end;padding:0;background:none}
-  #spd{font-size:56px}
+  /* velocità e limite: fuori dalla colonna, in basso a sinistra sulla mappa (la colonna resta per svolta, arrivo, Termina) */
+  #spdrow{position:fixed;left:calc(var(--side) + env(safe-area-inset-left) + 12px);bottom:calc(12px + env(safe-area-inset-bottom));z-index:3;
+          background:var(--panel);border-radius:18px;padding:8px 12px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+  #spd{font-size:40px}
+  #gps{bottom:calc(96px + env(safe-area-inset-bottom))}
+  #side{overflow:hidden}
+  #turn{flex:none}
+  #hud{min-height:0;gap:8px}
+  #info{display:none}
+  #eta b{font-size:32px}
+  #eta span{font-size:19px}
   #btns{display:grid;grid-template-columns:1fr;gap:8px}
   #btns button{min-height:56px;font-size:17px}
   #recenter{right:auto;left:calc(50% + var(--side)/2);translate:-50% 0;bottom:calc(14px + env(safe-area-inset-bottom))}
@@ -182,6 +192,7 @@ body.nav #toast{top:auto;bottom:calc(100px + env(safe-area-inset-bottom))}
 #settings label{display:flex;gap:10px;align-items:center}
 #key{flex:1;font:16px Figtree,system-ui,sans-serif;background:#1d232d;color:#fff;border:0;border-radius:12px;padding:0 12px;min-height:44px;-webkit-user-select:text;user-select:text}
 #settings input[type=checkbox]{width:22px;height:22px}
+#settings select{font:16px Figtree,system-ui,sans-serif;background:#1d232d;color:#fff;border:0;border-radius:12px;padding:0 10px;min-height:44px;flex:1}
 #settings p{margin:0;opacity:.6;font-size:12px}
 
 #start{position:fixed;inset:0;display:grid;place-content:center;gap:16px;text-align:center;padding:24px;background:var(--bg);z-index:8}
@@ -247,6 +258,7 @@ body.nav #toast{top:auto;bottom:calc(100px + env(safe-area-inset-bottom))}
     <label>Chiave TomTom <input id="key" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="incolla qui la chiave API"></label>
     <label><input id="tolls" type="checkbox"> Evita pedaggi</label>
     <label><input id="showsearch" type="checkbox"> Mostra A* mentre cerca il percorso</label>
+    <label>Tema mappa <select id="theme"><option value="auto">Automatico (come l'iPhone)</option><option value="light">Chiaro</option><option value="dark">Scuro</option></select></label>
     <p>Puoi anche tenere premuto un punto sulla mappa per navigare fin lì.</p>
   </div>
 </div>
@@ -349,9 +361,24 @@ function setTrafficLayer() {
             'line-color': ['interpolate',['linear'],['to-number',['get','traffic_level'],1], 0,'#8b0000', .35,'#e6261f', .6,'#ff8c00', .85,'#ffc400'],
             'line-opacity': .85}}, 'route-casing');
 }
+// tema della mappa: chiaro, scuro o automatico (segue la modalità scura dell'iPhone)
+let theme = store.get('theme', 'auto');
+const darkQ = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => theme === 'dark' || (theme === 'auto' && darkQ.matches);
+const STYLE = {light: 'https://tiles.openfreemap.org/styles/liberty', dark: 'https://tiles.openfreemap.org/styles/dark'};
+let styleNow = '', darkFailed = false;
+function applyTheme() {
+  const want = isDark() && !darkFailed ? 'dark' : 'light';
+  document.documentElement.classList.toggle('mapdark', want === 'dark');
+  if (want === styleNow || !map) return;
+  styleNow = want; map.setStyle(STYLE[want], {diff: false});   // senza "diff" riparte style.load e i livelli dell'app vengono rimessi
+}
+darkQ.addEventListener?.('change', applyTheme);
 function initMap() {
+  styleNow = isDark() ? 'dark' : 'light';
+  document.documentElement.classList.toggle('mapdark', styleNow === 'dark');
   map = new maplibregl.Map({
-    container:'map', style:'https://tiles.openfreemap.org/styles/liberty',
+    container:'map', style: STYLE[styleNow],
     center:[10.2118, 45.5416], zoom:15, attributionControl:{compact:true}, fadeDuration:0
   });
   const el = document.createElement('div');
@@ -360,13 +387,16 @@ function initMap() {
     <g class="dot"><circle cx="23" cy="23" r="12" fill="#fff"/><circle cx="23" cy="23" r="8" fill="#0a5cff"/></g></svg>`;
   marker = new maplibregl.Marker({element:el, rotationAlignment:'map', pitchAlignment:'map'}).setLngLat([10.2118, 45.5416]).addTo(map);
 
-  map.on('load', () => {
-    // strade più contrastate: bordi scuri su tutte le strade, edifici più chiari e tenui
+  // a ogni cambio di stile (tema) si rimettono i livelli dell'app: precisione GPS, percorso, traffico
+  map.on('style.load', () => {
+    // strade più contrastate: bordi marcati su tutte le strade, edifici più tenui
+    const dark = styleNow === 'dark';
     try {
       for (const L of map.getStyle().layers) {
         const sl = L['source-layer'];
         if (sl === 'transportation' && L.type === 'line' && /casing/.test(L.id)) {
-          map.setPaintProperty(L.id, 'line-color', '#5f6670');
+          map.setPaintProperty(L.id, 'line-color', dark ? '#8b95a3' : '#5f6670');
+        } else if (dark) { /* nel tema scuro gli edifici restano come sono */
         } else if (sl === 'building' && L.type === 'fill') {
           map.setPaintProperty(L.id, 'fill-color', '#efebe6'); map.setPaintProperty(L.id, 'fill-outline-color', '#e2ddd6');
         } else if (sl === 'building' && L.type === 'fill-extrusion') {
@@ -390,8 +420,14 @@ function initMap() {
     map.addLayer({id:'head-line', type:'line', source:'route-head', layout:{'line-join':'round','line-cap':'round'},
       paint:{'line-color':['match',['get','c'],'h','#e6261f','s','#ff9500','#3d8bff'],'line-width':['interpolate',['linear'],['zoom'],10,3,17,11]}});
     setTrafficLayer();
+    if (nav) { nav.drawnSeg = -1; drawRoute(true); }
+    if (fix) map.getSource('acc').setData(circle(fix.p, fix.acc));
   });
-  map.on('error', e => { if (e?.error?.status === 403 || e?.error?.status === 401) toast('Chiave TomTom non valida'); });
+  map.on('error', e => {
+    if (e?.error?.status === 403 || e?.error?.status === 401) toast('Chiave TomTom non valida');
+    // se lo stile scuro non si carica, si torna a quello chiaro
+    if (styleNow === 'dark' && /styles\/dark/.test(e?.error?.url || e?.error?.message || '')) { darkFailed = true; styleNow = ''; applyTheme(); toast('Tema scuro non disponibile'); }
+  });
 
   // Interazione col dito: appena tocchi la mappa l'inseguimento si mette in pausa (prima "litigava" col dito
   // riposizionando la mappa 60 volte al secondo). Se poi la sposti davvero, smette di seguirti e compare Ricentra;
@@ -1495,7 +1531,7 @@ function renderFavs() {
 }
 function openSheet(mode = null) {
   setMode = mode;
-  $('sheet').classList.add('open'); $('q').value = ''; $('key').value = ttKey; $('tolls').checked = avoidTolls; $('showsearch').checked = showSearch;
+  $('sheet').classList.add('open'); $('q').value = ''; $('key').value = ttKey; $('tolls').checked = avoidTolls; $('showsearch').checked = showSearch; $('theme').value = theme;
   $('setting-for').classList.toggle('on', !!mode);
   $('setting-for').innerHTML = mode ? `<span>Cerca l'indirizzo di ${PLACE_NAME[mode]}</span><button id="usehere">Posizione attuale</button>` : '';
   $('q').placeholder = mode ? `Indirizzo di ${PLACE_NAME[mode]}` : 'Cerca indirizzo o luogo';
@@ -1591,6 +1627,7 @@ $('setting-for').addEventListener('click', e => {
 $('favs').addEventListener('click', e => { const k = e.target.dataset?.set; if (k) openSheet(k); });
 $('key').addEventListener('change', e => { ttKey = e.target.value.trim(); store.set('key', ttKey); if (graph) graph.trafficAt = 0; setTrafficLayer(); toast(ttKey ? 'Chiave salvata' : 'Chiave rimossa'); });
 $('tolls').addEventListener('change', e => { avoidTolls = e.target.checked; store.set('tolls', avoidTolls); });
+$('theme').addEventListener('change', e => { theme = e.target.value; store.set('theme', theme); darkFailed = false; applyTheme(); });
 $('showsearch').addEventListener('change', e => { showSearch = e.target.checked; store.set('showSearch', showSearch); });
 $('askgo').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); if (pending) chooseDest(pending); pending = null; });
 $('askno').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); pending = null; });
