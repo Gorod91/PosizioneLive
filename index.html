@@ -571,7 +571,9 @@ function tilesFor(a, b) {
       for (let j = Math.floor(sw[1] / L.dLon); j <= Math.floor(ne[1] / L.dLon); j++) { const k = `${lv}:${i}:${j}`; if (!need.includes(k)) need.push(k); } };
   const around = (lv, p, r) => addBox(lv, move(move(p, r, 180), r, 270), move(move(p, r, 0), r, 90));
   const box = pad => [move(move([Math.min(a[0], b[0]), Math.min(a[1], b[1])], pad, 180), pad, 270), move(move([Math.max(a[0], b[0]), Math.max(a[1], b[1])], pad, 0), pad, 90)];
-  around('L', a, 3000); around('L', b, 3000);                       // prima le strade vicine a partenza e arrivo
+  // viaggi brevi (in città): bastano i riquadri con tutte le strade attorno a partenza e arrivo
+  if (D <= 10000) { addBox('L', ...box(2000)); return need; }
+  around('L', a, 2500); around('L', b, 2500);                       // prima le strade vicine a partenza e arrivo
   if (D <= 40000) addBox('M', ...box(Math.max(2500, D * .15)));
   else if (D <= 150000) { around('M', a, 12000); around('M', b, 12000); addBox('P', ...box(D * .15)); }
   else { around('M', a, 8000); around('M', b, 8000); around('P', a, 20000); around('P', b, 20000); addBox('T', ...box(D * .12)); }
