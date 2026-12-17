@@ -807,6 +807,22 @@ function startEdges(g, p, hdg) {
   const s = nearestNode(g, p);
   return s < 0 ? [] : g.adj[s].map(e => ({e, frac: 1}));
 }
+// destinazione: tutte le strade entro 250 m (non solo l'incrocio più vicino, che può essere in una zona chiusa
+// al traffico o raggiungibile solo a piedi). Il tratto finale a piedi conta come tempo (1,5 m/s), quindi A*
+// preferisce i punti vicini ma prende il primo davvero raggiungibile in auto.
+function destGoals(g, p) {
+  const ci = Math.floor(p[0]*200), cj = Math.floor(p[1]*200), c = [];
+  for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++)
+    for (const v of g.grid.get(i + '_' + j) || []) {
+      if (!g.inc[v].length) continue;
+      const d = dist(p, [g.lat[v], g.lon[v]]); if (d < 250) c.push([v, d]);
+    }
+  c.sort((a, b) => a[1] - b[1]);
+  const goals = new Map(c.slice(0, 40).map(([v, d]) => [v, d / 1.5]));
+  if (!goals.size) { const v = nearestNode(g, p); if (v >= 0) goals.set(v, 0); }
+  return {p, goals};
+}
+const normTarget = (g, t) => typeof t === 'number' ? {p: [g.lat[t], g.lon[t]], goals: new Map([[t, 0]])} : t;
 function nearestNode(g, p) {
   const ci = Math.floor(p[0]*200), cj = Math.floor(p[1]*200);
   let best = -1, bd = Infinity;
@@ -909,9 +925,10 @@ function canTurn(g, e, e2) {
   return true;
 }
 const edgeTime = (g, e) => g.elen[e] / (g.espd[e] * (g.fac[e] || 1));
-function astarSearch(g, starts, t) {
+function astarSearch(g, starts, target) {
+  const T = normTarget(g, target), finPrev = new Map();
   const E = g.efrom.length, G = new Float64Array(E).fill(Infinity), P = new Int32Array(E).fill(-1), closed = new Uint8Array(E);
-  const tl = g.lat[t], tlo = g.lon[t], kx = Math.cos(tl*D2R)*D2R*R, ky = D2R*R, vmax = 140/3.6;
+  const tl = T.p[0], tlo = T.p[1], kx = Math.cos(tl*D2R)*D2R*R, ky = D2R*R, vmax = 140/3.6;
   const h = v => Math.hypot((g.lon[v]-tlo)*kx, (g.lat[v]-tl)*ky) / vmax * 0.98;
   const ok = e => g.fac[e] !== 0 && !(avoidTolls && g.ways[g.eway[e]].toll);
   // heap binario
@@ -926,9 +943,12 @@ function astarSearch(g, starts, t) {
   const S = {visited: 0, done: false, last: -1, end: -1, fresh: [], P, g,
     step(max) {
       while (max-- > 0 && hv.length) {
-        const e = pop(); if (closed[e]) continue; closed[e] = 1; S.visited++; S.last = e; S.fresh.push(e);
+        const e = pop();
+        if (e < 0) { S.end = finPrev.get(-e - 1); S.done = true; return true; }   // arrivato: il resto è a piedi
+        if (closed[e]) continue; closed[e] = 1; S.visited++; S.last = e; S.fresh.push(e);
         const v = g.eto[e];
-        if (v === t) { S.end = e; S.done = true; return true; }
+        const pen = T.goals.get(v);
+        if (pen !== undefined && !finPrev.has(v)) { finPrev.set(v, e); push(-(v + 1), G[e] + pen); }
         for (const e2 of g.adj[v]) {
           if (closed[e2] || !ok(e2) || !canTurn(g, e, e2)) continue;
           const nd = G[e] + turnCost(g, e, e2) + edgeTime(g, e2);
@@ -985,7 +1005,8 @@ function astarAnimated(g, starts, t, total) {
     const off = map.getContainer().getBoundingClientRect();
     const xy = v => { const p = map.project([g.lon[v], g.lat[v]]); return [(p.x + off.left) * dpr, (p.y + off.top) * dpr]; };
     bx.lineCap = 'round'; bx.strokeStyle = 'rgba(0,200,255,.75)'; bx.lineWidth = 2 * dpr;
-    const ps = xy(g.efrom[starts[0].e]), pt = xy(t);
+    const T = normTarget(g, t), pp = map.project([T.p[1], T.p[0]]);
+    const ps = xy(g.efrom[starts[0].e]), pt = [(pp.x + off.left) * dpr, (pp.y + off.top) * dpr];
     let batch = 12, skip = false, holdT = 0, ended = false;
     // un tocco sull'animazione la salta
     const finish = () => { if (ended) return; ended = true; cv.removeEventListener('pointerdown', onTap); cv.style.pointerEvents = 'none';
@@ -1135,8 +1156,8 @@ async function planRoute(dest, reroute = false) {
     else if (Date.now() - (graph.trafficAt || 0) > 180000) await loadTraffic(graph);
     else prog.set('traffic', 'done', 'aggiornato da poco');
     const moving = fix.speed != null && fix.speed > 2 && fix.hdg != null;
-    const starts = startEdges(graph, from, moving ? fix.hdg : null), t = nearestNode(graph, dest.p);
-    if (!starts.length || t < 0) { prog.set('astar', 'err', 'nessuna strada vicina'); throw new Error('nessuna strada vicina'); }
+    const starts = startEdges(graph, from, moving ? fix.hdg : null), t = destGoals(graph, dest.p);
+    if (!starts.length || !t.goals.size) { prog.set('astar', 'err', 'nessuna strada vicina'); throw new Error('nessuna strada vicina'); }
     const res = await astarAsync(graph, starts, t);
     if (!res || !res.path.length) throw new Error('percorso non trovato');
     await new Promise(r => setTimeout(r, reroute ? 0 : 350));   // un attimo per vedere tutte le fasi completate
@@ -1583,7 +1604,7 @@ registerServiceWorker();
 
 initMap();
 // esposto solo per i test
-window.__nav = {mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
+window.__nav = {mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
 }
 </script>
 </body>
