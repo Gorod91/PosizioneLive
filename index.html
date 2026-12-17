@@ -79,7 +79,7 @@ body.nav .place,body.nav #dest{display:none!important}
 #fab{transition:opacity .3s}
 body.nav:not(.ctl) #fab{opacity:0;pointer-events:none}
 body.nav:not(.ctl) #btns #stop{display:none}
-@media (prefers-reduced-motion:reduce){#fab{transition:none}}
+@media (prefers-reduced-motion:reduce){#fab,body #strip{transition:none}}
 #fab svg{width:calc(var(--fb) * .45);height:calc(var(--fb) * .45);fill:currentColor}
 #turn{transition:background .3s}
 #turn.soon{background:#0b7a45}
@@ -149,6 +149,9 @@ body.nav #gps{bottom:calc(147px + env(safe-area-inset-bottom))}
 @media (orientation:landscape){
   /* a destra del riquadro velocità+limite (--spdr misurato da JS), così non ci finisce sopra */
   #strip{left:calc(var(--spdr,calc(var(--side) + env(safe-area-inset-left) + 200px)) + 14px);right:calc(87px + env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom))}
+  /* tasti tondi nascosti in guida: la barra si allunga fin quasi al bordo destro, si riaccorcia quando ricompaiono */
+  #strip{transition:right .3s}
+  body.nav:not(.ctl) #strip{right:calc(16px + env(safe-area-inset-right))}
   body.nav #recenter{bottom:calc(74px + env(safe-area-inset-bottom))}
   body.nav #gps{bottom:calc(110px + env(safe-area-inset-bottom))}
 }
@@ -1676,6 +1679,7 @@ function placeStrip() {
 if (window.ResizeObserver) { const ro = new ResizeObserver(placeStrip); ro.observe(document.getElementById('hud')); ro.observe(document.getElementById('spdrow')); }
 addEventListener('resize', placeStrip);
 let ctlT = null, ctlSince = 0;
+function hideCtl() { clearTimeout(ctlT); document.body.classList.remove('ctl'); }
 function showCtl() {
   if (!nav) return;
   if (!document.body.classList.contains('ctl')) ctlSince = performance.now();
@@ -2676,7 +2680,8 @@ $('shortno').addEventListener('click', () => hideShortcut(true));
 $('showsearch').addEventListener('change', e => { showSearch = e.target.checked; store.set('showSearch', showSearch); });
 $('askgo').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); if (pending) chooseDest(pending); pending = null; });
 $('askno').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); pending = null; });
-$('recenter').addEventListener('click', recenter);
+// Ricentra rimette la guida a schermo pulito: i tasti spariscono subito
+$('recenter').addEventListener('click', () => { recenter(); hideCtl(); });
 $('overview').addEventListener('click', showOverview);
 $('arrok').addEventListener('click', () => $('arrive').classList.remove('show'));
 $('plancancel').addEventListener('click', () => prog.cancel());
