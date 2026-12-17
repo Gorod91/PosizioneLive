@@ -1041,7 +1041,7 @@ function astarSearch(g, starts, target) {
     step(max) {
       while (max-- > 0 && hv.length) {
         const e = pop();
-        if (e < 0) { S.end = finPrev.get(-e - 1); S.done = true; return true; }   // arrivato: il resto è a piedi
+        if (e < 0) { S.end = finPrev.get(-e - 1); S.last = S.end; S.done = true; return true; }   // arrivato: il resto è a piedi
         if (closed[e]) continue; closed[e] = 1; S.visited++; S.last = e; S.fresh.push(e);
         const v = g.eto[e];
         const pen = T.goals.get(v);
@@ -1120,9 +1120,13 @@ function astarAnimated(g, starts, t, total) {
       // miglior percorso fino alla strada che A* sta guardando adesso
       if (S.last >= 0) {
         ctx.beginPath(); ctx.lineWidth = 4 * dpr; ctx.strokeStyle = '#ff8c00'; ctx.lineJoin = ctx.lineCap = 'round';
-        let e = S.last, n = 0; const p0 = xy(g.eto[e]); ctx.moveTo(p0[0], p0[1]);
+        // a ricerca finita si disegna il percorso scelto (non l'ultima strada guardata)
+        let e = S.done && S.end >= 0 ? S.end : S.last, n = 0; const p0 = xy(g.eto[e]); ctx.moveTo(p0[0], p0[1]);
         while (e >= 0 && n++ < 50000) { const p = xy(g.efrom[e]); ctx.lineTo(p[0], p[1]); e = S.P[e]; }
         ctx.stroke();
+        // dall'ultima strada al punto d'arrivo: tratteggio
+        if (S.done && S.end >= 0) { ctx.beginPath(); ctx.setLineDash([6 * dpr, 6 * dpr]); ctx.lineWidth = 3 * dpr;
+          ctx.moveTo(p0[0], p0[1]); ctx.lineTo(pt[0], pt[1]); ctx.stroke(); ctx.setLineDash([]); }
       }
       for (const [p, c] of [[ps, '#0a5cff'], [pt, '#e6261f']]) { ctx.beginPath(); ctx.arc(p[0], p[1], 7 * dpr, 0, 7); ctx.fillStyle = c; ctx.fill(); ctx.lineWidth = 3 * dpr; ctx.strokeStyle = '#fff'; ctx.stroke(); }
       toast(`A* sta esplorando… ${S.visited.toLocaleString('it')} strade · tocca per saltare`, 0);
