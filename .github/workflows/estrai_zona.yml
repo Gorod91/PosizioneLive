@@ -1,0 +1,33 @@
+name: Estrai una zona da OSM (per le correzioni a mano)
+
+# Si lancia a mano con un riquadro (sud,ovest,nord,est). Salva strade e aree ZTL con geometria e tag
+# nel ramo "rapporti" come zona.json: serve a preparare strumenti/ztl_manuali.json.
+on:
+  workflow_dispatch:
+    inputs:
+      riquadro:
+        description: 'sud,ovest,nord,est'
+        required: true
+        default: '45.528,10.200,45.548,10.240'
+
+permissions:
+  contents: write
+
+jobs:
+  estrai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Overpass
+        run: python3 strumenti/estrai_zona.py "${{ github.event.inputs.riquadro }}" /tmp/zona.json
+      - name: Salva nel ramo "rapporti"
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
+          git fetch --depth 1 origin rapporti
+          git checkout -f -B rapporti FETCH_HEAD
+          cp /tmp/zona.json zona.json
+          git add zona.json
+          git commit -q -m "Zona OSM $(date -u +%F)"
+          git push -q origin HEAD:rapporti
