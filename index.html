@@ -361,6 +361,19 @@ function initMap() {
   marker = new maplibregl.Marker({element:el, rotationAlignment:'map', pitchAlignment:'map'}).setLngLat([10.2118, 45.5416]).addTo(map);
 
   map.on('load', () => {
+    // strade più contrastate: bordi scuri su tutte le strade, edifici più chiari e tenui
+    try {
+      for (const L of map.getStyle().layers) {
+        const sl = L['source-layer'];
+        if (sl === 'transportation' && L.type === 'line' && /casing/.test(L.id)) {
+          map.setPaintProperty(L.id, 'line-color', '#5f6670');
+        } else if (sl === 'building' && L.type === 'fill') {
+          map.setPaintProperty(L.id, 'fill-color', '#efebe6'); map.setPaintProperty(L.id, 'fill-outline-color', '#e2ddd6');
+        } else if (sl === 'building' && L.type === 'fill-extrusion') {
+          map.setPaintProperty(L.id, 'fill-extrusion-color', '#efebe6'); map.setPaintProperty(L.id, 'fill-extrusion-opacity', .35);
+        }
+      }
+    } catch (_) {}
     map.addSource('acc', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
     map.addLayer({id:'acc', type:'fill', source:'acc', paint:{'fill-color':'#0a5cff','fill-opacity':.13}});
     map.addSource('route', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
@@ -368,6 +381,13 @@ function initMap() {
     map.addLayer({id:'route-casing', type:'line', source:'route', layout:{'line-join':'round','line-cap':'round'},
       paint:{'line-color':['match',['get','c'],'h','#7d0e0e','s','#a85a00','#0640b8'],'line-width':['interpolate',['linear'],['zoom'],10,5,17,16]}});
     map.addLayer({id:'route-line', type:'line', source:'route', layout:{'line-join':'round','line-cap':'round'},
+      paint:{'line-color':['match',['get','c'],'h','#e6261f','s','#ff9500','#3d8bff'],'line-width':['interpolate',['linear'],['zoom'],10,3,17,11]}});
+    // "testa" del percorso: il pezzetto dalla freccia al prossimo punto della strada, ridisegnato a ogni fotogramma
+    // così la linea si consuma in modo continuo dietro di te (il resto si aggiorna solo quando passi un punto)
+    map.addSource('route-head', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
+    map.addLayer({id:'head-casing', type:'line', source:'route-head', layout:{'line-join':'round','line-cap':'round'},
+      paint:{'line-color':['match',['get','c'],'h','#7d0e0e','s','#a85a00','#0640b8'],'line-width':['interpolate',['linear'],['zoom'],10,5,17,16]}});
+    map.addLayer({id:'head-line', type:'line', source:'route-head', layout:{'line-join':'round','line-cap':'round'},
       paint:{'line-color':['match',['get','c'],'h','#e6261f','s','#ff9500','#3d8bff'],'line-width':['interpolate',['linear'],['zoom'],10,3,17,11]}});
     setTrafficLayer();
   });
@@ -1208,6 +1228,7 @@ function startNav(dest, res) {
 function endNav(msg) {
   nav = null; document.body.classList.remove('nav'); overview = false;
   map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
+  map.getSource('route-head')?.setData({type:'FeatureCollection', features:[]});
   if (destMarker) { destMarker.remove(); destMarker = null; }
   $('spd').classList.remove('over');
   if (!follow) recenter();
@@ -1217,15 +1238,34 @@ function endNav(msg) {
 function drawRoute(force) {
   const src = map.getSource('route');
   if (!nav || !src) return;
-  if (!force && nav.seg === nav.drawnSeg) return;
-  nav.drawnSeg = nav.seg;
-  const q = pointAt(nav.s), feats = []; let cur = null, c = null;
-  for (let i = q.i; i < nav.pts.length - 1; i++) {
-    const a = i === q.i ? q.p : nav.pts[i], b = nav.pts[i+1], ci = nav.cls[i] || '';
+  const q = nav.dispI != null ? {i: nav.dispI, p: nav.pts[nav.dispI + 1] || nav.pts[nav.dispI], head: true} : pointAt(nav.s);
+  if (!force && q.i === nav.drawnSeg) return;
+  nav.drawnSeg = q.i;
+  const feats = []; let cur = null, c = null;
+  for (let i = q.head ? q.i + 1 : q.i; i < nav.pts.length - 1; i++) {
+    const a = !q.head && i === q.i ? q.p : nav.pts[i], b = nav.pts[i+1], ci = nav.cls[i] || '';
     if (!cur || ci !== c) { cur = [[a[1], a[0]]]; c = ci; feats.push({type:'Feature', properties:{c}, geometry:{type:'LineString', coordinates: cur}}); }
     cur.push([b[1], b[0]]);
   }
   src.setData({type:'FeatureCollection', features: feats});
+}
+// a ogni fotogramma: proietta la freccia sul percorso e disegna il pezzetto da lì al punto successivo
+function updateRouteHead() {
+  const src = map.getSource('route-head');
+  if (!src) return;
+  if (!nav || !fix || !fix.onRoute) {
+    if (nav && nav.dispI != null) { nav.dispI = null; drawRoute(true); }
+    if (src._headOn) { src.setData({type:'FeatureCollection', features:[]}); src._headOn = false; }
+    return;
+  }
+  const {pts} = nav, from = Math.max(0, (nav.dispI ?? nav.seg) - 3), to = Math.min(pts.length - 2, Math.max(nav.dispI ?? 0, nav.seg) + 6);
+  let best = null;
+  for (let i = from; i <= to; i++) { const r = segDist(shown, pts[i], pts[i+1]); if (!best || r.d < best.d) best = {i, t: r.t, d: r.d}; }
+  if (!best) return;
+  const a = pts[best.i], b = pts[best.i + 1], p = [a[0] + (b[0] - a[0]) * best.t, a[1] + (b[1] - a[1]) * best.t];
+  if (best.i !== nav.dispI) { nav.dispI = best.i; drawRoute(true); }
+  src.setData({type:'Feature', properties:{c: nav.cls[best.i] || ''}, geometry:{type:'LineString', coordinates:[[p[1], p[0]], [b[1], b[0]]]}});
+  src._headOn = true;
 }
 function showOverview() {
   if (!nav) return;
@@ -1367,6 +1407,7 @@ function frame(now) {
     else { const k = 1 - Math.exp(-dt/0.22); shown[0] += (target[0]-shown[0])*k; shown[1] += (target[1]-shown[1])*k; }
     shownHdg = (shownHdg + angDiff(shownHdg, want)*(1 - Math.exp(-dt/0.3)) + 360) % 360;
     marker.setLngLat([shown[1], shown[0]]); marker.setRotation(shownHdg);
+    updateRouteHead();
     marker.getElement().classList.toggle('still', !(moving || compass != null));
     // sicurezza: se iOS si "perde" la fine del tocco, dopo 3 s fermi il dito si considera alzato
     if (touching && now - lastInteract > 3000) touching = 0;
