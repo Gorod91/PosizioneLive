@@ -205,13 +205,17 @@ body.nav #toast{top:auto;bottom:calc(140px + env(safe-area-inset-bottom))}
 #setting-for button{background:#fff;color:var(--blue);min-height:40px}
 .hdr{display:flex;justify-content:space-between;align-items:center}
 .hdr button{background:none;font-size:13px;min-height:32px;opacity:.9;color:#7fb0ff}
-#chips{display:flex;gap:8px;margin-top:10px}
-#chips button{display:flex;align-items:center;gap:6px;min-height:40px;font-size:15px;padding:0 14px;border-radius:20px}
+#chips{display:flex;gap:8px;margin-top:10px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;flex:none}
+#chips::-webkit-scrollbar{display:none}
+#chips button{display:flex;align-items:center;gap:6px;min-height:40px;font-size:15px;padding:0 14px;border-radius:20px;flex:none;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis}
 #chips svg{width:18px;height:18px;fill:currentColor}
 #chips button.unset{opacity:.55;font-weight:500}
 #shint{margin:0;opacity:.55;font-size:12px;text-align:center}
-#quick{display:flex;gap:12px;justify-content:center}
-#quick button{display:flex;align-items:center;gap:8px;height:64px;font-size:20px;padding:0 26px}
+#quick{display:flex;gap:12px;max-width:calc(100vw - 48px);overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:2px 0}
+#quick::-webkit-scrollbar{display:none}
+#quick>:first-child{margin-left:auto}#quick>:last-child{margin-right:auto}
+#quick button{display:flex;align-items:center;gap:8px;height:64px;font-size:20px;padding:0 26px;flex:none;white-space:nowrap}
+#quick.many button{height:56px;font-size:18px;padding:0 20px}
 #quick button.unset{display:none}
 @media (prefers-reduced-motion:reduce){#sheet,#sheet.open,#prefs,#prefs.open{transition:none}}
 #sbar{display:flex;gap:8px}
@@ -256,6 +260,10 @@ body.nav #toast{top:auto;bottom:calc(140px + env(safe-area-inset-bottom))}
 .row .t small{display:block;opacity:.6;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row button{min-height:38px;font-size:14px;padding:0 14px;border-radius:19px}
 .row button.del{background:none;color:#ff6b62}
+.row.fedit{flex-wrap:wrap;padding:10px 14px;gap:8px}
+.row.fedit input,.row.fadd input{flex:1 1 140px;min-width:0;box-sizing:border-box;font:16px Figtree,system-ui,sans-serif;background:#0e1116;color:#fff;border:0;border-radius:12px;padding:0 12px;min-height:42px;-webkit-user-select:text;user-select:text}
+.row.fedit .acts{display:flex;gap:6px;flex-wrap:wrap;width:100%;justify-content:flex-end}
+.row.fadd button.addbtn{background:none;color:#7fb0ff;padding:0;font-size:15px;font-weight:700}
 label.row{cursor:pointer}
 /* interruttore stile iOS */
 .sw{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:51px;height:31px;margin:0;border-radius:16px;background:#3a4250;transition:background .2s;cursor:pointer}
@@ -352,7 +360,7 @@ label.row{cursor:pointer}
 <div id="sheet">
   <div id="sbar"><input id="q" type="search" placeholder="Cerca indirizzo o luogo" autocomplete="off" enterkeyhint="search"><button id="close">Chiudi</button></div>
   <div id="setting-for"></div>
-  <div id="chips"><button data-go="home"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/></svg>Casa</button><button data-go="work"><svg viewBox="0 0 24 24"><path d="M9 4h6v3h6v13H3V7h6zm2 3h2V6h-2z"/></svg>Lavoro</button></div>
+  <div id="chips"></div>
   <div id="results"></div>
   <p id="shint">Puoi anche tenere premuto un punto sulla mappa per navigare fin lì.</p>
 </div>
@@ -402,10 +410,7 @@ label.row{cursor:pointer}
 <div id="start">
   <h1>Navigatore</h1>
   <p>Percorso calcolato sul telefono con A*, sulle strade di OpenStreetMap e con il traffico in tempo reale di TomTom.</p>
-  <div id="quick">
-    <button id="go-home" class="place"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/></svg>Casa</button>
-    <button id="go-work" class="place"><svg viewBox="0 0 24 24"><path d="M9 4h6v3h6v13H3V7h6zm2 3h2V6h-2z"/></svg>Lavoro</button>
-  </div>
+  <div id="quick"></div>
   <button id="go">Apri la mappa</button>
   <div id="err"></div>
 </div>
@@ -423,7 +428,12 @@ let ttKey = store.get('key', ''), voiceOn = store.get('voice', true), avoidTolls
     showSearch = store.get('showSearch', true), history = store.get('history', []),
     places = store.get('places', {home:null, work:null});
 const PLACE_NAME = {home:'Casa', work:'Lavoro'};
-let setMode = null;       // 'home' | 'work' mentre si imposta un preferito
+// preferiti in più (Palestra, …): stanno nello stesso oggetto 'places' con chiave 'x…' e il nome in 'label'
+const newLabel = {};      // nome scelto per un preferito nuovo, finché non gli si dà un indirizzo
+const placeName = k => PLACE_NAME[k] || (places[k] && places[k].label) || newLabel[k] || 'Preferito';
+const extraKeys = () => Object.keys(places).filter(k => k[0] === 'x' && places[k]);
+const anyPlace = () => Object.values(places).some(Boolean);
+let setMode = null;       // chiave del preferito ('home', 'work', 'x…') mentre se ne imposta l'indirizzo
 let pendingPlace = null;  // destinazione da avviare appena arriva il primo GPS
 
 // ================= geometria =================
@@ -2381,13 +2391,32 @@ function renderResults(items, title, clearable = false) {
 }
 const showHistory = () => { renderResults(history, 'Cronologia', true);
   if (!history.length) $('results').innerHTML = '<div class="hdr">Nessuna ricerca recente</div>'; };
-const PLACE_ICON = {home: '<svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/></svg>', work: '<svg viewBox="0 0 24 24"><path d="M9 4h6v3h6v13H3V7h6zm2 3h2V6h-2z"/></svg>'};
+const PLACE_ICON = {home: '<svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/></svg>', work: '<svg viewBox="0 0 24 24"><path d="M9 4h6v3h6v13H3V7h6zm2 3h2V6h-2z"/></svg>',
+  star: '<svg viewBox="0 0 24 24"><path d="m12 2.5 2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>'};
+const placeIcon = k => PLACE_ICON[k] || PLACE_ICON.star;
+let favEdit = null, favAdding = false;   // preferito in modifica nelle Impostazioni / riga "aggiungi" aperta
 function renderFavs() {
-  $('favs').innerHTML = ['home','work'].map(k => `<div class="row"><svg class="ic" viewBox="0 0 24 24">${PLACE_ICON[k].slice(PLACE_ICON[k].indexOf('<path'), -6)}</svg>`
-    + `<span class="t"><b>${PLACE_NAME[k]}</b><small>${esc(places[k] ? (places[k].sub || places[k].name) : 'Non impostato')}</small></span>`
-    + `<button data-set="${k}"${places[k] ? '' : ' class="on"'}>${places[k] ? 'Cambia' : 'Imposta'}</button></div>`).join('');
-  for (const k of ['home','work']) for (const b of [$(k), $('go-' + k)]) b.classList.toggle('unset', !places[k]);
-  for (const b of document.querySelectorAll('#chips button')) b.classList.toggle('unset', !places[b.dataset.go]);
+  const ic = k => `<svg class="ic" viewBox="0 0 24 24">${placeIcon(k).slice(placeIcon(k).indexOf('<path'), -6)}</svg>`;
+  const sub = k => esc(places[k] ? (places[k].sub || places[k].name) : 'Non impostato');
+  $('favs').innerHTML = ['home','work'].map(k => `<div class="row">${ic(k)}`
+    + `<span class="t"><b>${PLACE_NAME[k]}</b><small>${sub(k)}</small></span>`
+    + `<button data-set="${k}"${places[k] ? '' : ' class="on"'}>${places[k] ? 'Cambia' : 'Imposta'}</button></div>`).join('')
+    + extraKeys().map(k => favEdit === k
+      ? `<div class="row fedit" data-k="${k}">${ic(k)}<input class="fname" maxlength="24" value="${esc(placeName(k))}" enterkeyhint="done" aria-label="Nome del preferito">`
+        + `<div class="acts"><button data-set="${k}">Cambia indirizzo</button><button class="del" data-del="${k}">Elimina</button><button class="on" data-done="${k}">Fatto</button></div></div>`
+      : `<div class="row">${ic(k)}<span class="t"><b>${esc(placeName(k))}</b><small>${sub(k)}</small></span><button data-edit="${k}">Modifica</button></div>`).join('')
+    + (favAdding
+      ? `<div class="row fadd"><input id="newfav" maxlength="24" placeholder="Nome, es. Palestra" enterkeyhint="next" autocomplete="off"><button class="on" data-addgo="1">Avanti</button><button data-addno="1">Annulla</button></div>`
+      : `<div class="row fadd"><button class="addbtn" data-add="1">+ Aggiungi preferito</button></div>`);
+  for (const k of ['home','work']) $(k).classList.toggle('unset', !places[k]);
+  // chip rapidi in Cerca: Casa e Lavoro sempre (se mancano li imposti da lì), gli altri solo se ci sono
+  $('chips').innerHTML = ['home','work', ...extraKeys()].map(k =>
+    `<button data-go="${k}"${places[k] ? '' : ' class="unset"'}>${placeIcon(k)}${esc(placeName(k))}</button>`).join('');
+  // schermata iniziale: solo i preferiti impostati
+  const ks = ['home','work', ...extraKeys()].filter(k => places[k]);
+  $('quick').innerHTML = ks.map(k => `<button class="place" data-go="${k}">${placeIcon(k)}${esc(placeName(k))}</button>`).join('');
+  $('quick').classList.toggle('many', ks.length > 3);
+  $('quick').style.display = ks.length ? '' : 'none';
 }
 function renderPrefs() {
   $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn;
@@ -2400,14 +2429,16 @@ function renderPrefs() {
   renderFavs(); stats.renderInfo();
 }
 function openPrefs() { renderPrefs(); $('prefs').classList.add('open'); }
-function closePrefs() { for (const id of ['key', 'sburl', 'sbkey']) $(id).blur(); $('prefs').classList.remove('open'); }
+function closePrefs() { for (const id of ['key', 'sburl', 'sbkey']) $(id).blur();
+  const r = document.querySelector('#favs .fedit'); if (r) renameFav(r.dataset.k, r.querySelector('.fname').value);
+  favEdit = null; favAdding = false; renderFavs(); $('prefs').classList.remove('open'); }
 function openSheet(mode = null) {
   setMode = mode;
   $('sheet').classList.add('open'); $('q').value = '';
   $('chips').style.display = mode ? 'none' : '';
   $('setting-for').classList.toggle('on', !!mode);
-  $('setting-for').innerHTML = mode ? `<span>Cerca l'indirizzo di ${PLACE_NAME[mode]}</span><button id="usehere">Posizione attuale</button>` : '';
-  $('q').placeholder = mode ? `Indirizzo di ${PLACE_NAME[mode]}` : 'Cerca indirizzo o luogo';
+  $('setting-for').innerHTML = mode ? `<span>Cerca l'indirizzo di ${esc(placeName(mode))}</span><button id="usehere">Posizione attuale</button>` : '';
+  $('q').placeholder = mode ? `Indirizzo di ${placeName(mode)}` : 'Cerca indirizzo o luogo';
   renderFavs(); showHistory();
   // su iPhone la tastiera si apre solo se il campo prende il focus nello stesso istante del tocco:
   // quindi subito, non dopo l'animazione (prima il pannello va reso visibile, da qui la lettura di offsetHeight)
@@ -2416,8 +2447,9 @@ function openSheet(mode = null) {
 }
 function closeSheet() { $('sheet').classList.remove('open'); $('q').blur(); setMode = null; }
 function savePlace(kind, x) {
-  places[kind] = {p: x.p, name: x.name, sub: x.sub || x.name}; store.set('places', places);
-  renderPrefs(); if (places.home || places.work) $('quick').style.display = ''; toast(`${PLACE_NAME[kind]} salvata`);
+  const label = PLACE_NAME[kind] ? undefined : placeName(kind); delete newLabel[kind];
+  places[kind] = {p: x.p, name: x.name, sub: x.sub || x.name, ...(label ? {label} : {})}; store.set('places', places);
+  renderPrefs(); toast(`${placeName(kind)}: indirizzo salvato`);
   setTimeout(prefetchCommute, 3000);
 }
 function chooseDest(x) {
@@ -2426,13 +2458,13 @@ function chooseDest(x) {
   history = [x, ...history.filter(r => r.name !== x.name || dist(r.p, x.p) > 30)].slice(0, 20); store.set('history', history);
   planRoute(x);
 }
-// un tocco: parte subito verso Casa o Lavoro
+// un tocco: parte subito verso il preferito (Casa, Lavoro, Palestra, …)
 function goPlace(kind) {
   const x = places[kind];
   if (!x) { openSheet(kind); return; }
-  const dest = {p: x.p, name: PLACE_NAME[kind], sub: x.sub};
+  const dest = {p: x.p, name: placeName(kind), sub: x.sub};
   if (nav) endNav();
-  if (fix) planRoute(dest); else { pendingPlace = dest; toast(`Aspetto il GPS per andare a ${PLACE_NAME[kind]}…`, 0); }
+  if (fix) planRoute(dest); else { pendingPlace = dest; toast(`Aspetto il GPS per andare a ${placeName(kind)}…`, 0); }
 }
 // pressione lunga sulla mappa: segnaposto nel punto toccato e, appena arriva, il nome della via
 let pendingPin = null;
@@ -2481,8 +2513,7 @@ async function boot(kind) {
   requestAnimationFrame(t => { lastFrame = t; frame(t); });
 }
 $('go').addEventListener('click', () => boot());
-$('go-home').addEventListener('click', () => boot('home'));
-$('go-work').addEventListener('click', () => boot('work'));
+$('quick').addEventListener('click', e => { const b = e.target.closest('button[data-go]'); if (b) boot(b.dataset.go); });
 $('home').addEventListener('click', () => goPlace('home'));
 $('work').addEventListener('click', () => goPlace('work'));
 $('dest').addEventListener('click', () => openSheet());
@@ -2498,7 +2529,36 @@ $('setting-for').addEventListener('click', e => {
   if (!fix) { toast('Nessuna posizione GPS ancora'); return; }
   const k = setMode; closeSheet(); savePlace(k, {p: fix.p.slice(), name: 'Posizione salvata', sub: `${fix.p[0].toFixed(5)}, ${fix.p[1].toFixed(5)}`});
 });
-$('favs').addEventListener('click', e => { const k = e.target.dataset?.set; if (k) openSheet(k); });
+// preferiti nelle Impostazioni: aggiungi (nome, poi indirizzo), modifica (rinomina, cambia indirizzo, elimina)
+function renameFav(k, v) {
+  v = (v || '').trim().slice(0, 24);
+  if (!places[k] || !v || v === places[k].label) return;
+  places[k].label = v; store.set('places', places);
+}
+function addFavGo() {
+  const v = ($('newfav').value || '').trim().slice(0, 24);
+  if (!v) { $('newfav').focus(); return; }
+  const k = 'x' + Date.now().toString(36);
+  newLabel[k] = v; favAdding = false; renderFavs(); openSheet(k);
+}
+$('favs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.set) { const r = b.closest('.fedit'); if (r) renameFav(d.set, r.querySelector('.fname').value); openSheet(d.set); return; }
+  if (d.edit) { favEdit = d.edit; favAdding = false; renderFavs(); return; }
+  if (d.done) { renameFav(d.done, b.closest('.fedit').querySelector('.fname').value); favEdit = null; renderPrefs(); return; }
+  if (d.del) {   // secondo tocco per confermare, come per le statistiche
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Sicuro?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Elimina'; } }, 4000); return; }
+    const n = placeName(d.del); delete places[d.del]; store.set('places', places); favEdit = null; renderPrefs(); toast(`${n} eliminato`); return;
+  }
+  if (d.add) { favAdding = true; favEdit = null; renderFavs(); try { $('newfav').focus(); } catch (_) {} return; }
+  if (d.addgo) { addFavGo(); return; }
+  if (d.addno) { favAdding = false; renderFavs(); }
+});
+$('favs').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  if (e.target.id === 'newfav') { e.preventDefault(); addFavGo(); }
+  else if (e.target.classList.contains('fname')) { e.preventDefault(); renameFav(favEdit, e.target.value); favEdit = null; renderPrefs(); }
+});
 $('key').addEventListener('change', e => { ttKey = e.target.value.trim(); store.set('key', ttKey); if (graph) graph.trafficAt = 0; setTrafficLayer(); renderPrefs(); toast(ttKey ? 'Chiave salvata' : 'Chiave rimossa'); });
 $('tolls').addEventListener('change', e => { avoidTolls = e.target.checked; store.set('tolls', avoidTolls); });
 $('ztlavoid').addEventListener('change', e => { avoidZtl = e.target.checked; store.set('ztl', avoidZtl); });
@@ -2569,7 +2629,6 @@ renderFavs();
     }, 300);
   }
 }
-if (!places.home && !places.work) $('quick').style.display = 'none';
 
 // ================= aggiornamento automatico =================
 // Come nelle app Cantina e Palestrina: a ogni pubblicazione GitHub scrive la versione nel meta "app-version"
