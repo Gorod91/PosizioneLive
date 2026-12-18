@@ -747,13 +747,16 @@ function mvtDecode(buf) {
 
 // ================= grafo stradale da OpenStreetMap =================
 const DEF_KMH = {motorway:120, motorway_link:60, trunk:90, trunk_link:50, primary:65, primary_link:45, secondary:55, secondary_link:40,
-                 tertiary:45, tertiary_link:35, unclassified:40, residential:28, living_street:10};
+                 tertiary:45, tertiary_link:35, unclassified:40, residential:32, living_street:10};
+// quota del limite che si tiene davvero, per tipo di strada: sulle residenziali (strette, auto parcheggiate,
+// precedenze a ogni incrocio) col limite di 50 si va in media a ~32 km/h, come il valore senza limite
+const LIMIT_SHARE = {motorway:.92, motorway_link:.92, trunk:.92, trunk_link:.92, residential:.65, living_street:.5};
 function wayKmh(t) {
   const def = DEF_KMH[t.highway] || 30;
   let ms = t.maxspeed;
   if (ms) ms = ({'IT:urban':50, 'IT:rural':90, 'IT:trunk':110, 'IT:motorway':130})[ms] || parseFloat(ms);
   if (!ms || isNaN(ms)) return def;
-  return Math.min(ms * (/motorway|trunk/.test(t.highway) ? 0.92 : 0.8), def * 1.4);
+  return Math.min(ms * (LIMIT_SHARE[t.highway] || 0.8), def * 1.4);
 }
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 // ================= avanzamento del calcolo percorso =================
@@ -1355,11 +1358,10 @@ function canTurn(g, e, e2) {
   return true;
 }
 const edgeTime = (g, e) => g.elen[e] / (g.espd[e] * (g.fac[e] || 1));
-// Strade secondarie (residenziali, senza classifica, zone 30/residenziali): strette, incroci, precedenze.
-// Il percorso normale le "paga" il 15% in più, così resta sulle strade principali finché può;
-// la ricerca delle scorciatoie (mode 'shortcut') le conta per il tempo che costano davvero.
-const MINOR_HW = new Set(['residential', 'unclassified', 'living_street']), MINOR_FAC = 1.15;
-// tempo reale di un percorso (strade col traffico + svolte), senza il sovrapprezzo delle strade secondarie
+// Strade secondarie (residenziali, senza classifica, zone 30/residenziali): nessun sovrapprezzo, costano il
+// tempo stimato (velocità per tipo di strada, vedi wayKmh). Servono solo a misurare le scorciatoie proposte.
+const MINOR_HW = new Set(['residential', 'unclassified', 'living_street']);
+// tempo reale di un percorso (strade col traffico + svolte)
 function pathTime(g, path, frac0 = 1) {
   let t = 0;
   path.forEach((e, i) => { t += edgeTime(g, e) * (i ? 1 : frac0) + (i ? turnCost(g, path[i - 1], e) : 0); });
@@ -1371,7 +1373,7 @@ function pathTime(g, path, frac0 = 1) {
 const ZTL_PEN = 3600;
 function astarSearch(g, starts, target, mode = 'normal') {
   const T = normTarget(g, target), finPrev = new Map(), frac0 = new Map();
-  const cost = mode === 'shortcut' ? e => edgeTime(g, e) : e => edgeTime(g, e) * (g.ways[g.eway[e]].minor ? MINOR_FAC : 1);
+  const cost = e => edgeTime(g, e);
   const E = g.efrom.length, G = new Float64Array(E).fill(Infinity), P = new Int32Array(E).fill(-1), closed = new Uint8Array(E);
   const t0 = Date.now(), RT = new Float64Array(E), Z = new Uint8Array(E);   // RT: secondi veri fino alla fine dell'arco; Z: arco in ZTL attiva
   const ztlOn = (e, sec) => { const w = g.ways[g.eway[e]]; return avoidZtl && w.ztl ? ztlActive(w.ztl, new Date(t0 + sec * 1000)) : false; };
@@ -1414,7 +1416,7 @@ function astarSearch(g, starts, target, mode = 'normal') {
       let a0 = 90, a1 = -90, o0 = 180, o1 = -180;
       for (let e = 0; e < E; e++) if (closed[e]) { const v = g.eto[e], la = g.lat[v], lo = g.lon[v];
         if (la < a0) a0 = la; if (la > a1) a1 = la; if (lo < o0) o0 = lo; if (lo > o1) o1 = lo; }
-      // real: secondi veri (senza sovrapprezzo), compreso il tratto finale a piedi
+      // real: secondi veri, compreso il tratto finale a piedi
       const real = pathTime(g, path, frac0.get(path[0]) ?? 1) + (T.goals.get(g.eto[S.end]) || 0);
       return {path, time: G[S.end], real, mode, visited: S.visited, bbox: [[o0, a0], [o1, a1]]};
     }};
@@ -1756,7 +1758,7 @@ function remainingTime() {
 }
 // ---- scorciatoie ----
 // Ogni minuto, mentre guidi, A* cerca in sottofondo un percorso che può usare liberamente le strade
-// secondarie (quello normale le evita finché può). Se fa arrivare prima di almeno 1,5 minuti (e del 5%),
+// secondarie (il percorso normale ha lo stesso costo, ma lo si ricalcola solo ogni 3 minuti). Se fa arrivare prima di almeno 1,5 minuti (e del 5%),
 // passa per almeno 250 m di stradine e la deviazione è abbastanza avanti da poterci arrivare con calma,
 // compare un avviso: tocchi "Prendi" e la navigazione segue la scorciatoia; se non rispondi sparisce da solo.
 const SHORT_SHOW = 15000;
