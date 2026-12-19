@@ -183,6 +183,10 @@ body.nav #toast{top:auto;bottom:calc(161px + env(safe-area-inset-bottom))}
 .favmk svg{width:21px;height:21px;fill:#fff}
 .favmk .l{position:absolute;top:41px;left:50%;transform:translateX(-50%);font:700 13px Figtree,system-ui,sans-serif;color:#0a3fae;white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis;pointer-events:none;
   text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 4px #fff}
+.favmk .b,.favmk svg,.favmk .l{transition:transform .25s,opacity .25s}
+.favmk.mid .l{opacity:0}
+.favmk.far .l,.favmk.far svg{opacity:0}
+.favmk.far .b{transform:scale(.42)}
 body.nav .favmk{display:none}
 .pin svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.4));animation:pindrop .35s cubic-bezier(.3,1.4,.6,1)}
 @keyframes pindrop{from{transform:translateY(-24px);opacity:0}to{transform:none;opacity:1}}
@@ -668,6 +672,7 @@ function initMap() {
     addZtlLayers();
     addHistLayers();
     drawFavs();
+    map.on('zoom', sizeFavs);
     if (nav) { nav.drawnSeg = -1; nav.arrowK = -1; drawRoute(true); }
     if (fix) map.getSource('acc').setData(circle(fix.p, fix.acc));
   });
@@ -2762,7 +2767,19 @@ function drawFavs() {
       $('asktext').textContent = `Navigare fino a ${placeName(k)}?`; $('ask').style.display = 'flex'; });
     return new maplibregl.Marker({element: el, anchor: 'center'}).setLngLat([places[k].p[1], places[k].p[0]]).addTo(map);
   });
-  drawHist();
+  sizeFavs(); drawHist();
+}
+// da lontano, quando i preferiti si toccano: prima sparisce il nome, poi anche l'icona e restano pallini blu
+function sizeFavs() {
+  if (!map || !favMarkers.length) return;
+  const pts = favMarkers.map(m => map.project(m.getLngLat())), far = map.getZoom() < 8;
+  favMarkers.forEach((m, i) => {
+    let d = Infinity;
+    pts.forEach((q, j) => { if (j !== i) d = Math.min(d, Math.hypot(q.x - pts[i].x, q.y - pts[i].y)); });
+    const el = m.getElement();
+    el.classList.toggle('far', far || d < 44);
+    el.classList.toggle('mid', !far && d >= 44 && d < 110);
+  });
 }
 function renderPrefs() {
   $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn;
