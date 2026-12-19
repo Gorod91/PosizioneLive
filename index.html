@@ -509,10 +509,22 @@ function speak(text) {
 // ================= stato posizione =================
 let fix = null, shown = null, shownHdg = 0, compass = null;
 let camBearing = 0, camPitch = 0, camZoom = 17;
-// 3D e orientamento: restano come li ha lasciati l'utente (anche tra una navigazione e l'altra e alla riapertura)
+// 3D e orientamento: due impostazioni separate, una per esplorare la mappa (di base 2D col nord in alto)
+// e una per la guida (di base 3D e ruotata); ognuna resta come l'ha lasciata l'utente, anche alla riapertura
 // inclinazione della vista 3D (gradi): 42 invece di 55, così le strade poco avanti non diventano minuscole
 const PITCH_3D = 42;
-let follow = true, headingUp = store.get('headingUp', true), pitched = store.get('pitched', true);
+const views = {map: store.get('viewMap', {headingUp: false, pitched: false}), nav: store.get('viewNav', {headingUp: true, pitched: true})};
+let follow = true, headingUp = views.map.headingUp, pitched = views.map.pitched;
+// prende l'impostazione della modalità attuale (guida o mappa) e aggiorna i due tasti
+function applyView() {
+  const v = views[nav ? 'nav' : 'map']; headingUp = v.headingUp; pitched = v.pitched;
+  document.getElementById('mode')?.classList.toggle('on', headingUp);
+  document.getElementById('tilt')?.classList.toggle('on', pitched);
+}
+function saveView() {
+  const k = nav ? 'nav' : 'map'; views[k] = {headingUp, pitched};
+  store.set(k === 'nav' ? 'viewNav' : 'viewMap', views[k]);
+}
 // zoom in navigazione: 3 livelli (0 normale, 1 da vicino, -1 da lontano), spostano lo zoom automatico legato alla velocità
 let navZoom = store.get('navZoom', 0);
 const NAV_ZOOM_OFS = {'-1': -1.3, '0': 0, '1': 1};
@@ -1815,7 +1827,7 @@ function startNav(dest, res) {
   drawRoute(true);
   if (destMarker) destMarker.remove();
   destMarker = new maplibregl.Marker({color:'#e6261f'}).setLngLat([dest.p[1], dest.p[0]]).addTo(map);
-  document.body.classList.add('nav'); drawHist();
+  document.body.classList.add('nav'); drawHist(); applyView();
   $('turn').classList.remove('reroute');
   if (follow || !overview) recenter();
   updateTurn();
@@ -1840,7 +1852,7 @@ function showCtl() {
 }
 function endNav(msg) {
   hideShortcut();
-  nav = null; document.body.classList.remove('nav', 'ctl'); clearTimeout(ctlT); overview = false;
+  nav = null; document.body.classList.remove('nav', 'ctl'); clearTimeout(ctlT); overview = false; applyView();
   map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('route-head')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]});
@@ -2862,15 +2874,14 @@ $('recenter').addEventListener('click', () => { recenter(); hideCtl(); });
 $('overview').addEventListener('click', showOverview);
 $('arrok').addEventListener('click', () => $('arrive').classList.remove('show'));
 $('plancancel').addEventListener('click', () => prog.cancel());
-$('mode').addEventListener('click', e => { headingUp = !headingUp; store.set('headingUp', headingUp); e.currentTarget.classList.toggle('on', headingUp);
+$('mode').addEventListener('click', e => { headingUp = !headingUp; saveView(); e.currentTarget.classList.toggle('on', headingUp);
   // se non stai seguendo la tua posizione, il cambio vale subito per la vista che stai guardando
   if (!follow) { lastInteract = performance.now(); map.easeTo({bearing: headingUp ? shownHdg : 0, duration: 500}); } });
-$('tilt').addEventListener('click', e => { pitched = !pitched; store.set('pitched', pitched); e.currentTarget.classList.toggle('on', pitched);
+$('tilt').addEventListener('click', e => { pitched = !pitched; saveView(); e.currentTarget.classList.toggle('on', pitched);
   if (!follow) { lastInteract = performance.now(); map.easeTo({pitch: pitched ? PITCH_3D : 0, duration: 500}); } });
 $('voice').addEventListener('click', e => { voiceOn = !voiceOn; store.set('voice', voiceOn); e.currentTarget.classList.toggle('on', voiceOn); if (!voiceOn) speechSynthesis?.cancel(); });
 $('voice').classList.toggle('on', voiceOn);
-$('tilt').classList.toggle('on', pitched);
-$('mode').classList.toggle('on', headingUp);
+applyView();
 renderFavs();
 // navigazione interrotta da un aggiornamento: si riparte da soli verso la stessa destinazione
 {
