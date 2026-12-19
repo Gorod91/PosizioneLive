@@ -1569,8 +1569,8 @@ function buildManeuvers(g, path, cum) {
         if (g.adj[node].some(e => !W(e).round)) { exits++; if (j + 1 < path.length && !W(path[j+1]).round) { outW = W(path[j+1]); break; } }
       }
       exits = Math.max(1, Math.min(8, exits));
-      const exitNode = g.eto[path[Math.min(j, path.length - 1)]];
-      man.push({i, s:cum[i], kind:'round', exit:exits, ang:0, rb: roundaboutShape(g, v, exitNode, g.eto[e2]),
+      const exitNode = g.eto[path[Math.min(j, path.length - 1)]], after = j + 1 < path.length ? g.eto[path[j+1]] : null;
+      man.push({i, s:cum[i], kind:'round', exit:exits, ang:0, rb: roundaboutShape(g, v, exitNode, g.eto[e2], g.efrom[e1], after),
                 text:`Alla rotonda prendi la ${ORD[exits]} uscita${outW ? onRoad(outW) : ''}`});
       continue;
     }
@@ -1594,10 +1594,13 @@ function buildManeuvers(g, path, cum) {
   man.push({i:path.length, s:cum[cum.length-1], kind:'arrive', ang:0, text:'Sei arrivato a destinazione'});
   return man;
 }
-// Forma reale della rotonda da attraversare: si percorre l'anello completo (anche se in OSM è diviso in più
-// strade) e per ogni punto in cui si collega un'altra strada si calcola l'angolo attorno al centro.
-// Gli angoli sono ruotati in modo che il punto da cui entri stia sempre in basso (180°), come lo vedi guidando.
-function roundaboutShape(g, vIn, vOut, vNext) {
+// Forma della rotonda da attraversare, come la vedi guidando: entri dal basso (180°) e ogni strada collegata
+// all'anello è disegnata dove sta davvero attorno alla rotonda (0° = dritto, 90° = a destra).
+// L'angolo di un braccio si misura dal centro della rotonda a un punto della strada 50 m oltre l'anello, non dal
+// punto in cui la corsia si attacca all'anello: entrata e uscita della stessa strada (con lo spartitraffico)
+// si attaccano in punti diversi, spostati nel verso di marcia, e con quella misura le uscite risultavano
+// ruotate in media di ~45° a destra ("dritto" sembrava "a destra", "a destra" sembrava un'inversione).
+function roundaboutShape(g, vIn, vOut, vNext, uIn, uOut) {
   const isRound = e => g.ways[g.eway[e]].round;
   const ring = [vIn]; let n = vIn;
   for (let k = 0; k < 80; k++) {
@@ -1607,17 +1610,40 @@ function roundaboutShape(g, vIn, vOut, vNext) {
   if (ring.length < 3) return null;
   const c = [ring.reduce((s, v) => s + g.lat[v], 0) / ring.length, ring.reduce((s, v) => s + g.lon[v], 0) / ring.length];
   const pos = v => [g.lat[v], g.lon[v]];
-  const rot = bearing(c, pos(vIn)) - 180;
-  const rel = v => ((bearing(c, pos(v)) - rot) % 360 + 360) % 360;
+  // nodi vicini lungo strade che non sono l'anello, in entrambi i versi di marcia
+  const nbrs = v => { const s = new Set(); for (const e of g.adj[v]) if (!isRound(e)) s.add(g.eto[e]); for (const e of g.inc[v]) if (!isRound(e)) s.add(g.efrom[e]); return [...s]; };
+  // direzione del braccio che parte da v verso u: si segue la strada allontanandosi dall'anello per 50 m
+  // (agli incroci si tiene la più dritta) e si guarda dove sta quel punto rispetto al centro
+  const armDir = (v, u) => {
+    let prev = v, cur = u, d = dist(pos(v), pos(u));
+    for (let k = 0; k < 40 && d < 50; k++) {
+      const h = bearing(pos(prev), pos(cur)); let best = -1, bd = 60;
+      for (const x of nbrs(cur)) { if (x === prev) continue; const t = Math.abs(angDiff(h, bearing(pos(cur), pos(x)))); if (t < bd) { bd = t; best = x; } }
+      if (best < 0) break;
+      const l = dist(pos(cur), pos(best));
+      if (d + l > 50) { const f = (50 - d) / l; return bearing(c, [g.lat[cur] + f * (g.lat[best] - g.lat[cur]), g.lon[cur] + f * (g.lon[best] - g.lon[cur])]); }
+      prev = cur; cur = best; d += l;
+    }
+    return bearing(c, pos(cur));
+  };
+  const bIn = uIn != null ? armDir(vIn, uIn) : bearing(c, pos(vIn));
+  const rel = b => Math.round(((b - bIn + 180) % 360 + 360) % 360);
+  const aout = rel(uOut != null ? armDir(vOut, uOut) : bearing(c, pos(vOut)));
+  const near = (a, b) => Math.abs(angDiff(a, b)) < 15;
+  // le altre strade: le corsie d'entrata e d'uscita della stessa strada finiscono quasi sullo stesso angolo
+  // e diventano un braccio solo; quelle sopra la tua entrata o la tua uscita non si disegnano
   const arms = [];
-  for (const v of ring) {
-    if (v === vIn || v === vOut) continue;
-    const canExit = g.adj[v].some(e => !isRound(e)), canEnter = g.inc[v].some(e => !isRound(e));
-    if (canExit || canEnter) arms.push({a: Math.round(rel(v)), k: canExit ? 'exit' : 'entry'});
+  for (const v of ring) for (const u of nbrs(v)) {
+    if ((v === vIn && u === uIn) || (v === vOut && u === uOut)) continue;
+    const a = rel(armDir(v, u)), k = g.adj[v].some(e => !isRound(e) && g.eto[e] === u) ? 'exit' : 'entry';
+    if (near(a, 180) || near(a, aout)) continue;
+    const o = arms.find(x => near(x.a, a));
+    if (o) { if (k === 'exit') o.k = 'exit'; } else arms.push({a, k});
   }
   // verso di percorrenza: in Italia antiorario, ma lo si ricava dal percorso (vale anche all'estero)
-  const ccw = rel(vNext) < 180;
-  return {arms, aout: Math.round(rel(vOut)), ccw};
+  const rot = bearing(c, pos(vIn)) - 180, relPos = v => ((bearing(c, pos(v)) - rot) % 360 + 360) % 360;
+  const ccw = relPos(vNext) < 180;
+  return {arms, aout, ccw};
 }
 function roundaboutIcon(m) {
   const P = (t, r) => { t *= D2R; return [(24 + r * Math.sin(t)).toFixed(2), (24 - r * Math.cos(t)).toFixed(2)]; };
