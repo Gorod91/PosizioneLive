@@ -639,6 +639,7 @@ function initMap() {
       paint:{'line-color':'#ffffff','line-width':['interpolate',['exponential',1.6],['zoom'],12,3.5,15,7,17,12.5,19,25]}});
     setTrafficLayer();
     addZtlLayers();
+    addHistLayers();
     if (nav) { nav.drawnSeg = -1; nav.arrowK = -1; drawRoute(true); }
     if (fix) map.getSource('acc').setData(circle(fix.p, fix.acc));
   });
@@ -679,6 +680,15 @@ function initMap() {
   });
   map.on('touchmove', e => { if (lpPt && Math.hypot(e.point.x-lpPt.x, e.point.y-lpPt.y) > 12) lpClear(); });
   map.on('touchend', lpClear); map.on('touchcancel', lpClear);
+  // tocco su un posto della cronologia: chiede se andarci
+  map.on('click', 'hist-hit', e => {
+    if (nav || !e.features || !e.features.length) return;
+    const x = history[e.features[0].properties.i]; if (!x) return;
+    pending = x; clearPin();
+    $('asktext').textContent = `Navigare fino a ${x.name || 'qui'}?`; $('ask').style.display = 'flex';
+  });
+  map.on('mouseenter', 'hist-hit', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'hist-hit', () => { map.getCanvas().style.cursor = ''; });
   map.on('contextmenu', e => askDest({p:[e.lngLat.lat, e.lngLat.lng], name:'Punto sulla mappa'}));
 }
 
@@ -987,6 +997,44 @@ function drawZtl() {
     p.lab = (p.n || 'ZTL') + (p.rule && p.rule.u ? ' · orari non noti' : p.on ? ' · attiva' : ' · non attiva');
   }
   src.setData(ztlGeo);
+}
+// ---- posti della cronologia sulla mappa ----
+// Ogni destinazione della cronologia è un pallino; quelle dove sei davvero arrivato navigando (campo nav = quante volte)
+// sono più grandi, arancioni e col nome. In guida i pallini spariscono per lasciare pulita la mappa.
+function histGeo() {
+  return {type: 'FeatureCollection', features: history.filter(x => x && x.p).map((x, i) => ({type: 'Feature',
+    properties: {i, n: x.nav || 0, name: x.name || ''}, geometry: {type: 'Point', coordinates: [x.p[1], x.p[0]]}}))};
+}
+function drawHist() {
+  const src = map && map.getSource('hist'); if (!src) return;
+  src.setData(histGeo());
+  const vis = nav ? 'none' : 'visible';
+  for (const id of ['hist-hit', 'hist-dot', 'hist-label', 'hist-label-all']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis);
+}
+function addHistLayers() {
+  map.addSource('hist', {type: 'geojson', data: histGeo()});
+  const navd = ['>', ['get', 'n'], 0];
+  map.addLayer({id: 'hist-label-all', type: 'symbol', source: 'hist', minzoom: 15, filter: ['!', navd],
+    layout: {'text-field': ['get', 'name'], 'text-size': 11, 'text-font': ['Noto Sans Bold'], 'text-anchor': 'top', 'text-offset': [0, .8], 'text-max-width': 9, 'text-optional': true},
+    paint: {'text-color': '#3d4757', 'text-halo-color': '#ffffff', 'text-halo-width': 1.4}}, 'route-casing');
+  // area di tocco più larga del pallino, invisibile
+  map.addLayer({id: 'hist-hit', type: 'circle', source: 'hist', paint: {'circle-radius': 18, 'circle-color': '#000', 'circle-opacity': 0}}, 'route-casing');
+  map.addLayer({id: 'hist-dot', type: 'circle', source: 'hist', layout: {'circle-sort-key': ['get', 'n']},
+    paint: {'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, ['case', navd, 5, 3], 15, ['case', navd, 9, 5.5]],
+            'circle-color': ['case', navd, '#ff8a00', '#5b6b85'], 'circle-opacity': ['case', navd, 1, .8],
+            'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['case', navd, 2.5, 1.5]}}, 'route-casing');
+  map.addLayer({id: 'hist-label', type: 'symbol', source: 'hist', minzoom: 12, filter: navd,
+    layout: {'text-field': ['get', 'name'], 'text-size': 13, 'text-font': ['Noto Sans Bold'],
+             'text-anchor': 'top', 'text-offset': [0, .9], 'text-max-width': 9, 'symbol-sort-key': ['-', 0, ['get', 'n']]},
+    paint: {'text-color': '#b85600', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}}, 'route-casing');
+  drawHist();
+}
+// arrivato davvero navigando: segna il posto nella cronologia (anche se ci eri andato da un punto vicino)
+function markNavigated(dest) {
+  if (!dest || !dest.p) return;
+  let hit = false;
+  for (const x of history) if (x && x.p && dist(x.p, dest.p) < 60) { x.nav = (x.nav || 0) + 1; x.navAt = Date.now(); hit = true; }
+  if (hit) store.set('history', history);
 }
 function addZtlLayers() {
   map.addSource('ztl', {type: 'geojson', data: ztlGeo || {type: 'FeatureCollection', features: []}});
@@ -1677,7 +1725,7 @@ function startNav(dest, res) {
   drawRoute(true);
   if (destMarker) destMarker.remove();
   destMarker = new maplibregl.Marker({color:'#e6261f'}).setLngLat([dest.p[1], dest.p[0]]).addTo(map);
-  document.body.classList.add('nav');
+  document.body.classList.add('nav'); drawHist();
   $('turn').classList.remove('reroute');
   if (follow || !overview) recenter();
   updateTurn();
@@ -1707,6 +1755,7 @@ function endNav(msg) {
   map.getSource('route-head')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]});
   if (destMarker) { destMarker.remove(); destMarker = null; }
+  drawHist();
   $('spd').classList.remove('over');
   if (!follow) recenter();
   if (msg) toast(msg);
@@ -2035,7 +2084,7 @@ function navOnFix(f) {
   while (nav.k < nav.man.length - 1 && nav.man[nav.k].s <= nav.s + 4) nav.k++;
   const m = nav.man[nav.k], d = m.s - nav.s, v = f.speed || 0;
   if (m.kind === 'arrive' && (d < 25 || dist(f.p, nav.dest.p) < 25)) {
-    const name = nav.dest.name; speak('Sei arrivato a destinazione.'); stats.arrived(); endNav(); showArrived(name); return;
+    const name = nav.dest.name; speak('Sei arrivato a destinazione.'); stats.arrived(); markNavigated(nav.dest); endNav(); showArrived(name); return;
   }
   const far = v > 22 ? 1000 : v > 13 ? 500 : 250, near = Math.max(35, v * 7);
   if (!m.warned && d <= far && d > near * 2) { m.warned = true; speak(`Tra ${sayDist(d)}, ${m.text.charAt(0).toLowerCase() + m.text.slice(1)}.`); }
@@ -2568,7 +2617,10 @@ function savePlace(kind, x) {
 function chooseDest(x) {
   if (setMode) { const k = setMode; closeSheet(); savePlace(k, x); return; }
   closeSheet();
-  history = [x, ...history.filter(r => r.name !== x.name || dist(r.p, x.p) > 30)].slice(0, 20); store.set('history', history);
+  // lo stesso posto torna in cima, conservando quante volte ci sei arrivato navigando
+  const same = history.filter(r => r.name === x.name && dist(r.p, x.p) <= 30), nv = same.reduce((t, r) => t + (r.nav || 0), 0);
+  if (nv) { x.nav = nv; x.navAt = Math.max(...same.map(r => r.navAt || 0)); }
+  history = [x, ...history.filter(r => !same.includes(r))].slice(0, 20); store.set('history', history); drawHist();
   planRoute(x);
 }
 // un tocco: parte subito verso il preferito (Casa, Lavoro, Palestra, …)
@@ -2631,7 +2683,7 @@ $('home').addEventListener('click', () => goPlace('home'));
 $('work').addEventListener('click', () => goPlace('work'));
 $('dest').addEventListener('click', () => openSheet());
 // il tocco che fa comparire Termina non deve anche premerlo
-$('stop').addEventListener('click', () => { if (performance.now() - ctlSince < 600) return; endNav('Navigazione terminata'); if ('speechSynthesis' in window) speechSynthesis.cancel(); });
+$('stop').addEventListener('click', () => { if (performance.now() - ctlSince < 600) return; if (nav && fix && dist(fix.p, nav.dest.p) < 150) markNavigated(nav.dest); endNav('Navigazione terminata'); if ('speechSynthesis' in window) speechSynthesis.cancel(); });
 $('close').addEventListener('click', closeSheet);
 $('q').addEventListener('input', e => { clearTimeout(searchT); const q = e.target.value.trim();
   if (q.length < 3) { showHistory(); return; } searchT = setTimeout(() => search(q), 350); });
@@ -2706,7 +2758,7 @@ $('statsdel').addEventListener('click', e => { const b = e.currentTarget;
 if (!stats.asked) $('statsintro').classList.add('show');
 $('siok').addEventListener('click', () => { stats.setOn(true); $('statsintro').classList.remove('show'); });
 $('sino').addEventListener('click', () => { stats.setOn(false); $('statsintro').classList.remove('show'); toast('Statistiche spente: puoi attivarle nelle Impostazioni'); });
-$('clearhist').addEventListener('click', () => { history = []; store.set('history', history); renderPrefs(); toast('Cronologia cancellata'); });
+$('clearhist').addEventListener('click', () => { history = []; store.set('history', history); drawHist(); renderPrefs(); toast('Cronologia cancellata'); });
 $('chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.go;
   if (places[k]) { closeSheet(); goPlace(k); } else openSheet(k); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
