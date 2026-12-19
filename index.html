@@ -757,12 +757,12 @@ function mvtDecode(buf) {
 
 // ================= grafo stradale da OpenStreetMap =================
 const DEF_KMH = {motorway:120, motorway_link:60, trunk:90, trunk_link:50, primary:65, primary_link:45, secondary:55, secondary_link:40,
-                 tertiary:45, tertiary_link:35, unclassified:40, residential:32, living_street:10};
+                 tertiary:45, tertiary_link:35, unclassified:40, residential:32, living_street:10, service:15};
 // quota del limite che si tiene davvero, per tipo di strada: sulle residenziali (strette, auto parcheggiate,
 // precedenze a ogni incrocio) col limite di 50 si va in media a ~32 km/h, come il valore senza limite
 const LIMIT_SHARE = {motorway:.92, motorway_link:.92, trunk:.92, trunk_link:.92, residential:.65, living_street:.5};
 function wayKmh(t) {
-  const def = DEF_KMH[t.highway] || 30;
+  const def = (t.service === 'parking_aisle' ? 10 : DEF_KMH[t.highway]) || 30;   // corsie dei parcheggi: a passo d'uomo
   let ms = t.maxspeed;
   if (ms) ms = ({'IT:urban':50, 'IT:rural':90, 'IT:trunk':110, 'IT:motorway':130})[ms] || parseFloat(ms);
   if (!ms || isNaN(ms)) return def;
@@ -842,7 +842,7 @@ const idb = (() => {
     get: k => tx('readonly', s => s.get(k)).catch(() => null),
     set: (k, v) => tx('readwrite', s => s.put(v, k)).catch(() => null),
     prune: () => tx('readwrite', s => { const r = s.openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return;
-      if (!c.value || !/^(tile|meta):/.test(String(c.key)) || Date.now() - c.value.at > 90 * 864e5) c.delete(); c.continue(); }; }).catch(() => null)
+      if (!c.value || !/^(tile|meta|park):/.test(String(c.key)) || Date.now() - c.value.at > 90 * 864e5) c.delete(); c.continue(); }; }).catch(() => null)
   };
 })();
 // ---- strade a riquadri ----
@@ -1140,7 +1140,64 @@ async function ensureTiles(keys, ctl) {
   idb.prune();
   return out;
 }
-async function loadGraph(a, b) {
+// ---- parcheggi grandi ----
+// Le strade di servizio (corsie dei parcheggi, accessi) non sono nei riquadri, quindi il percorso non passa mai
+// dentro un parcheggio. Se però partenza o meta sono DENTRO un parcheggio grande (≥ PARK_MIN m²), si scaricano
+// da Overpass le sue corsie e gli accessi collegati, e solo quelli entrano nella rete: il primo e l'ultimo tratto
+// arrivano fino al posto, il resto del percorso continua a ignorare i parcheggi. Risposta salvata 30 giorni
+// per celle di ~100 m; senza rete o con i server lenti (8 s) si va avanti come prima.
+const PARK_R = 400, PARK_MIN = 2500, PARK_TTL = 30 * 864e5;
+const parkCell = p => 'park:' + p[0].toFixed(3) + ',' + p[1].toFixed(3);
+function parkQuery(p) {
+  const a = `(around:${PARK_R},${p[0].toFixed(5)},${p[1].toFixed(5)})`;
+  return `[out:json][timeout:15];way["amenity"="parking"]["parking"!~"^(street_side|lane|on_kerb|half_on_kerb|layby)$"]${a};out geom qt;`
+       + `way["highway"="service"]["service"!~"^(driveway|drive-through|emergency_access)$"]${ACC}${a}->.w;.w out body qt;node(w.w);out qt;`;
+}
+async function parkData(p, net) {
+  const k = parkCell(p), c = await idb.get(k);
+  if (c && Date.now() - c.at < PARK_TTL) return c.json;
+  if (!net || !navigator.onLine) return c ? c.json : null;
+  for (const url of OVERPASS.slice(0, 2)) {
+    const ac = new AbortController(), to = setTimeout(() => ac.abort(), 8000);
+    try {
+      const r = await fetch(url, {method: 'POST', body: 'data=' + encodeURIComponent(parkQuery(k.slice(5).split(',').map(Number))),
+                                  signal: ac.signal, headers: {'Content-Type': 'application/x-www-form-urlencoded'}});
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json(); if (!j.elements) throw new Error('vuota');
+      idb.set(k, {at: Date.now(), json: j}); return j;
+    } catch (_) { /* prova l'altro server */ } finally { clearTimeout(to); }
+  }
+  return c ? c.json : null;
+}
+// m² di un poligono [{lat, lon}] e punto dentro (proiezione piana locale: va bene per un parcheggio)
+function polyXY(geo, p0) { const kx = Math.cos(p0[0] * D2R) * D2R * R, ky = D2R * R; return geo.map(q => [(q.lon - p0[1]) * kx, (q.lat - p0[0]) * ky]); }
+function polyArea(xy) { let a = 0; for (let i = 0, j = xy.length - 1; i < xy.length; j = i++) a += xy[j][0] * xy[i][1] - xy[i][0] * xy[j][1]; return Math.abs(a / 2); }
+function inPoly(x, y, xy) { let r = false; for (let i = 0, j = xy.length - 1; i < xy.length; j = i++) {
+  const [xi, yi] = xy[i], [xj, yj] = xy[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) r = !r; } return r; }
+function edgeDist(x, y, xy) { let d = Infinity; for (let i = 0, j = xy.length - 1; i < xy.length; j = i++) {
+  const [ax, ay] = xy[j], [bx, by] = xy[i], L = (bx - ax) ** 2 + (by - ay) ** 2, t = L ? Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L)) : 0;
+  d = Math.min(d, Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay))); } return d; }
+// il parcheggio grande in cui sta p (o a meno di 20 m dal bordo) e le strade di servizio collegate alle sue corsie
+async function parkingAt(p, net) {
+  const none = {lot: 0, els: []};
+  let j; try { j = await parkData(p, net); } catch (_) { return none; }
+  if (!j) return none;
+  const lots = j.elements.filter(e => e.type === 'way' && e.geometry && e.geometry.length > 3 && e.tags && e.tags.amenity === 'parking')
+    .map(e => ({id: e.id, xy: polyXY(e.geometry, p)})).filter(l => polyArea(l.xy) >= PARK_MIN && (inPoly(0, 0, l.xy) || edgeDist(0, 0, l.xy) < 20));
+  if (!lots.length) return none;
+  const lot = lots.sort((a, b) => polyArea(a.xy) - polyArea(b.xy))[0];   // parcheggi uno dentro l'altro: il più piccolo
+  const pos = new Map(), ways = [];
+  for (const e of j.elements) if (e.type === 'node') pos.set(e.id, e); else if (e.type === 'way' && e.nodes && e.tags && e.tags.highway === 'service') ways.push(e);
+  const inside = n => { const q = pos.get(n); if (!q) return false; const [x, y] = polyXY([q], p)[0]; return inPoly(x, y, lot.xy) || edgeDist(x, y, lot.xy) < 10; };
+  // si parte dalle strade di servizio che toccano il parcheggio e si aggiungono quelle collegate (accessi, rampe)
+  const take = new Set(ways.filter(w => w.nodes.some(inside))), nodes = new Set();
+  for (const w of take) for (const n of w.nodes) nodes.add(n);
+  for (let grow = true; grow && take.size < 400;) { grow = false;
+    for (const w of ways) if (!take.has(w) && w.nodes.some(n => nodes.has(n))) { take.add(w); for (const n of w.nodes) nodes.add(n); grow = true; } }
+  if (!take.size) return none;
+  return {lot: lot.id, els: [...[...nodes].map(n => pos.get(n)).filter(Boolean), ...take]};
+}
+async function loadGraph(a, b, extraP) {
   const keys = tilesFor(a, b), bytes = new Map();
   // riga di stato: "riquadro 3 di 8 (+4 già salvati) · 2,1 MB", oppure l'attesa "server occupati, riprovo tra 8 s"
   let line = '', wait = '', frac = 0, timed = false;
@@ -1163,10 +1220,14 @@ async function loadGraph(a, b) {
   const seen = new Set(), elements = [];
   let total = 0; for (const v of bytes.values()) total += v;
   for (const k of keys) for (const el of (tiles.get(k) || {elements: []}).elements) { const id = el.type[0] + el.id; if (!seen.has(id)) { seen.add(id); elements.push(el); } }
-  prog.set('net', 'done', total ? MB(total) : 'già sul telefono');
+  // corsie dei parcheggi di partenza e meta (scaricate in parallelo ai riquadri)
+  const park = extraP ? await extraP : [];
+  for (const x of park) for (const el of x.els) { const id = el.type[0] + el.id; if (!seen.has(id)) { seen.add(id); elements.push(el); } }
+  prog.set('net', 'done', (total ? MB(total) : 'già sul telefono') + (park.some(x => x.lot) ? ' · parcheggio' : ''));
   const g = await buildGraph({elements}, f => prog.set('build', 'run', Math.round(f * 100) + '%', {frac: f}));
   prog.set('build', 'done', g.lat.length.toLocaleString('it') + ' incroci');
   g.tiles = new Set(keys);
+  g.lots = park.filter(x => x.lot).map(x => x.lot).sort().join(',');
   // area coperta (per il traffico): l'unione dei riquadri
   let s0 = 90, w0 = 180, n0 = -90, e0 = -180;
   for (const k of keys) { const [sw, ne] = tileBox(k); s0 = Math.min(s0, sw[0]); w0 = Math.min(w0, sw[1]); n0 = Math.max(n0, ne[0]); e0 = Math.max(e0, ne[1]); }
@@ -1696,9 +1757,13 @@ async function planRoute(dest, reroute = false, mode = 'normal') {
   try {
     const from = fix.p.slice();
     if (dist(from, dest.p) < 40) { prog.close(); toast('Sei già qui'); return; }
-    if (graph && graph.tiles && tilesFor(from, dest.p).every(k => graph.tiles.has(k))) {
+    // partenza o meta dentro un parcheggio grande: servono le sue corsie (in un ricalcolo solo se già salvate)
+    const parkP = Promise.all([from, dest.p].map(p => parkingAt(p, !reroute)));
+    const lots = graph && graph.tiles && tilesFor(from, dest.p).every(k => graph.tiles.has(k))
+      ? (await parkP).filter(x => x.lot).map(x => x.lot).sort().join(',') : null;
+    if (lots !== null && (lots === graph.lots || (reroute && lots.split(',').every(l => !l || graph.lots.split(',').includes(l))))) {
       prog.set('net', 'done', 'già caricate'); prog.set('build', 'done', graph.lat.length.toLocaleString('it') + ' incroci');
-    } else { graph = await loadGraph(from, dest.p); graph.trafficAt = 0; }
+    } else { graph = await loadGraph(from, dest.p, parkP); graph.trafficAt = 0; }
     if (!ttKey) prog.set('traffic', 'skip', 'nessuna chiave');
     else if (Date.now() - (graph.trafficAt || 0) > 180000) await loadTraffic(graph);
     else prog.set('traffic', 'done', 'aggiornato da poco');
