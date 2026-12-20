@@ -3,7 +3,7 @@
 
 Fa in anticipo, una volta sola, quello che l'app chiedeva ai server Overpass riquadro per riquadro:
 per ogni riquadro (stessa griglia e stessi tipi di strada dei livelli L, M, P, T di index.html) le strade
-percorribili in auto, i loro nodi (con semafori, stop, precedenze e passaggi a livello) e i divieti di svolta. Ogni riquadro diventa un piccolo
+percorribili in auto (con le frecce delle corsie, turn:lanes), i loro nodi (con semafori, stop, precedenze e passaggi a livello) e i divieti di svolta. Ogni riquadro diventa un piccolo
 file binario compresso (vedi FORMATO in fondo) che l'app scarica da GitHub Pages.
 
 Uso: costruisci_strade.py estratto.osm.pbf cartella_uscita copre1.poly,copre2.poly,... vicino1.poly,vicino2.poly,...
@@ -35,7 +35,9 @@ LEVELS = {
 }
 ALL = set(LEVELS['L'][0].split('|'))
 LEVEL_SETS = {lv: set(c.split('|')) for lv, (c, _, _) in LEVELS.items()}
-WAY_KEYS = ('highway', 'oneway', 'junction', 'name', 'ref', 'maxspeed', 'toll')
+# turn:lanes*: frecce disegnate sulle corsie (es. "left|through|through;right"), per dire in che corsia stare
+# quando la tua direzione è permessa solo da alcune corsie
+WAY_KEYS = ('highway', 'oneway', 'junction', 'name', 'ref', 'maxspeed', 'toll', 'turn:lanes', 'turn:lanes:forward', 'turn:lanes:backward')
 REL_KEYS = ('type', 'restriction', 'restriction:motorcar', 'except')
 BAD_ACCESS = ('private', 'no')
 

@@ -89,6 +89,10 @@ body.nav:not(.ctl) #btns #stop{display:none}
 /* manovra successiva e barra di avvicinamento */
 #then{display:none;align-items:center;gap:5px;font-size:16px;font-weight:700;background:#0b7a45;border-radius:0 0 14px 14px;padding:3px 12px 6px;position:absolute;left:21px;top:100%}
 #then.show{display:flex}
+/* corsie da prendere (solo quando non tutte vanno dove devi andare) */
+#lanes{display:none;margin-left:auto;flex:none}
+#lanes.show{display:block}
+#lanes svg{display:block;max-width:100%}
 #thenicon{width:40px;height:40px}
 #tbar{position:absolute;left:16px;right:16px;bottom:7px;height:5px;border-radius:2px;background:#ffffff33;overflow:hidden;opacity:0;transition:opacity .3s}
 #tbar.show{opacity:1}
@@ -200,6 +204,7 @@ body.nav .favmk{display:none}
         padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));gap:12px;z-index:2}
   #turn{position:relative;left:auto;right:auto;top:auto;flex-direction:column;align-items:flex-start;gap:7px;box-shadow:none;padding:14px 14px 18px}
   #then{position:static;border-radius:12px;padding:3px 9px;margin-top:2px;background:#0003}
+  #lanes{margin-left:0}
   #gps{left:calc(var(--side) + env(safe-area-inset-left) + 14px);bottom:calc(16px + env(safe-area-inset-bottom))}
   #arrive{left:calc(50% + var(--side)/2)}
   #turn .row{display:flex;gap:12px;align-items:center}
@@ -409,6 +414,7 @@ body:not(.nav) #btns{display:none}
   <div id="turn">
     <div class="row"><svg id="ticon" viewBox="0 0 48 48"></svg><div id="tdist"></div></div>
     <div id="ttext"></div>
+    <div id="lanes"></div>
     <div id="then"><span>Poi</span><svg id="thenicon" viewBox="0 0 48 48"></svg></div>
     <div id="tbar"><i></i></div>
   </div>
@@ -730,6 +736,13 @@ function initMap() {
       paint:{'line-color':'#0b5e34','line-width':['interpolate',['linear'],['zoom'],10,5,17,14]}});
     map.addLayer({id:'shortcut-line', type:'line', source:'shortcut', layout:{'line-join':'round'},
       paint:{'line-color':'#5fd99a','line-width':['interpolate',['linear'],['zoom'],10,3,17,9],'line-dasharray':[1.2,1]}});
+    // corsie davanti all'incrocio della prossima manovra: in verde quelle da prendere
+    const mW = m => ['interpolate',['exponential',2],['zoom'],12,m*4096/55346,22,m*4194304/55346];   // metri → pixel (a ~45° di latitudine)
+    map.addSource('lanes', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
+    map.addLayer({id:'lane-base', type:'line', source:'lanes', layout:{'line-join':'round','line-cap':'butt'},
+      paint:{'line-color':'#13284f','line-opacity':.55,'line-width':mW(5)}});
+    map.addLayer({id:'lane-ok', type:'line', source:'lanes', filter:['==',['get','ok'],1], layout:{'line-join':'round','line-cap':'butt'},
+      paint:{'line-color':'#2ee88a','line-opacity':.9,'line-width':mW(4.4)}});
     // freccia della prossima manovra, disegnata sulla strada
     map.addSource('man-arrow', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
     map.addLayer({id:'arrow-casing', type:'line', source:'man-arrow', filter:['==',['geometry-type'],'LineString'], layout:{'line-join':'round','line-cap':'round'},
@@ -1568,8 +1581,11 @@ async function buildGraph(json, onp = () => {}, chk = () => prog.check()) {
     if (t.oneway === '-1') { fwd = false; back = true; }
     const w = g.ways.length;
     wayByOsm.set(el.id, w);
+    // frecce delle corsie (turn:lanes) nei due versi della strada; sulle strade a doppio senso solo coi tag :forward/:backward
+    const tlF = fwd && back ? t['turn:lanes:forward'] : fwd ? t['turn:lanes'] || t['turn:lanes:forward'] : null;
+    const tlB = fwd && back ? t['turn:lanes:backward'] : null;
     g.ways.push({id: el.id, name: t.name || '', ref: t.ref || '', hw, round, toll: t.toll === 'yes', ow: !(fwd && back), limit: parseLimit(t.maxspeed), minor: MINOR_HW.has(hw),
-                 ztl: t.ztl ? ztlRule(t.ztl) : null, zn: t.ztlz || ''});
+                 ztl: t.ztl ? ztlRule(t.ztl) : null, zn: t.ztlz || '', tlF: tlF || null, tlB: tlB || null, va: -1, vb: -1});
     const sp = wayKmh(t) / 3.6;
     for (let i = 0; i < ns.length; i++) {
       const v = vid(ns[i]); g.deg[v] += (i === 0 || i === ns.length - 1) ? 1 : 2;
@@ -1579,6 +1595,7 @@ async function buildGraph(json, onp = () => {}, chk = () => prog.check()) {
       if (fwd) addEdge(u, v, l, sp, w, 1);
       if (back) addEdge(v, u, l, sp, w, -1);
     }
+    g.ways[w].va = idx.get(ns[0]); g.ways[w].vb = idx.get(ns[ns.length - 1]);   // estremi della strada (per le corsie)
   }
   const E = g.efrom.length;
   g.fac = new Float32Array(E).fill(1);
@@ -2006,6 +2023,53 @@ function astarAnimated(g, starts, t, total) {
 const roadName = w => (/motorway|trunk/.test(w.hw) ? (w.ref || w.name) : (w.name || w.ref)) || '';
 const onRoad = w => { const n = roadName(w); return !n ? '' : (/^(via|viale|piazza|piazzale|corso|largo|strada|vicolo|contrada|località|lungo)/i.test(n) ? ' in ' : ' su ') + n; };
 const ORD = ['', 'prima', 'seconda', 'terza', 'quarta', 'quinta', 'sesta', 'settima', 'ottava'];
+// ---- corsie ----
+// Dalle frecce disegnate sulle corsie (OSM turn:lanes, da sinistra a destra nel verso di marcia, es. "left|through|through;right").
+// Si dice in che corsia stare solo quando la tua direzione è permessa da alcune corsie e non da tutte:
+// se tutte vanno dove devi andare non si dice niente.
+const LANE_ANG = {through: 0, slight_right: 40, right: 90, sharp_right: 140, slight_left: -40, left: -90, sharp_left: -140, reverse: -180};
+const NUM = ['', 'una', 'due', 'tre', 'quattro', 'cinque', 'sei'];
+// corsie all'incrocio in cima a path[i] (a = angolo della svolta, + a destra). Le frecce valgono alla fine della strada
+// che le porta: si cerca, nei 80 m prima dell'incrocio, la strada del percorso che finisce lì (o poco prima, per esempio
+// sulla linea del semaforo) senza altri incroci in mezzo.
+function laneHint(g, path, cum, i, a) {
+  let k = i - 1, tl = null, w = null;
+  for (; k >= 0 && cum[i] - cum[k + 1] <= 80; k--) {
+    const e = path[k]; w = g.ways[g.eway[e]];
+    if (w.round) return null;
+    if (k < i - 1 && g.deg[g.eto[e]] > 2) return null;      // un altro incrocio in mezzo: le corsie sono di quello
+    if (g.eto[e] !== (g.edir[e] > 0 ? w.vb : w.va)) continue;  // la strada continua oltre: le frecce valgono più avanti
+    tl = g.edir[e] > 0 ? w.tlF : w.tlB;
+    break;
+  }
+  if (!tl) return null;
+  const lanes = tl.split('|').map(x => x.split(';').map(y => y.trim()).filter(y => y && y !== 'none'));
+  const n = lanes.length;
+  if (n < 2 || n > 8) return null;
+  // la tua direzione: la freccia con l'angolo più vicino a quello della svolta (al massimo 55° di differenza)
+  const tgt = Math.abs(a) >= 165 ? -180 : a;
+  const dOf = x => x in LANE_ANG ? Math.abs(angDiff(LANE_ANG[x], tgt)) : Infinity;
+  let best = Infinity;
+  for (const l of lanes) for (const x of l) best = Math.min(best, dOf(x));
+  let okTok;
+  if (best <= 55) okTok = x => dOf(x) <= best + 10;
+  else if (Math.abs(a) < 25 && lanes.some(l => !l.length)) okTok = () => false;   // dritto e nessuna freccia "dritto": valgono le corsie senza frecce
+  else return null;
+  const ok = lanes.map(l => l.length ? l.some(okTok) : okTok('through') || (Math.abs(a) < 25 && !lanes.some(m => m.includes('through'))));
+  const cnt = ok.filter(Boolean).length;
+  if (!cnt || cnt === n) return null;
+  // quale corsia, a parole
+  const first = ok.indexOf(true), lastOk = ok.lastIndexOf(true), cont = lastOk - first + 1 === cnt;
+  let say;
+  if (cont && first === 0) say = cnt === 1 ? 'la corsia di sinistra' : `le ${NUM[cnt]} corsie di sinistra`;
+  else if (cont && lastOk === n - 1) say = cnt === 1 ? 'la corsia di destra' : `le ${NUM[cnt]} corsie di destra`;
+  else if (cnt === 1) say = n === 3 ? 'la corsia centrale' : `la ${ORD[first + 1]} corsia da sinistra`;
+  else say = cont ? 'le corsie centrali' : 'le corsie indicate';
+  // tratto di percorso con quelle corsie (per disegnarle sulla strada): fin dove arriva la strada che le porta
+  const sEnd = cum[k + 1];
+  let k0 = k; while (k0 > 0 && g.eway[path[k0 - 1]] === g.eway[path[k]]) k0--;
+  return {lanes, ok, n, say, ow: w.ow, sEnd, sBeg: cum[k0]};
+}
 function buildManeuvers(g, path, cum) {
   const W = e => g.ways[g.eway[e]], eh = e => bearing([g.lat[g.efrom[e]], g.lon[g.efrom[e]]], [g.lat[g.eto[e]], g.lon[g.eto[e]]]);
   const DIRS = ['nord','nord-est','est','sud-est','sud','sud-ovest','ovest','nord-ovest'];
@@ -2036,14 +2100,19 @@ function buildManeuvers(g, path, cum) {
     // (l'angolo vero è di pochi gradi, quindi l'icona è un bivio e non una freccia ruotata quasi dritta)
     if (/_link$/.test(w2.hw) && !/_link$/.test(w1.hw) && (/motorway|trunk/.test(w1.hw) || A < 50)) { ramp = true; text = `Esci a ${side}${roadName(w2) ? ' verso ' + roadName(w2) : ''}`; }
     else if (/_link$/.test(w1.hw) && /^(motorway|trunk)$/.test(w2.hw)) text = `Immettiti${onRoad(w2)}`;
-    else if (A < 25) { if (!changed || !roadName(w2)) continue; text = `Prosegui${onRoad(w2)}`; }
-    else if (A < 50) { if (!changed) continue; ramp = true; text = `Tieni la ${side}${onRoad(w2)}`; }
+    const L = laneHint(g, path, cum, i, a), last0 = man[man.length - 1];
+    // dritto (o la stessa strada che piega) senza manovra: si dice solo la corsia, se non tutte vanno dove devi andare
+    const laneOnly = () => { if (L && (cum[i] - last0.s >= 12 || last0.kind === 'start'))
+      man.push({i, s:cum[i], kind:'lane', ang: A < 25 ? 0 : a, text:`${A < 25 ? 'Prosegui dritto' : 'Segui la strada'}${changed && roadName(w2) ? onRoad(w2) : ''}, usa ${L.say}`, lanes: L, side: a > 0 ? 1 : -1}); };
+    if (A < 25) { if (!changed || !roadName(w2)) { laneOnly(); continue; } text = `Prosegui${onRoad(w2)}`; }
+    else if (A < 50) { if (!changed) { laneOnly(); continue; } ramp = true; text = `Tieni la ${side}${onRoad(w2)}`; }
     else if (A < 135) text = `Svolta a ${side}${onRoad(w2)}`;
     else if (A < 165) text = `Svolta stretta a ${side}${onRoad(w2)}`;
     else text = `Fai inversione${onRoad(w2)}`;
     const last = man[man.length - 1];
     if (cum[i] - last.s < 12 && last.kind !== 'start') continue;
-    man.push({i, s:cum[i], kind:'turn', ang: A < 165 ? a : 180, text, ramp, side: a > 0 ? 1 : -1});
+    if (L) text += `, usa ${L.say}`;
+    man.push({i, s:cum[i], kind:'turn', ang: A < 165 ? a : 180, text, ramp, side: a > 0 ? 1 : -1, lanes: L});
   }
   man.push({i:path.length, s:cum[cum.length-1], kind:'arrive', ang:0, text:'Sei arrivato a destinazione'});
   return man;
@@ -2119,6 +2188,24 @@ function roundaboutIcon(m) {
   s += `<path d="M${tip}L${w1}L${w2}Z" fill="#fff" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>`;
   s += `<text x="24" y="28" font-size="11" font-weight="800" text-anchor="middle" fill="#fff" font-family="Figtree,sans-serif">${m.exit}</text>`;
   return s;
+}
+// corsie nel riquadro della svolta: le frecce di ogni corsia, piene quelle da prendere e tenui le altre
+function lanesSvg(L) {
+  const CW = 28, H = 40, f = n => n.toFixed(1);
+  let out = '';
+  L.lanes.forEach((toks, k) => {
+    const x = k * CW + CW / 2, op = L.ok[k] ? 1 : .32;
+    if (k) out += `<path d="M${k * CW} 4V36" stroke="#fff" stroke-opacity=".45" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+    let d = `M${x} 37V20`;
+    for (const t of (toks.length ? toks : ['through'])) {
+      if (t === 'reverse') { d += `M${x} 22V15a5 5 0 0 0-10 0v8m-4-4 4 5 4-5`; continue; }
+      const a = (LANE_ANG[t] ?? 0) * D2R, ex = x + 13 * Math.sin(a), ey = 20 - 13 * Math.cos(a);
+      const h = s => `${f(ex - 6 * Math.sin(a + s))} ${f(ey + 6 * Math.cos(a + s))}`;
+      d += `M${x} 20L${f(ex)} ${f(ey)}M${h(.7)}L${f(ex)} ${f(ey)}L${h(-.7)}`;
+    }
+    out += `<path d="${d}" stroke="#fff" stroke-opacity="${op}" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+  });
+  return `<svg viewBox="0 0 ${L.n * CW} ${H}" width="${L.n * CW}" height="${H}">${out}</svg>`;
 }
 function iconSvg(m) {
   if (!m) return '';
@@ -2251,6 +2338,7 @@ function endNav(msg) {
   map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('route-head')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]});
+  map.getSource('lanes')?.setData({type:'FeatureCollection', features:[]});
   if (destMarker) { destMarker.remove(); destMarker = null; }
   drawHist();
   $('spd').classList.remove('over');
@@ -2482,12 +2570,40 @@ function drawManArrow() {
   const src = map.getSource('man-arrow');
   if (!src) return;
   const m = nav && !nav.rerouting && nav.man[nav.arrowK];
-  if (!m || m.kind === 'arrive' || m.kind === 'start') { src.setData({type:'FeatureCollection', features:[]}); return; }
+  const lsrc = map.getSource('lanes'), lfeats = [];
+  if (!m || m.kind === 'arrive' || m.kind === 'start') { src.setData({type:'FeatureCollection', features:[]}); lsrc?.setData({type:'FeatureCollection', features:[]}); return; }
   const ll = p => [p[1], p[0]], feats = [];
+  // corsie: strisce spostate di lato rispetto al centro della strada (OSM disegna la strada sulla mezzeria:
+  // a senso unico le corsie stanno a cavallo della linea, a doppio senso tutte alla sua destra). Più larghe di quelle
+  // vere (5,5 m invece di ~3), così la freccia, larga quanto una corsia, sta dentro quella giusta e le altre si vedono accanto
+  const L = m.lanes, LW = 5.5;
+  let laneOff = null, la0 = 0, la1 = 0;
+  if (L) {
+    la1 = L.sEnd; la0 = Math.max(L.sBeg, la1 - 70, 0);
+    const offs = L.lanes.map((_, k) => (L.ow ? k - (L.n - 1) / 2 : k + .5) * LW);
+    const okOffs = offs.filter((_, k) => L.ok[k]);
+    laneOff = okOffs.reduce((x, y) => x + y, 0) / okOffs.length;
+    if (la1 - la0 > 8) offs.forEach((o, k) => {
+      const line = [];
+      for (let s = la0; s <= la1 + .1; s += 3) { const q = pointAt(Math.min(s, la1)); line.push(ll(move(q.p, o, q.h + 90))); }
+      lfeats.push({type:'Feature', properties:{ok: L.ok[k] ? 1 : 0}, geometry:{type:'LineString', coordinates: line}});
+    });
+  }
+  lsrc?.setData({type:'FeatureCollection', features: lfeats});
+  // la freccia, prima dell'incrocio, passa nella corsia da prendere e torna al centro all'incrocio
+  const slice = (s0, s1) => {
+    if (laneOff == null || s0 >= la1) return routeSlice(s0, s1);
+    const out = [];
+    for (let s = s0; s < Math.min(s1, la1 + 4); s += 3) {
+      const q = pointAt(s), o = laneOff * Math.max(0, Math.min(1, (la1 + 4 - s) / 14));
+      out.push(move(q.p, o, q.h + 90));
+    }
+    return s1 > la1 + 4 ? out.concat(routeSlice(la1 + 4, s1)) : out.concat([pointAt(s1).p]);
+  };
   // una freccia da s0 a s1, con la punta in fondo
   const addArrow = (s0, s1) => {
     if (s1 <= s0 + 5) return;
-    const line = routeSlice(s0, s1);
+    const line = slice(s0, s1);
     // punta: triangolo di ~16 m di base e ~13 m di lunghezza, nella direzione dell'ultimo tratto
     const base = line[line.length - 1], prev = pointAt(s1 - 6).p, h = bearing(prev, base);
     const tip = move(base, 13, h), w1 = move(base, 8, h - 90), w2 = move(base, 8, h + 90);
@@ -2540,7 +2656,8 @@ function pointAt(s) {
 function updateTurn() {
   if (!nav) return;
   if (nav.rerouting) {
-    if (nav.arrowK !== -2) { nav.arrowK = -2; map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]}); }
+    if (nav.arrowK !== -2) { nav.arrowK = -2; map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]}); map.getSource('lanes')?.setData({type:'FeatureCollection', features:[]}); }
+    $('lanes').classList.remove('show');
     $('turn').classList.add('reroute'); $('turn').classList.remove('soon');
     $('ticon').innerHTML = '<circle cx="24" cy="24" r="15" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="70 30" stroke-linecap="round"/>';
     $('tdist').textContent = ''; $('ttext').textContent = 'Ricalcolo il percorso…';
@@ -2553,6 +2670,8 @@ function updateTurn() {
   const m = nav.man[nav.k], d = Math.max(0, m.s - nav.s);
   $('ticon').innerHTML = iconSvg(m);
   $('tdist').textContent = fmtDist(d);
+  const lk = m.lanes ? m.s : -1;
+  if ($('lanes')._k !== lk) { $('lanes')._k = lk; $('lanes').innerHTML = m.lanes ? lanesSvg(m.lanes) : ''; $('lanes').classList.toggle('show', !!m.lanes); }
   $('turn').classList.toggle('soon', d < 200 && m.kind !== 'arrive');
   $('ttext').textContent = m.text;
   // subito dopo c'è un'altra manovra? la si anticipa sotto il riquadro
@@ -2602,6 +2721,7 @@ function navOnFix(f) {
     break;
   }
   if (!m.warned && d <= far && d > near * 2) { m.warned = true; speak(`Tra ${sayDist(d)}, ${m.text.charAt(0).toLowerCase() + m.text.slice(1)}.`); }
+  if (!m.said && d <= near && m.kind === 'lane') m.said = m.warned = true;   // la corsia la si dice prima, non sull'incrocio
   if (!m.said && d <= near) {
     m.said = m.warned = true;
     const nx = nav.man[nav.k + 1];
