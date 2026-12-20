@@ -1452,7 +1452,23 @@ async function ensureTiles(keys, ctl) {
 // da Overpass le sue corsie e gli accessi collegati, e solo quelli entrano nella rete: il primo e l'ultimo tratto
 // arrivano fino al posto, il resto del percorso continua a ignorare i parcheggi. Risposta salvata 30 giorni
 // per celle di ~100 m; senza rete o con i server lenti (8 s) si va avanti come prima.
-const PARK_R = 400, PARK_MIN = 2500, PARK_TTL = 30 * 864e5;
+// Meta (o partenza da fermo) fuori da un parcheggio grande, per esempio un negozio: si prendono le strade di
+// servizio aperte che passano a meno di PARK_NEAR m dal punto, più quelle collegate (entro PARK_R), dai riquadri S
+// del sito (strumenti/costruisci_strade.py) o, se mancano, dalla stessa risposta di Overpass. Senza, la meta
+// finiva sulla via pubblica più vicina anche se cieca e senza accesso (Esselunga di Via Triumplina a Brescia:
+// Via Ferrini, dopo un'inversione alla rotonda di Via Campane, invece dell'anello d'ingresso del parcheggio).
+const PARK_R = 400, PARK_MIN = 2500, PARK_TTL = 30 * 864e5, PARK_NEAR = 80;
+const SRV = {dLat: .05, dLon: .07};   // riquadri S: stessa griglia di LEVELS.L
+const srvKey = p => `S:${Math.floor(p[0] / SRV.dLat)}:${Math.floor(p[1] / SRV.dLon)}`;
+async function srvTile(p, net) {
+  const k = srvKey(p), idx = await stradeIndice();
+  if (!idx.has(k)) return null;
+  const c = await idb.get('tile:' + k);
+  if (c && ((Date.now() - c.at < 7 * 864e5 && c.at >= idx.creato) || !net || !navigator.onLine)) return c.json;
+  if (!net) return null;
+  try { const j = await fetchPronto(k, {track() {}, untrack() {}, bytes() {}}); idb.set('tile:' + k, {at: Date.now(), json: j}); return j; }
+  catch (_) { return c ? c.json : null; }
+}
 const parkCell = p => 'park:' + p[0].toFixed(3) + ',' + p[1].toFixed(3);
 function parkQuery(p) {
   const a = `(around:${PARK_R},${p[0].toFixed(5)},${p[1].toFixed(5)})`;
@@ -1483,25 +1499,31 @@ function inPoly(x, y, xy) { let r = false; for (let i = 0, j = xy.length - 1; i 
 function edgeDist(x, y, xy) { let d = Infinity; for (let i = 0, j = xy.length - 1; i < xy.length; j = i++) {
   const [ax, ay] = xy[j], [bx, by] = xy[i], L = (bx - ax) ** 2 + (by - ay) ** 2, t = L ? Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L)) : 0;
   d = Math.min(d, Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay))); } return d; }
-// il parcheggio grande in cui sta p (o a meno di 20 m dal bordo) e le strade di servizio collegate alle sue corsie
-async function parkingAt(p, net) {
+// il parcheggio grande in cui sta p (o a meno di 20 m dal bordo) e le strade di servizio collegate alle sue corsie;
+// con near (meta, partenza da fermo) e nessun parcheggio grande: le strade di servizio vicine al punto
+async function parkingAt(p, net, near = false) {
   const none = {lot: 0, els: []};
-  let j; try { j = await parkData(p, net); } catch (_) { return none; }
-  if (!j) return none;
-  const lots = j.elements.filter(e => e.type === 'way' && e.geometry && e.geometry.length > 3 && e.tags && e.tags.amenity === 'parking')
+  const [j, sj] = await Promise.all([parkData(p, net).catch(() => null), near ? srvTile(p, net).catch(() => null) : null]);
+  const lots = !j ? [] : j.elements.filter(e => e.type === 'way' && e.geometry && e.geometry.length > 3 && e.tags && e.tags.amenity === 'parking')
     .map(e => ({id: e.id, xy: polyXY(e.geometry, p)})).filter(l => polyArea(l.xy) >= PARK_MIN && (inPoly(0, 0, l.xy) || edgeDist(0, 0, l.xy) < 20));
-  if (!lots.length) return none;
   const lot = lots.sort((a, b) => polyArea(a.xy) - polyArea(b.xy))[0];   // parcheggi uno dentro l'altro: il più piccolo
+  if (!lot && !near) return none;
+  const src = lot ? j : sj || j;
+  if (!src) return none;
   const pos = new Map(), ways = [];
-  for (const e of j.elements) if (e.type === 'node') pos.set(e.id, e); else if (e.type === 'way' && e.nodes && e.tags && e.tags.highway === 'service') ways.push(e);
-  const inside = n => { const q = pos.get(n); if (!q) return false; const [x, y] = polyXY([q], p)[0]; return inPoly(x, y, lot.xy) || edgeDist(x, y, lot.xy) < 10; };
-  // si parte dalle strade di servizio che toccano il parcheggio e si aggiungono quelle collegate (accessi, rampe)
+  for (const e of src.elements) if (e.type === 'node') pos.set(e.id, e); else if (e.type === 'way' && e.nodes && e.tags && e.tags.highway === 'service') ways.push(e);
+  const away = n => { const q = pos.get(n); return q ? dist(p, [q.lat, q.lon]) : Infinity; };
+  const inside = lot ? (n => { const q = pos.get(n); if (!q) return false; const [x, y] = polyXY([q], p)[0]; return inPoly(x, y, lot.xy) || edgeDist(x, y, lot.xy) < 10; })
+                     : (n => away(n) < PARK_NEAR);
+  // si parte dalle strade di servizio che toccano il parcheggio (o il punto) e si aggiungono quelle collegate
+  // (accessi, rampe, controstrade), senza allontanarsi più di PARK_R
   const take = new Set(ways.filter(w => w.nodes.some(inside))), nodes = new Set();
   for (const w of take) for (const n of w.nodes) nodes.add(n);
   for (let grow = true; grow && take.size < 400;) { grow = false;
-    for (const w of ways) if (!take.has(w) && w.nodes.some(n => nodes.has(n))) { take.add(w); for (const n of w.nodes) nodes.add(n); grow = true; } }
+    for (const w of ways) if (!take.has(w) && w.nodes.some(n => nodes.has(n)) && w.nodes.some(n => away(n) < PARK_R)) {
+      take.add(w); for (const n of w.nodes) nodes.add(n); grow = true; } }
   if (!take.size) return none;
-  return {lot: lot.id, els: [...[...nodes].map(n => pos.get(n)).filter(Boolean), ...take]};
+  return {lot: lot ? lot.id : 'v' + srvKey(p), els: [...[...nodes].map(n => pos.get(n)).filter(Boolean), ...take]};
 }
 async function loadGraph(a, b, extraP) {
   const keys = tilesFor(a, b), bytes = new Map();
@@ -1641,6 +1663,26 @@ async function buildGraph(json, onp = () => {}, chk = () => prog.check()) {
       if (/^no_/.test(kind) ? hit : (/^only_/.test(kind) && !hit)) { ban(ei, eo); any = true; }
     }
     if (any) g.nRestr++;
+  }
+  // stop e dare precedenza: in OSM il cartello è un nodo poco prima dell'incrocio, ma il verso
+  // (direction=forward/backward) non arriva nei riquadri. Vale per chi passa il nodo andando verso
+  // l'incrocio vicino (entro 40 m, e più vicino di quello da cui arriva); chi esce dall'incrocio non si ferma.
+  g.ystop = new Float32Array(E);
+  const walk = (v, from, fwd) => {          // metri fino al primo incrocio, seguendo la strada senza tornare indietro
+    let d = 0;
+    for (let n = 0; n < 50 && g.deg[v] === 2; n++) {
+      const e = fwd ? g.adj[v].find(x => g.eto[x] !== from) : g.inc[v].find(x => g.efrom[x] !== from);
+      if (e === undefined) return Infinity;
+      d += g.elen[e]; from = v; v = fwd ? g.eto[e] : g.efrom[e];
+      if (d > 200) return d;
+    }
+    return g.deg[v] > 2 ? d : Infinity;
+  };
+  for (let e = 0; e < E; e++) {
+    const v = g.eto[e], y = g.yld[v];
+    if (y !== 1 && y !== 2) continue;
+    const ahead = g.deg[v] > 2 ? 0 : walk(v, g.efrom[e], true), behind = g.elen[e] + walk(g.efrom[e], v, false);
+    if (ahead <= 40 && ahead < behind) g.ystop[e] = y === 1 ? TURN.stop : TURN.yield;
   }
   return g;
 }
@@ -1868,10 +1910,10 @@ function addIncLayers() {
 // A* "sugli archi": lo stato è la strada da cui arrivi a un incrocio, non solo l'incrocio.
 // Così può sapere se una svolta è vietata (divieti di svolta di OSM), evitare inversioni a U
 // e dare un costo in secondi alle svolte (a sinistra costa più che a destra) e ai semafori.
-const TURN = {right: 4, left: 9, sharp: 18, uturn: 30, signal: 8};
+const TURN = {right: 4, left: 9, sharp: 18, uturn: 30, signal: 8, stop: 8, yield: 4};
 function turnCost(g, e, e2) {
   const v = g.eto[e];
-  let c = g.sig[v] ? TURN.signal : 0;
+  let c = g.sig[v] ? TURN.signal : g.ystop ? g.ystop[e] : 0;
   if (g.eto[e2] === g.efrom[e]) return c + TURN.uturn;              // tornare indietro (solo nei vicoli ciechi)
   if (g.deg[v] <= 2) return c;                                      // nessun incrocio: è solo una curva
   const a = angDiff(g.ebr[e], g.ebr[e2]), A = Math.abs(a);
@@ -1900,9 +1942,17 @@ function pathTime(g, path, frac0 = 1, endT = 1) {
 // ma ci entra se la destinazione è dentro (o se parti da dentro: uscire non costa nulla).
 // L'ora che conta è quella in cui arrivi su quella strada: partenza + tempo stimato fin lì.
 const ZTL_PEN = 3600;
+// Preferenza per le vie principali (20/12/2026, segnalazione di Francesco: Via Ferrata a Brescia): nella SCELTA del
+// percorso le vie residenziali costano MAIN_PREF volte il loro tempo, tranne quelle della partenza e della meta
+// (per nome, o la stessa strada OSM se senza nome). I tempi mostrati restano quelli veri (RT, pathTime).
+// Nella ricerca delle scorciatoie (mode 'shortcut') niente preferenza: lì si cercano proprio le vie secondarie.
+const MAIN_PREF = 2, PREF_HW = new Set(['residential', 'living_street']);
 function astarSearch(g, starts, target, mode = 'normal') {
   const T = normTarget(g, target), fin = [], frac0 = new Map();
-  const cost = e => edgeTime(g, e);
+  const wkey = e => { const w = g.ways[g.eway[e]]; return w.name || '#' + g.eway[e]; };
+  const local = new Set([...starts.map(x => wkey(x.e)), ...[...T.edges.keys()].map(wkey)]);
+  const cost = mode === 'shortcut' ? (e => edgeTime(g, e))
+    : (e => edgeTime(g, e) * (PREF_HW.has(g.ways[g.eway[e]].hw) && !local.has(wkey(e)) ? MAIN_PREF : 1));
   const E = g.efrom.length, G = new Float64Array(E).fill(Infinity), P = new Int32Array(E).fill(-1), closed = new Uint8Array(E);
   const t0 = Date.now(), RT = new Float64Array(E), Z = new Uint8Array(E);   // RT: secondi veri fino alla fine dell'arco; Z: arco in ZTL attiva
   const CL = g.eclosed, C = new Uint8Array(E);   // C: arco in una strada chiusa (TomTom)
@@ -2255,7 +2305,8 @@ async function planRoute(dest, reroute = false, mode = 'normal') {
     const from = fix.p.slice();
     if (dist(from, dest.p) < 40) { prog.close(); toast('Sei già qui'); return; }
     // partenza o meta dentro un parcheggio grande: servono le sue corsie (in un ricalcolo solo se già salvate)
-    const parkP = Promise.all([from, dest.p].map(p => parkingAt(p, !reroute)));
+    const moving = fix.speed != null && fix.speed > 2 && fix.hdg != null;
+    const parkP = Promise.all([parkingAt(from, !reroute, !moving), parkingAt(dest.p, !reroute, true)]);
     const lots = graph && graph.tiles && tilesFor(from, dest.p).every(k => graph.tiles.has(k))
       ? (await parkP).filter(x => x.lot).map(x => x.lot).sort().join(',') : null;
     if (lots !== null && (lots === graph.lots || (reroute && lots.split(',').every(l => !l || graph.lots.split(',').includes(l))))) {
@@ -2264,7 +2315,6 @@ async function planRoute(dest, reroute = false, mode = 'normal') {
     if (!ttKey) prog.set('traffic', 'skip', 'nessuna chiave');
     else if (Date.now() - (graph.trafficAt || 0) > 180000) await loadTraffic(graph);
     else prog.set('traffic', 'done', 'aggiornato da poco');
-    const moving = fix.speed != null && fix.speed > 2 && fix.hdg != null;
     const starts = startEdges(graph, from, moving ? fix.hdg : null), t = destGoals(graph, dest.p);
     if (!starts.length || !t.edges.size) { prog.set('astar', 'err', 'nessuna strada vicina'); throw new Error('nessuna strada vicina'); }
     const res = await astarAsync(graph, starts, t, mode);
@@ -2381,7 +2431,6 @@ async function refreshTrafficNav() {
     drawRoute(true);
     const remaining = remainingTime();
     // percorso alternativo dalla posizione attuale
-    const moving = fix.speed != null && fix.speed > 2 && fix.hdg != null;
     const starts = startEdges(g, fix.p, moving ? fix.hdg : null), t = destGoals(g, nav.dest.p);
     if (!starts.length || !t.edges.size) return;
     const res = await astarAsync(g, starts, t);
