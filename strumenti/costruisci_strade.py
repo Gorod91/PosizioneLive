@@ -3,7 +3,7 @@
 
 Fa in anticipo, una volta sola, quello che l'app chiedeva ai server Overpass riquadro per riquadro:
 per ogni riquadro (stessa griglia e stessi tipi di strada dei livelli L, M, P, T di index.html) le strade
-percorribili in auto, i loro nodi (con semafori, stop e precedenze) e i divieti di svolta. Ogni riquadro diventa un piccolo
+percorribili in auto, i loro nodi (con semafori, stop, precedenze e passaggi a livello) e i divieti di svolta. Ogni riquadro diventa un piccolo
 file binario compresso (vedi FORMATO in fondo) che l'app scarica da GitHub Pages.
 
 Uso: costruisci_strade.py estratto.osm.pbf cartella_uscita copre1.poly,copre2.poly,... vicino1.poly,vicino2.poly,...
@@ -146,6 +146,7 @@ class Reader(osmium.SimpleHandler):
         self.nztl = defaultdict(int)
         self.signals = set()
         self.stops, self.yields = set(), set()   # cartelli di stop e di dare precedenza (solo per la mappa dell'app)
+        self.crossings = set()                   # passaggi a livello (railway=level_crossing, non quelli del tram)
         self.way_id, self.way_tags, self.way_start = [], [], [0]
         self.nid, self.lat, self.lon = [], [], []
         self.rels = []
@@ -158,6 +159,8 @@ class Reader(osmium.SimpleHandler):
             self.stops.add(n.id)
         elif hw == 'give_way':
             self.yields.add(n.id)
+        if n.tags.get('railway') == 'level_crossing':
+            self.crossings.add(n.id)
 
     def way(self, w):
         t = w.tags
@@ -261,7 +264,7 @@ def encode_tile(ways, R, rels):
     # nodi
     uvar(body, len(node_order))
     pid = plat = plon = 0
-    sig, stp, gw = [], [], []
+    sig, stp, gw, lc = [], [], [], []
     for i, k in enumerate(node_order):
         nid, la, lo = int(R.nid_arr[k]), int(R.lat_arr[k]), int(R.lon_arr[k])
         svar(body, nid - pid); svar(body, la - plat); svar(body, lo - plon)
@@ -272,6 +275,8 @@ def encode_tile(ways, R, rels):
             stp.append(i)
         elif nid in R.yields:
             gw.append(i)
+        if nid in R.crossings:
+            lc.append(i)
     uvar(body, len(sig))
     prev = 0
     for i in sig:
@@ -301,8 +306,8 @@ def encode_tile(ways, R, rels):
         uvar(body, len(mem))
         for typ, ref, role in mem:
             uvar(body, 'nwr'.index(typ)); uvar(body, ref); uvar(body, s(role))
-    # stop e dare precedenza: in fondo, così le versioni vecchie dell'app (che si fermano ai divieti) li ignorano
-    for lst in (stp, gw):
+    # stop, dare precedenza e passaggi a livello: in fondo, così le versioni vecchie dell'app (che si fermano prima) li ignorano
+    for lst in (stp, gw, lc):
         uvar(body, len(lst))
         prev = 0
         for i in lst:
@@ -338,7 +343,7 @@ def main(pbf, outdir, copre, vicini):
     R.lat_arr = np.array(R.lat, dtype=np.int64); del R.lat
     R.lon_arr = np.array(R.lon, dtype=np.int64); del R.lon
     NW = len(R.way_id)
-    log(f'letti: {NW} strade, {len(R.nid_arr)} riferimenti a nodi, {len(R.rels)} divieti, {len(R.signals)} semafori, {len(R.stops)} stop, {len(R.yields)} precedenze')
+    log(f'letti: {NW} strade, {len(R.nid_arr)} riferimenti a nodi, {len(R.rels)} divieti, {len(R.signals)} semafori, {len(R.stops)} stop, {len(R.yields)} precedenze, {len(R.crossings)} passaggi a livello')
 
     starts = np.array(R.way_start, dtype=np.int64)
     way_of = np.repeat(np.arange(NW), np.diff(starts))
