@@ -1520,22 +1520,28 @@ function startEdges(g, p, hdg) {
   const s = nearestNode(g, p);
   return s < 0 ? [] : g.adj[s].map(e => ({e, frac: 1}));
 }
-// destinazione: tutte le strade entro 250 m (non solo l'incrocio più vicino, che può essere in una zona chiusa
-// al traffico o raggiungibile solo a piedi). Il tratto finale a piedi conta come tempo (1,5 m/s), quindi A*
-// preferisce i punti vicini ma prende il primo davvero raggiungibile in auto.
+// destinazione: tutti i tratti di strada entro 250 m, ognuno col punto più vicino alla meta (anche a metà
+// isolato, non solo agli incroci, che su una via lunga possono stare a 60-70 m). Ci si ferma lì e il resto è a piedi,
+// ma camminare costa caro (WALK_PEN): il navigatore porta sulla via della meta anche se serve un giro più lungo,
+// e si ferma su un'altra strada solo se la via della meta non si raggiunge in auto (zona pedonale, divieti).
+const WALK_FREE = 15, WALK_PEN = 3;   // primi 15 m a piedi al passo (1,5 m/s), poi 3 s in più per ogni metro
+const walkPen = d => d / 1.5 + Math.max(0, d - WALK_FREE) * WALK_PEN;
 function destGoals(g, p) {
-  const ci = Math.floor(p[0]*200), cj = Math.floor(p[1]*200), c = [];
+  const ci = Math.floor(p[0]*200), cj = Math.floor(p[1]*200), c = [], seen = new Set();
   for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++)
-    for (const v of g.grid.get(i + '_' + j) || []) {
-      if (!g.inc[v].length) continue;
-      const d = dist(p, [g.lat[v], g.lon[v]]); if (d < 250) c.push([v, d]);
+    for (const v of g.grid.get(i + '_' + j) || []) for (const e of g.inc[v]) {
+      if (seen.has(e)) continue; seen.add(e);
+      const a = g.efrom[e];
+      if (dist(p, [g.lat[v], g.lon[v]]) > 250 + g.elen[e] && dist(p, [g.lat[a], g.lon[a]]) > 250 + g.elen[e]) continue;
+      const r = segDist(p, [g.lat[a], g.lon[a]], [g.lat[v], g.lon[v]]);
+      if (r.d < 250) c.push({e, t: r.t, d: r.d});
     }
-  c.sort((a, b) => a[1] - b[1]);
-  const goals = new Map(c.slice(0, 40).map(([v, d]) => [v, d / 1.5]));
-  if (!goals.size) { const v = nearestNode(g, p); if (v >= 0) goals.set(v, 0); }
-  return {p, goals};
+  // edges: tratto → {t: dove fermarsi (0 = inizio, 1 = fine), d: metri a piedi, pen: secondi a piedi per A*}
+  const edges = new Map(c.map(x => [x.e, {t: x.t, d: x.d, pen: walkPen(x.d)}]));
+  if (!edges.size) { const v = nearestNode(g, p); if (v >= 0) for (const e of g.inc[v]) edges.set(e, {t: 1, d: dist(p, [g.lat[v], g.lon[v]]), pen: 0}); }
+  return {p, edges};
 }
-const normTarget = (g, t) => typeof t === 'number' ? {p: [g.lat[t], g.lon[t]], goals: new Map([[t, 0]])} : t;
+const normTarget = (g, t) => typeof t === 'number' ? {p: [g.lat[t], g.lon[t]], edges: new Map(g.inc[t].map(e => [e, {t: 1, d: 0, pen: 0}]))} : t;
 function nearestNode(g, p) {
   const ci = Math.floor(p[0]*200), cj = Math.floor(p[1]*200);
   let best = -1, bd = Infinity;
@@ -1643,9 +1649,11 @@ const edgeTime = (g, e) => g.elen[e] / (g.espd[e] * (g.fac[e] || 1));
 // tempo stimato (velocità per tipo di strada, vedi wayKmh). Servono solo a misurare le scorciatoie proposte.
 const MINOR_HW = new Set(['residential', 'unclassified', 'living_street']);
 // tempo reale di un percorso (strade col traffico + svolte)
-function pathTime(g, path, frac0 = 1) {
+// frac0: parte del primo tratto ancora da fare; endT: fin dove si fa l'ultimo (ci si ferma a metà, davanti alla meta)
+function pathTime(g, path, frac0 = 1, endT = 1) {
   let t = 0;
   path.forEach((e, i) => { t += edgeTime(g, e) * (i ? 1 : frac0) + (i ? turnCost(g, path[i - 1], e) : 0); });
+  if (path.length) t -= edgeTime(g, path[path.length - 1]) * (1 - endT);
   return t;
 }
 // ZTL attive (e strade chiuse a orario): entrare costa un'ora in più, così A* le evita se c'è un'altra strada
@@ -1653,7 +1661,7 @@ function pathTime(g, path, frac0 = 1) {
 // L'ora che conta è quella in cui arrivi su quella strada: partenza + tempo stimato fin lì.
 const ZTL_PEN = 3600;
 function astarSearch(g, starts, target, mode = 'normal') {
-  const T = normTarget(g, target), finPrev = new Map(), frac0 = new Map();
+  const T = normTarget(g, target), fin = [], frac0 = new Map();
   const cost = e => edgeTime(g, e);
   const E = g.efrom.length, G = new Float64Array(E).fill(Infinity), P = new Int32Array(E).fill(-1), closed = new Uint8Array(E);
   const t0 = Date.now(), RT = new Float64Array(E), Z = new Uint8Array(E);   // RT: secondi veri fino alla fine dell'arco; Z: arco in ZTL attiva
@@ -1668,22 +1676,26 @@ function astarSearch(g, starts, target, mode = 'normal') {
   const pop = () => { const top = hv[0], lv = hv.pop(), lk = hk.pop(); if (hv.length) { let i = 0;
       for (;;) { let c = 2*i + 1; if (c >= hv.length) break; if (c + 1 < hv.length && hk[c+1] < hk[c]) c++; if (hk[c] >= lk) break; hv[i] = hv[c]; hk[i] = hk[c]; i = c; }
       hv[i] = lv; hk[i] = lk; } return top; };
-  for (const {e, frac} of starts) if (ok(e)) { const c = cost(e) * frac; if (c < G[e]) { G[e] = c; RT[e] = edgeTime(g, e) * frac; Z[e] = ztlOn(e, 0) ? 1 : 0; frac0.set(e, frac); push(e, c + h(g.eto[e])); } }
+  // arrivo: appena un tratto vicino alla meta viene raggiunto, in coda va anche "fermarsi lì davanti e scendere"
+  // (codice negativo -(k+1) → fin[k]); costo = fino al punto del tratto più vicino alla meta + il pezzo a piedi
+  const finish = (e, pred, c) => { const q = T.edges.get(e); if (!q) return;
+    const k = c - cost(e) * (1 - q.t);
+    if (pred < 0 && q.t < 1 - frac0.get(e)) return;          // la meta è dietro di te su questa strada: serve un giro
+    fin.push({e, pred, t: q.t, k}); push(-fin.length, k + q.pen); };
+  for (const {e, frac} of starts) if (ok(e)) { const c = cost(e) * frac; if (c < G[e]) { G[e] = c; RT[e] = edgeTime(g, e) * frac; Z[e] = ztlOn(e, 0) ? 1 : 0; frac0.set(e, frac); push(e, c + h(g.eto[e])); finish(e, -1, c); } }
   // la ricerca avanza a passi: step(max) espande al massimo "max" archi e annota quelli chiusi in "fresh"
   const S = {visited: 0, done: false, last: -1, end: -1, fresh: [], P, g,
     step(max) {
       while (max-- > 0 && hv.length) {
         const e = pop();
-        if (e < 0) { S.end = finPrev.get(-e - 1); S.last = S.end; S.done = true; return true; }   // arrivato: il resto è a piedi
+        if (e < 0) { S.fin = fin[-e - 1]; S.end = S.fin.e; P[S.end] = S.fin.pred; S.last = S.end; S.done = true; return true; }   // arrivato: il resto è a piedi
         if (closed[e]) continue; closed[e] = 1; S.visited++; S.last = e; S.fresh.push(e);
         const v = g.eto[e];
-        const pen = T.goals.get(v);
-        if (pen !== undefined && !finPrev.has(v)) { finPrev.set(v, e); push(-(v + 1), G[e] + pen); }
         for (const e2 of g.adj[v]) {
           if (closed[e2] || !ok(e2) || !canTurn(g, e, e2)) continue;
           const tc = turnCost(g, e, e2), z = ztlOn(e2, RT[e] + tc) ? 1 : 0;
           const nd = G[e] + tc + cost(e2) + (z && !Z[e] ? ZTL_PEN : 0);
-          if (nd < G[e2]) { G[e2] = nd; P[e2] = e; RT[e2] = RT[e] + tc + edgeTime(g, e2); Z[e2] = z; push(e2, nd + h(g.eto[e2])); }
+          if (nd < G[e2]) { G[e2] = nd; P[e2] = e; RT[e2] = RT[e] + tc + edgeTime(g, e2); Z[e2] = z; push(e2, nd + h(g.eto[e2])); finish(e2, e, nd); }
         }
       }
       if (!hv.length) S.done = true;
@@ -1691,15 +1703,16 @@ function astarSearch(g, starts, target, mode = 'normal') {
     },
     result() {
       if (S.end < 0) return null;
-      const path = []; for (let e = S.end; e >= 0; e = P[e]) path.push(e);
+      const F = S.fin, path = [F.e]; for (let e = F.pred; e >= 0; e = P[e]) path.push(e);
       path.reverse();
       // area esplorata (serve all'animazione per inquadrarla tutta)
       let a0 = 90, a1 = -90, o0 = 180, o1 = -180;
       for (let e = 0; e < E; e++) if (closed[e]) { const v = g.eto[e], la = g.lat[v], lo = g.lon[v];
         if (la < a0) a0 = la; if (la > a1) a1 = la; if (lo < o0) o0 = lo; if (lo > o1) o1 = lo; }
       // real: secondi veri, compreso il tratto finale a piedi
-      const real = pathTime(g, path, frac0.get(path[0]) ?? 1) + (T.goals.get(g.eto[S.end]) || 0);
-      return {path, time: G[S.end], real, mode, visited: S.visited, bbox: [[o0, a0], [o1, a1]]};
+      const q = T.edges.get(F.e);
+      const real = pathTime(g, path, frac0.get(path[0]) ?? 1, F.t) + q.d / 1.5;
+      return {path, endT: F.t, walk: q.d, time: F.k + q.pen, real, mode, visited: S.visited, bbox: [[o0, a0], [o1, a1]]};
     }};
   return S;
 }
@@ -1941,7 +1954,7 @@ async function planRoute(dest, reroute = false, mode = 'normal') {
     else prog.set('traffic', 'done', 'aggiornato da poco');
     const moving = fix.speed != null && fix.speed > 2 && fix.hdg != null;
     const starts = startEdges(graph, from, moving ? fix.hdg : null), t = destGoals(graph, dest.p);
-    if (!starts.length || !t.goals.size) { prog.set('astar', 'err', 'nessuna strada vicina'); throw new Error('nessuna strada vicina'); }
+    if (!starts.length || !t.edges.size) { prog.set('astar', 'err', 'nessuna strada vicina'); throw new Error('nessuna strada vicina'); }
     const res = await astarAsync(graph, starts, t, mode);
     if (!res || !res.path.length) throw new Error('percorso non trovato');
     await new Promise(r => setTimeout(r, reroute ? 0 : 350));   // un attimo per vedere tutte le fasi completate
@@ -1970,16 +1983,25 @@ async function planRoute(dest, reroute = false, mode = 'normal') {
     else { toast('Errore: ' + e.message, 5000); if (!reroute) speak('Non riesco a calcolare il percorso.'); }
   } finally { busy = false; }
 }
+// tempo stimato cumulato a fine di ogni tratto: strada (con traffico) + costo della svolta per entrarci;
+// l'ultimo tratto conta solo fino al punto davanti alla meta
+function routeTimes(g, path, endT = 1) {
+  const ct = [0];
+  path.forEach((e, i) => ct.push(ct[i] + edgeTime(g, e) * (i === path.length - 1 ? endT : 1) + (i ? turnCost(g, path[i - 1], e) : 0)));
+  return ct;
+}
 function startNav(dest, res) {
-  const g = graph, pts = [[g.lat[g.efrom[res.path[0]]], g.lon[g.efrom[res.path[0]]]]], cum = [0], ct = [0];
+  const g = graph, pts = [[g.lat[g.efrom[res.path[0]]], g.lon[g.efrom[res.path[0]]]]], cum = [0];
+  const endT = res.endT ?? 1, n = res.path.length;
   res.path.forEach((e, i) => {
-    const v = g.eto[e]; pts.push([g.lat[v], g.lon[v]]);
-    cum.push(cum[cum.length-1] + g.elen[e]);
-    // tempo stimato: strada (con traffico) + costo della svolta per entrarci
-    ct.push(ct[ct.length-1] + edgeTime(g, e) + (i ? turnCost(g, res.path[i-1], e) : 0));
+    const a = g.efrom[e], v = g.eto[e], f = i === n - 1 ? endT : 1;
+    // l'ultimo tratto finisce davanti alla meta (anche a metà strada), non all'incrocio dopo
+    pts.push([g.lat[a] + (g.lat[v] - g.lat[a]) * f, g.lon[a] + (g.lon[v] - g.lon[a]) * f]);
+    cum.push(cum[cum.length-1] + g.elen[e] * f);
   });
+  const ct = routeTimes(g, res.path, endT);
   hideShortcut();
-  nav = {dest, pts, cum, ct, path: res.path, mode: res.mode || 'normal', total: cum[cum.length-1], man: buildManeuvers(g, res.path, cum), k: 1, seg: 0, s: 0, off: 0, lastRoute: Date.now(),
+  nav = {dest, pts, cum, ct, path: res.path, endT, mode: res.mode || 'normal', total: cum[cum.length-1], man: buildManeuvers(g, res.path, cum), k: 1, seg: 0, s: 0, off: 0, lastRoute: Date.now(),
          // per ogni tratto: livello di traffico (h coda, s rallentato) e limite di velocità della strada
          cls: res.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : ''),
          lim: res.path.map(e => g.ways[g.eway[e]].limit), drawnSeg: -1,
@@ -2033,9 +2055,8 @@ async function refreshTrafficNav() {
   try {
     await loadTraffic(graph);
     if (nav !== old) return;
-    const g = graph, ct = [0];
-    nav.path.forEach((e, i) => ct.push(ct[ct.length - 1] + edgeTime(g, e) + (i ? turnCost(g, nav.path[i - 1], e) : 0)));
-    nav.ct = ct;
+    const g = graph;
+    nav.ct = routeTimes(g, nav.path, nav.endT);
     nav.cls = nav.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : '');
     nav.delay = nav.path.map(e => g.elen[e] / (g.espd[e] * (g.fac[e] || 1)) - g.elen[e] / g.espd[e]);
     nav.stripS = -1e9;
@@ -2044,7 +2065,7 @@ async function refreshTrafficNav() {
     // percorso alternativo dalla posizione attuale
     const moving = fix.speed != null && fix.speed > 2 && fix.hdg != null;
     const starts = startEdges(g, fix.p, moving ? fix.hdg : null), t = destGoals(g, nav.dest.p);
-    if (!starts.length || !t.goals.size) return;
+    if (!starts.length || !t.edges.size) return;
     const res = await astarAsync(g, starts, t);
     if (nav !== old || !res) return;
     const gain = remaining - res.real;
@@ -2108,7 +2129,7 @@ async function checkShortcut() {
   try {
     const moving = v > 2 && fix.hdg != null;
     const starts = startEdges(g, from, moving ? fix.hdg : null), t = destGoals(g, nav.dest.p);
-    if (!starts.length || !t.goals.size) return;
+    if (!starts.length || !t.edges.size) return;
     const o = shortcutWorth(g, await astarQuiet(g, starts, t, 'shortcut'), remaining);
     if (!o || nav !== old) return;
     if (o.ahead < Math.max(150, v * 10)) return;        // la deviazione è troppo vicina per decidere con calma
@@ -2142,7 +2163,7 @@ async function takeShortcut() {
     try {
       const moving = (fix.speed || 0) > 2 && fix.hdg != null;
       const starts = startEdges(g, fix.p, moving ? fix.hdg : null), t = destGoals(g, nav.dest.p);
-      res = starts.length && t.goals.size ? await astarQuiet(g, starts, t, 'shortcut') : null;
+      res = starts.length && t.edges.size ? await astarQuiet(g, starts, t, 'shortcut') : null;
     } catch (_) { res = null; } finally { busy = false; }
     if (nav !== old) return hideShortcut();
     const ok = res && remainingTime() - res.real > 30;
