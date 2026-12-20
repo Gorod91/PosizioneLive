@@ -65,7 +65,7 @@ body.nav #eta{display:block}
 #info{font-size:14px;opacity:.7}
 #btns{display:flex;gap:9px;flex-wrap:wrap;justify-content:flex-end}
 #btns button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:60px;font-size:18px}
-#btns svg,#quick svg{width:23px;height:23px;fill:currentColor;flex:none}
+#btns svg{width:23px;height:23px;fill:currentColor;flex:none}
 .place{background:var(--blue)}
 .place.unset{background:var(--btn);opacity:.8}
 #btns #stop{display:none}
@@ -250,12 +250,6 @@ body.nav .favmk{display:none}
 #chips svg{width:21px;height:21px;fill:currentColor}
 #chips button.unset{opacity:.55;font-weight:500}
 #shint{margin:0;opacity:.55;font-size:14px;text-align:center}
-#quick{display:flex;gap:14px;max-width:calc(100vw - 55px);overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:2px 0}
-#quick::-webkit-scrollbar{display:none}
-#quick>:first-child{margin-left:auto}#quick>:last-child{margin-right:auto}
-#quick button{display:flex;align-items:center;gap:9px;height:74px;font-size:23px;padding:0 30px;flex:none;white-space:nowrap}
-#quick.many button{height:64px;font-size:21px;padding:0 23px}
-#quick button.unset{display:none}
 @media (prefers-reduced-motion:reduce){#sheet,#sheet.open,#prefs,#prefs.open{transition:none}}
 #sbar{display:flex;gap:9px}
 #q{flex:1;font:18px Figtree,system-ui,sans-serif;background:#1d232d;color:#fff;border:0;border-radius:16px;padding:0 16px;min-height:55px;-webkit-user-select:text;user-select:text}
@@ -333,11 +327,65 @@ label.row{cursor:pointer}
 .keyrow .st{font-size:15px;opacity:.7}
 .keyrow .st.ok{color:#3ddc84;opacity:1}
 
-#start{position:fixed;inset:0;display:grid;place-content:center;gap:18px;text-align:center;padding:28px;background:var(--bg);z-index:8}
-#start h1{font-size:51px;line-height:1.05;margin:0;font-weight:800}
-#start p{margin:0 auto;max-width:34ch;opacity:.75}
-#go{height:60px;font-size:20px;background:var(--btn);padding:0 30px;justify-self:center}
-#err{color:#ff8a80;font-size:16px;max-width:34ch}
+/* ---- pannello in basso (come Waze): cerca, preferiti, recenti ---- */
+#dock{display:none;flex-direction:column;position:fixed;left:0;right:0;bottom:0;z-index:3;background:var(--panel);border-radius:23px 23px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.35);
+  padding:0 calc(14px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));touch-action:pan-x}
+body:not(.nav) #dock{display:flex}
+body:not(.nav) #btns{display:none}
+#dock.big{height:calc(100% - 96px - env(safe-area-inset-top))}
+@media (orientation:portrait){body.dockbig #fab,body.dockbig #recenter,body.dockbig #hud{visibility:hidden}}
+#dgrip{display:block;width:100%;min-height:26px;padding:0;background:none;flex:none}
+#dgrip i{display:block;width:44px;height:5px;border-radius:3px;background:#ffffff40;margin:0 auto}
+#dsearch{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;border-radius:28px;background:#1d232d;font-weight:500;font-size:19px;padding:0 18px;flex:none;text-align:left}
+#dsearch span{opacity:.6}
+#dsearch svg{width:24px;height:24px;fill:currentColor;opacity:.7;flex:none}
+#dfavs{display:flex;gap:9px;margin:12px -14px 0;padding:0 14px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;flex:none}
+#dfavs::-webkit-scrollbar{display:none}
+#dfavs button{display:flex;align-items:center;gap:9px;min-height:52px;font-size:18px;padding:0 18px;border-radius:16px;flex:none;white-space:nowrap;max-width:62vw;overflow:hidden;text-overflow:ellipsis;background:none;border:1.5px solid #ffffff2e}
+#dfavs svg{width:23px;height:23px;fill:#5b9bff;flex:none}
+#dfavs button.unset{opacity:.6;font-weight:500}
+#dfavs button.unset svg{fill:currentColor}
+#dfavs button.add{padding:0 16px;font-size:26px;font-weight:500;color:#7fb0ff}
+#drec{margin-top:6px;overflow:hidden;min-height:0}
+#dock.big #drec{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+#drec .hdr{margin:9px 2px 0}
+#drec .resrow{border-top:1px solid #232a35}
+#drec .hdr+.resrow{border-top:0}
+#drec .clk{flex:none;width:26px;height:26px;margin:0 2px 0 4px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.7}
+#drec .res{padding:9px 7px;min-height:62px}
+#drec .res b,#drec .res small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* chiuso: si vedono i primi 2 recenti (1 sugli schermi bassi); allargato: tutti, a scorrimento */
+#dock:not(.big) #drec .resrow:nth-of-type(n+3){display:none}
+@media (max-height:720px){#dock:not(.big) #drec .resrow:nth-of-type(n+2){display:none}}
+#drec .none{opacity:.55;font-size:15px;padding:12px 4px}
+@media (orientation:portrait){
+  /* fuori dalla guida la barra in basso lascia posto al pannello: resta solo la velocità, tonda, sopra il pannello a sinistra */
+  body:not(.nav) #hud{left:calc(14px + env(safe-area-inset-left));right:auto;bottom:calc(var(--dockh,300px) + 12px);padding:0;background:none;pointer-events:none;z-index:2}
+  body:not(.nav) #mid{display:none}
+  body:not(.nav) #spdbox{width:72px;height:72px;border-radius:50%;background:var(--panel);display:grid;place-content:center;box-shadow:0 4px 14px rgba(0,0,0,.4);border:3px solid #2a313d}
+  body:not(.nav) #spd{font-size:30px}
+  body:not(.nav) #unit{font-size:12px;margin-top:-2px}
+  body:not(.nav) #recenter{bottom:calc(var(--dockh,300px) + 12px)}
+  body:not(.nav) #gps{bottom:calc(var(--dockh,300px) + 96px)}
+  body:not(.nav) #ask{bottom:calc(var(--dockh,300px) + 12px)}
+  body:not(.nav) .maplibregl-ctrl-bottom-right{bottom:var(--dockh,300px)}
+  /* tasti tondi: nello spazio sopra il pannello, lasciando posto a Ricentra */
+  body:not(.nav) #fab{--av:calc(100vh - var(--dockh,300px) - 92px - env(safe-area-inset-top));--fb:clamp(38px,calc(var(--av) / 6 - 10px),55px);top:calc(env(safe-area-inset-top) + 12px + var(--av) / 2)}
+}
+@media (orientation:landscape){
+  /* in orizzontale il pannello è la colonna di sinistra */
+  #dock{position:static;flex:1;min-height:0;border-radius:0;box-shadow:none;background:none;padding:0;touch-action:auto}
+  #dock.big{height:auto}
+  #dgrip{display:none}
+  #dsearch{min-height:52px;font-size:18px;padding:0 14px;position:sticky;top:0;z-index:1;box-shadow:0 0 0 6px var(--panel)}
+  #dfavs{flex-wrap:wrap;overflow:visible;margin:10px 0 0;padding:0;gap:7px}
+  #dfavs button{min-height:46px;font-size:16px;padding:0 12px;border-radius:14px;max-width:100%}
+  /* sotto la ricerca, preferiti e recenti scorrono insieme */
+  #dock{overflow-y:auto;-webkit-overflow-scrolling:touch}
+  #drec,#dock.big #drec{flex:none;overflow:visible}
+  #dock:not(.big) #drec .resrow:nth-of-type(n){display:flex}
+  body:not(.nav) #hud{flex:0 0 auto}
+}
 .maplibregl-ctrl-attrib{font-size:12px}
 .maplibregl-ctrl-bottom-right{bottom:calc(83px + env(safe-area-inset-bottom))}
 @media (orientation:landscape){.maplibregl-ctrl-bottom-right{bottom:0}}
@@ -358,11 +406,15 @@ label.row{cursor:pointer}
     <div id="spdrow"><div id="spdbox"><div id="spd">–</div><div id="unit">km/h</div></div><div id="limit" aria-label="Limite di velocità"></div></div>
     <div id="mid"><div id="eta"></div><div id="info">In attesa del GPS…</div></div>
     <div id="btns">
-      <button id="home" class="place"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/></svg>Casa</button>
-      <button id="work" class="place"><svg viewBox="0 0 24 24"><path d="M9 4h6v3h6v13H3V7h6zm2 3h2V6h-2z"/></svg>Lavoro</button>
-      <button id="dest"><svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>Cerca</button>
       <button id="stop" class="stop">Termina</button>
     </div>
+  </div>
+  <!-- pannello in basso come Waze: ricerca, preferiti, recenti (fuori dalla guida) -->
+  <div id="dock">
+    <button id="dgrip" aria-label="Allarga o riduci il pannello"><i></i></button>
+    <button id="dsearch"><svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg><span>Dove andiamo?</span></button>
+    <div id="dfavs"></div>
+    <div id="drec"></div>
   </div>
 </div>
 
@@ -412,7 +464,7 @@ label.row{cursor:pointer}
 </div>
 
 <div id="sheet">
-  <div id="sbar"><input id="q" type="search" placeholder="Cerca indirizzo o luogo" autocomplete="off" enterkeyhint="search"><button id="close">Chiudi</button></div>
+  <div id="sbar"><input id="q" type="search" placeholder="Dove andiamo?" autocomplete="off" enterkeyhint="search"><button id="close">Chiudi</button></div>
   <div id="setting-for"></div>
   <div id="chips"></div>
   <div id="results"></div>
@@ -461,13 +513,6 @@ label.row{cursor:pointer}
   </div>
 </div>
 
-<div id="start">
-  <h1>Navigatore</h1>
-  <p>Percorso calcolato sul telefono con A*, sulle strade di OpenStreetMap e con il traffico in tempo reale di TomTom.</p>
-  <div id="quick"></div>
-  <button id="go">Apri la mappa</button>
-  <div id="err"></div>
-</div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
@@ -709,6 +754,7 @@ function initMap() {
   map.on('dragstart', stop); map.on('rotatestart', stop); map.on('pitchstart', stop); map.on('zoomstart', stop);
   // tasti tondi in guida: un tocco o un movimento della mappa li mostra per 5 s
   map.on('click', showCtl);
+  map.on('click', () => { if ($('dock').classList.contains('big')) dockBig(false); });
   map.on('dragstart', showCtl); map.on('rotatestart', e => e.originalEvent && showCtl()); map.on('zoomstart', e => e.originalEvent && showCtl());
   // qualsiasi tocco sullo schermo durante la guida mostra i tasti (anche Termina)
   addEventListener('pointerdown', showCtl, true);
@@ -1050,6 +1096,7 @@ function histGeo() {
     properties: {i, n: x.nav || 0, name: x.name || ''}, geometry: {type: 'Point', coordinates: [x.p[1], x.p[0]]}}))};
 }
 function drawHist() {
+  renderDock();
   const src = map && map.getSource('hist'); if (!src) return;
   src.setData(histGeo());
   const vis = nav ? 'none' : 'visible';
@@ -2550,7 +2597,7 @@ function onPos(p) {
     if (f.hdg == null && d > 3) f.hdg = bearing(fix.p, f.p);
   }
   fix = f;
-  if (!shown) { setTimeout(prefetchCommute, 8000); }
+  if (!shown) { setTimeout(prefetchCommute, 8000); setTimeout(renderDock, 0); }
   if (!shown) { shown = f.p.slice(); map.jumpTo({center:[f.p[1], f.p[0]], zoom:16}); camZoom = 16; }
   const kmh = (f.speed || 0) * 3.6;
   $('spd').textContent = kmh < 1 ? '0' : Math.round(kmh);
@@ -2562,7 +2609,7 @@ function onPos(p) {
 }
 function onErr(e) {
   const msg = e.code === 1 ? 'Permesso posizione negato: Impostazioni › Privacy › Localizzazione › Safari → "Durante l’uso" e "Posizione esatta".' : 'GPS non disponibile: ' + e.message;
-  $('info').textContent = msg; $('err').textContent = msg;
+  $('info').textContent = msg; toast(msg, e.code === 1 ? 0 : 6000);
 }
 function onOrient(e) {
   if (e.webkitCompassHeading != null) compass = e.webkitCompassHeading;
@@ -2765,15 +2812,13 @@ function renderFavs() {
     + (favAdding
       ? `<div class="row fadd"><input id="newfav" maxlength="24" placeholder="Nome, es. Palestra" enterkeyhint="next" autocomplete="off"><button class="on" data-addgo="1">Avanti</button><button data-addno="1">Annulla</button></div>`
       : `<div class="row fadd"><button class="addbtn" data-add="1">+ Aggiungi preferito</button></div>`);
-  for (const k of ['home','work']) $(k).classList.toggle('unset', !places[k]);
   // chip rapidi in Cerca: Casa e Lavoro sempre (se mancano li imposti da lì), gli altri solo se ci sono
   $('chips').innerHTML = ['home','work', ...extraKeys()].map(k =>
     `<button data-go="${k}"${places[k] ? '' : ' class="unset"'}>${placeIcon(k)}${esc(placeName(k))}</button>`).join('');
-  // schermata iniziale: solo i preferiti impostati
-  const ks = ['home','work', ...extraKeys()].filter(k => places[k]);
-  $('quick').innerHTML = ks.map(k => `<button class="place" data-go="${k}">${placeIcon(k)}${esc(placeName(k))}</button>`).join('');
-  $('quick').classList.toggle('many', ks.length > 3);
-  $('quick').style.display = ks.length ? '' : 'none';
+  // pannello in basso: Casa e Lavoro sempre, poi gli altri preferiti, poi + per aggiungerne uno
+  $('dfavs').innerHTML = ['home','work', ...extraKeys()].map(k =>
+    `<button data-go="${k}"${places[k] ? '' : ' class="unset"'}>${placeIcon(k)}${esc(placeName(k))}</button>`).join('')
+    + '<button class="add" data-add="1" aria-label="Aggiungi preferito">+</button>';
   drawFavs();
 }
 // preferiti sulla mappa: tondo con l'icona e il nome; tocco = "Navigare fino a …?". In guida spariscono (CSS body.nav)
@@ -2823,7 +2868,7 @@ function openSheet(mode = null) {
   $('chips').style.display = mode ? 'none' : '';
   $('setting-for').classList.toggle('on', !!mode);
   $('setting-for').innerHTML = mode ? `<span>Cerca l'indirizzo di ${esc(placeName(mode))}</span><button id="usehere">Posizione attuale</button>` : '';
-  $('q').placeholder = mode ? `Indirizzo di ${placeName(mode)}` : 'Cerca indirizzo o luogo';
+  $('q').placeholder = mode ? `Indirizzo di ${placeName(mode)}` : 'Dove andiamo?';
   renderFavs(); showHistory();
   // su iPhone la tastiera si apre solo se il campo prende il focus nello stesso istante del tocco:
   // quindi subito, non dopo l'animazione (prima il pannello va reso visibile, da qui la lettura di offsetHeight)
@@ -2875,36 +2920,90 @@ function askDest(x) {
   }).catch(() => {});
 }
 
+// ================= pannello in basso (come Waze) =================
+function renderDock() {
+  const CLOCK = '<svg class="clk" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3 3.5V8h4.5M12 7.5V12l3 2"/></svg>';
+  const near = fix ? fix.p : null;
+  $('drec').innerHTML = history.length
+    ? '<h4 class="hdr">Recenti</h4>' + history.map((x, i) => `<div class="resrow">${CLOCK}`
+      + `<button class="res" data-i="${i}"><b>${esc(x.name || 'Senza nome')}</b><small>${esc(x.sub || '')}${near ? ' · ' + fmtDist(dist(near, x.p)) : ''}</small></button>`
+      + `<button class="resx" data-i="${i}" aria-label="Togli dalla cronologia"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).join('')
+    : '<div class="none">Le destinazioni che cerchi compaiono qui.</div>';
+}
+function dockBig(on) {
+  $('dock').classList.toggle('big', on); document.body.classList.toggle('dockbig', on);
+  if (!on) $('drec').scrollTop = 0;
+}
+// altezza del pannello chiuso: serve a mettere velocità, Ricentra e tasti tondi sopra di lui
+function placeDock() {
+  const d = $('dock'), port = innerWidth <= innerHeight;
+  if (d.classList.contains('big')) return;
+  document.documentElement.style.setProperty('--dockh', port && d.offsetHeight ? d.offsetHeight + 'px' : '');
+}
+if (window.ResizeObserver) new ResizeObserver(placeDock).observe($('dock'));
+addEventListener('resize', placeDock);
+// trascinare il pannello: su = allarga, giù = riduci (solo se la lista è già in cima)
+{
+  let y0 = null, x0 = 0, listTop = true, swallow = 0;
+  $('dock').addEventListener('touchstart', e => { const t = e.touches[0]; y0 = t.clientY; x0 = t.clientX; listTop = $('drec').scrollTop <= 0 || !e.target.closest('#drec'); }, {passive: true});
+  $('dock').addEventListener('touchend', e => {
+    if (y0 == null || innerWidth > innerHeight) return;
+    const t = e.changedTouches[0], dy = t.clientY - y0, dx = t.clientX - x0; y0 = null;
+    if (Math.abs(dy) < 36 || Math.abs(dy) < Math.abs(dx) * 1.5) return;
+    const big = $('dock').classList.contains('big');
+    if (dy < 0 && !big) { dockBig(true); swallow = performance.now(); }
+    else if (dy > 0 && big && listTop) { dockBig(false); swallow = performance.now(); }
+  }, {passive: true});
+  // il tocco che chiude il trascinamento non deve anche premere un posto
+  $('dock').addEventListener('click', e => { if (performance.now() - swallow < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
+$('dgrip').addEventListener('click', () => dockBig(!$('dock').classList.contains('big')));
+$('dsearch').addEventListener('click', () => { dockBig(false); openSheet(); });
+$('dfavs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.add) { favAdding = true; favEdit = null; openPrefs(); try { $('newfav').focus(); } catch (_) {} return; }
+  const k = b.dataset.go; dockBig(false);
+  if (places[k]) goPlace(k); else openSheet(k);
+});
+$('drec').addEventListener('click', e => {
+  const x = e.target.closest('.resx'); if (x) { removeHist(history[+x.dataset.i]); return; }
+  const b = e.target.closest('.res'); if (b) { dockBig(false); chooseDest(history[+b.dataset.i]); }
+});
+
 // ================= schermo acceso =================
 async function keepAwake() { try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch (_) {} }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
 
 // ================= eventi =================
 let booted = false;
-async function boot(kind) {
-  if (!window.isSecureContext) { $('err').textContent = 'Apri la pagina da un indirizzo https://, altrimenti iOS blocca il GPS.'; return; }
-  if (!('geolocation' in navigator)) { $('err').textContent = 'Geolocalizzazione non supportata.'; return; }
-  if (kind) goPlace(kind);
-  if (booted) return; booted = true;
+// niente pagina iniziale: la mappa parte subito. Bussola, voce e schermo acceso su iPhone vogliono un tocco:
+// si sbloccano al primo tocco, ovunque sia
+let orientOn = false;
+async function askOrient() {
+  if (orientOn) return;
   try {
     if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
-      if (await DeviceOrientationEvent.requestPermission() === 'granted') addEventListener('deviceorientation', onOrient, true);
-    } else addEventListener('deviceorientationabsolute', onOrient, true);
+      if (await DeviceOrientationEvent.requestPermission() === 'granted') { addEventListener('deviceorientation', onOrient, true); orientOn = true; }
+    } else { addEventListener('deviceorientationabsolute', onOrient, true); orientOn = true; }
   } catch (_) {}
-  // sblocca la voce su iOS (serve un tocco)
+}
+function unlockByTouch() {
+  removeEventListener('touchend', unlockByTouch, true); removeEventListener('click', unlockByTouch, true);
+  askOrient(); keepAwake();
   if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
+}
+addEventListener('touchend', unlockByTouch, true); addEventListener('click', unlockByTouch, true);
+function boot() {
+  if (booted) return; booted = true;
+  if (!window.isSecureContext) { toast('Apri la pagina da un indirizzo https://, altrimenti iOS blocca il GPS.', 0); return; }
+  if (!('geolocation' in navigator)) { toast('Geolocalizzazione non supportata.', 0); return; }
+  if (!(typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission)) askOrient();
   navigator.geolocation.watchPosition(onPos, onErr, {enableHighAccuracy:true, maximumAge:0, timeout:20000});
   keepAwake();
   stradeIndice();                                                    // elenco dei riquadri pronti, in anticipo
   loadZtlGeo().then(drawZtl);                                        // perimetri delle ZTL per la mappa
-  $('start').style.display = 'none';
   requestAnimationFrame(t => { lastFrame = t; frame(t); });
 }
-$('go').addEventListener('click', () => boot());
-$('quick').addEventListener('click', e => { const b = e.target.closest('button[data-go]'); if (b) boot(b.dataset.go); });
-$('home').addEventListener('click', () => goPlace('home'));
-$('work').addEventListener('click', () => goPlace('work'));
-$('dest').addEventListener('click', () => openSheet());
 // il tocco che fa comparire Termina non deve anche premerlo
 $('stop').addEventListener('click', () => { if (performance.now() - ctlSince < 600) return; if (nav && fix && dist(fix.p, nav.dest.p) < 150) markNavigated(nav.dest); endNav('Navigazione terminata'); if ('speechSynthesis' in window) speechSynthesis.cancel(); });
 $('close').addEventListener('click', closeSheet);
@@ -3073,6 +3172,7 @@ function fixViewport() { try { window.scrollTo(0, 0); document.documentElement.s
 addEventListener('orientationchange', () => { setTimeout(fixViewport, 120); setTimeout(fixViewport, 600); });
 addEventListener('resize', () => setTimeout(fixViewport, 120));
 initMap();
+boot();
 // esposto solo per i test
 window.__nav = {stats, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
 }
