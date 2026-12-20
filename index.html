@@ -537,6 +537,7 @@ function speak(text) {
 // ================= stato posizione =================
 let fix = null, shown = null, shownHdg = 0, compass = null;
 let camBearing = 0, camPitch = 0, camZoom = 17;
+const RECENTER_ZOOM = 16; let recZoom = null;   // zoom fuori guida quando premi Ricentra
 // 3D e orientamento: due impostazioni separate, una per esplorare la mappa (di base 2D col nord in alto)
 // e una per la guida (di base 3D e ruotata); ognuna resta come l'ha lasciata l'utente, anche alla riapertura
 // inclinazione della vista 3D (gradi): 42 invece di 55, così le strade poco avanti non diventano minuscole
@@ -2615,6 +2616,10 @@ function frame(now) {
         const zt = navZoomTarget(fix.speed || 0, map.getContainer());
         // si allontana con calma, si avvicina un po' più svelto quando la svolta arriva
         camZoom += (zt - camZoom)*(1 - Math.exp(-dt/(zt < camZoom ? 2.5 : 1.2)));
+      } else if (recZoom != null) {
+        // fuori guida, dopo Ricentra: zoom morbido sulla tua posizione
+        camZoom += (recZoom - camZoom)*(1 - Math.exp(-dt/0.35));
+        if (Math.abs(recZoom - camZoom) < 0.01) { camZoom = recZoom; recZoom = null; }
       }
       const c = map.getContainer(), h = c.clientHeight, land = c.clientWidth > h;
       const side = $('side').getBoundingClientRect(), turn = $('turn').getBoundingClientRect(), hud = $('hud').getBoundingClientRect();
@@ -2642,7 +2647,7 @@ function recenter() {
   blendFrom = [c.lat, c.lng]; blend = 0;
   camPad = {top: p.top, bottom: p.bottom, left: p.left, right: p.right};
   camBearing = map.getBearing(); camPitch = map.getPitch(); camZoom = map.getZoom();
-  follow = true; $('recenter').classList.remove('show');
+  recZoom = null; follow = true; $('recenter').classList.remove('show');
 }
 // GPS assente o impreciso
 let gpsState = '';
@@ -2990,7 +2995,7 @@ $('askgo').addEventListener('click', () => { $('ask').style.display = 'none'; cl
 $('askno').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); pending = null; });
 $('askdel').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); if (pending) removeHist(pending); pending = null; });
 // Ricentra rimette la guida a schermo pulito: i tasti spariscono subito
-$('recenter').addEventListener('click', () => { recenter(); hideCtl(); });
+$('recenter').addEventListener('click', () => { recenter(); if (!nav) recZoom = RECENTER_ZOOM; hideCtl(); });
 $('overview').addEventListener('click', showOverview);
 $('arrok').addEventListener('click', () => $('arrive').classList.remove('show'));
 $('plancancel').addEventListener('click', () => prog.cancel());
