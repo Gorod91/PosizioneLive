@@ -734,6 +734,7 @@ function initMap() {
       paint:{'line-color':'#ffffff','line-width':['interpolate',['exponential',1.6],['zoom'],12,3.5,15,7,17,12.5,19,25]}});
     setTrafficLayer();
     addZtlLayers();
+    addIncLayers();
     addSignLayers();
     addHistLayers();
     drawFavs();
@@ -1492,7 +1493,7 @@ async function buildGraph(json, onp = () => {}, chk = () => prog.check()) {
     if (t.oneway === '-1') { fwd = false; back = true; }
     const w = g.ways.length;
     wayByOsm.set(el.id, w);
-    g.ways.push({id: el.id, name: t.name || '', ref: t.ref || '', hw, round, toll: t.toll === 'yes', limit: parseLimit(t.maxspeed), minor: MINOR_HW.has(hw),
+    g.ways.push({id: el.id, name: t.name || '', ref: t.ref || '', hw, round, toll: t.toll === 'yes', ow: !(fwd && back), limit: parseLimit(t.maxspeed), minor: MINOR_HW.has(hw),
                  ztl: t.ztl ? ztlRule(t.ztl) : null, zn: t.ztlz || ''});
     const sp = wayKmh(t) / 3.6;
     for (let i = 0; i < ns.length; i++) {
@@ -1651,8 +1652,108 @@ async function loadTraffic(g) {
   }
   g.trafficAt = Date.now();
   if (failed === tiles.length) { prog.set('traffic', 'err', `TomTom ha rifiutato (errore ${lastStatus})`); return false; }
-  prog.set('traffic', 'done', failed ? `parziale (${failed} riquadri mancanti)` : `${matched.toLocaleString('it')} tratti`);
+  prog.set('traffic', 'run', 'chiusure e lavori', {frac: .97});
+  const inc = await loadIncidents(g);
+  prog.set('traffic', 'done', (failed ? `parziale (${failed} riquadri mancanti)` : `${matched.toLocaleString('it')} tratti`) + (inc ? ` · ${inc} chiusure/lavori` : ''));
   return matched;
+}
+
+// ================= chiusure e lavori (TomTom Traffic Incidents) =================
+// Strade chiuse, corsie chiuse e lavori in corso segnalati adesso da TomTom (anche quelli per mercati,
+// manifestazioni, eventi: TomTom li dà come "strada chiusa" con la descrizione). Si scaricano insieme al traffico,
+// quindi al calcolo del percorso e ogni 3 minuti in guida. Una sola richiesta per ogni pezzo di 9.000 km²
+// dell'area del percorso (il limite di TomTom è 10.000), non per riquadro.
+// Strada chiusa: entrarci costa un'ora in più (come le ZTL), così A* la evita ma ci arriva se la meta è lì dentro.
+// Corsia chiusa e lavori: nessun costo in più (il rallentamento vero arriva già dal traffico), solo avviso e mappa.
+const INC_CAT = {7: 'Corsia chiusa', 8: 'Strada chiusa', 9: 'Lavori in corso'};
+const CLOSE_PEN = 3600;
+let incGeo = {type: 'FeatureCollection', features: []}, incClick = false;
+async function loadIncidents(g) {
+  const E = g.efrom.length;
+  g.eclosed = new Uint8Array(E); g.einc = new Int32Array(E).fill(-1); g.incs = [];
+  const [[s, w], [n, e]] = g.bbox, km2 = (n - s) * 111 * (e - w) * 111 * Math.cos((s + n) / 2 * D2R);
+  const k = Math.max(1, Math.ceil(Math.sqrt(km2 / 9000))), dy = (n - s) / k, dx = (e - w) / k;
+  const fields = '{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,events{description,code,iconCategory},startTime,endTime,from,to,length,roadNumbers}}}';
+  const all = new Map();
+  const one = async (bb) => {
+    try {
+      const r = await fetch(`https://api.tomtom.com/traffic/services/5/incidentDetails?key=${encodeURIComponent(ttKey)}&bbox=${bb}`
+        + `&fields=${encodeURIComponent(fields)}&language=it-IT&categoryFilter=7,8,9&timeValidityFilter=present`);
+      if (!r.ok) return;
+      for (const x of (await r.json()).incidents || []) all.set(x.properties?.id || JSON.stringify(x.geometry?.coordinates?.[0]), x);
+    } catch (_) {}
+  };
+  const boxes = [];
+  for (let i = 0; i < k; i++) for (let j = 0; j < k; j++)
+    boxes.push([w + j*dx, s + i*dy, w + (j+1)*dx, s + (i+1)*dy].map(v => v.toFixed(5)).join(','));
+  for (let i = 0; i < boxes.length; i += 4) await Promise.all(boxes.slice(i, i + 4).map(one));
+  // segmenti delle chiusure su una griglia di ~50 m, poi ogni arco del grafo cerca il più vicino nella sua direzione
+  const segs = [], grid = new Map(), feats = [];
+  for (const x of all.values()) {
+    const P = x.properties || {}, ev = P.events || [], geo = x.geometry;
+    const cat = ev.some(v => v.iconCategory === 8) || P.iconCategory === 8 ? 8 : P.iconCategory === 7 || ev.some(v => v.iconCategory === 7) ? 7 : 9;
+    const desc = [...new Set(ev.map(v => v.description).filter(Boolean))].join(', ');
+    const end = P.endTime ? new Date(P.endTime) : null;
+    const inc = {cat, closed: cat === 8, txt: INC_CAT[cat] + (desc && desc.toLowerCase() !== INC_CAT[cat].toLowerCase() ? ': ' + desc : ''),
+                 via: [P.from, P.to].filter(Boolean).join(' → '), end: end && !isNaN(end) ? end : null};
+    const id = g.incs.push(inc) - 1;
+    if (!geo) continue;
+    feats.push({type: 'Feature', geometry: geo, properties: {i: id, cat, txt: inc.txt}});
+    if (geo.type !== 'LineString') continue;
+    const c = geo.coordinates;
+    for (let q = 1; q < c.length; q++) {
+      const a = [c[q-1][1], c[q-1][0]], b = [c[q][1], c[q][0]];
+      const sg = {a, b, h: bearing(a, b), id}, si = segs.push(sg) - 1;
+      for (let la = Math.floor(Math.min(a[0], b[0])*2000); la <= Math.floor(Math.max(a[0], b[0])*2000); la++)
+        for (let lo = Math.floor(Math.min(a[1], b[1])*2000); lo <= Math.floor(Math.max(a[1], b[1])*2000); lo++) {
+          const key = la + '_' + lo; let l = grid.get(key); if (!l) grid.set(key, l = []); l.push(si); }
+    }
+  }
+  incGeo = {type: 'FeatureCollection', features: feats};
+  map?.getSource('inc')?.setData(incGeo);
+  if (!segs.length) return all.size;
+  for (let ed = 0; ed < E; ed++) {
+    if (!(ed & 8191)) await pause();
+    const u = g.efrom[ed], v = g.eto[ed], m = [(g.lat[u]+g.lat[v])/2, (g.lon[u]+g.lon[v])/2];
+    const ci = Math.floor(m[0]*2000), cj = Math.floor(m[1]*2000);
+    let best = -1, bd = 12;
+    for (let i = ci-1; i <= ci+1; i++) for (let j = cj-1; j <= cj+1; j++)
+      for (const si of grid.get(i + '_' + j) || []) {
+        const sg = segs[si], A = Math.abs(angDiff(g.ebr[ed], sg.h));
+        // stessa direzione; per una strada chiusa anche l'altro senso se la strada è a doppio senso
+        // (TomTom spesso dà una sola linea per la chiusura in entrambi i sensi)
+        if (!(A <= 35 || (A >= 145 && g.incs[sg.id].closed && !g.ways[g.eway[ed]].ow))) continue;
+        const d = segDist(m, sg.a, sg.b).d; if (d < bd) { bd = d; best = sg.id; }
+      }
+    if (best >= 0) { g.einc[ed] = best; if (g.incs[best].closed) g.eclosed[ed] = 1; }
+  }
+  return all.size;
+}
+// chiusure, corsie chiuse e lavori sul percorso: [{txt, closed, m (metri dall'inizio)}], una voce per segnalazione
+function incOnPath(g, path, cum) {
+  const out = [], seen = new Set();
+  if (!g.einc) return out;
+  path.forEach((e, i) => { const id = g.einc[e]; if (id < 0 || seen.has(id)) return; seen.add(id);
+    const x = g.incs[id]; out.push({txt: x.txt, closed: x.closed, cat: x.cat, m: cum[i]}); });
+  return out;
+}
+const incDate = d => d ? ` (fino al ${d.getDate()}/${d.getMonth() + 1}${d - Date.now() < 86400000 ? ' alle ' + d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0') : ''})` : '';
+function addIncLayers() {
+  map.addSource('inc', {type: 'geojson', data: incGeo});
+  const col = ['match', ['get', 'cat'], 8, '#c4161c', 7, '#ff8c00', '#e0a000'];
+  map.addLayer({id: 'inc-line', type: 'line', source: 'inc', filter: ['==', ['geometry-type'], 'LineString'], layout: {'line-join': 'round', 'line-cap': 'butt'},
+    paint: {'line-color': col, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 16, 6], 'line-dasharray': [1.5, 1]}}, 'route-casing');
+  map.addLayer({id: 'inc-dot', type: 'circle', source: 'inc', minzoom: 11,
+    filter: ['==', ['geometry-type'], 'Point'], paint: {'circle-radius': 6, 'circle-color': col, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2}});
+  map.addLayer({id: 'inc-label', type: 'symbol', source: 'inc', minzoom: 14,
+    layout: {'text-field': ['get', 'txt'], 'text-size': 11.5, 'text-font': ['Noto Sans Bold'], 'symbol-placement': 'line', 'text-max-angle': 30},
+    filter: ['==', ['geometry-type'], 'LineString'],
+    paint: {'text-color': col, 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}});
+  if (incClick) return; incClick = true;   // lo stile cambia (tema) ma i tocchi restano registrati
+  for (const id of ['inc-line', 'inc-dot']) map.on('click', id, ev => {
+    const f = ev.features && ev.features[0], x = f && graph?.incs?.[f.properties.i]; if (!x) return;
+    toast(x.txt + (x.via ? ' · ' + x.via : '') + incDate(x.end), 6000);
+  });
 }
 
 // ================= A* =================
@@ -1696,6 +1797,7 @@ function astarSearch(g, starts, target, mode = 'normal') {
   const cost = e => edgeTime(g, e);
   const E = g.efrom.length, G = new Float64Array(E).fill(Infinity), P = new Int32Array(E).fill(-1), closed = new Uint8Array(E);
   const t0 = Date.now(), RT = new Float64Array(E), Z = new Uint8Array(E);   // RT: secondi veri fino alla fine dell'arco; Z: arco in ZTL attiva
+  const CL = g.eclosed, C = new Uint8Array(E);   // C: arco in una strada chiusa (TomTom)
   const ztlOn = (e, sec) => { const w = g.ways[g.eway[e]]; return avoidZtl && w.ztl ? ztlActive(w.ztl, new Date(t0 + sec * 1000)) : false; };
   const tl = T.p[0], tlo = T.p[1], kx = Math.cos(tl*D2R)*D2R*R, ky = D2R*R, vmax = 140/3.6;
   const h = v => Math.hypot((g.lon[v]-tlo)*kx, (g.lat[v]-tl)*ky) / vmax * 0.98;
@@ -1713,7 +1815,7 @@ function astarSearch(g, starts, target, mode = 'normal') {
     const k = c - cost(e) * (1 - q.t);
     if (pred < 0 && q.t < 1 - frac0.get(e)) return;          // la meta è dietro di te su questa strada: serve un giro
     fin.push({e, pred, t: q.t, k}); push(-fin.length, k + q.pen); };
-  for (const {e, frac} of starts) if (ok(e)) { const c = cost(e) * frac; if (c < G[e]) { G[e] = c; RT[e] = edgeTime(g, e) * frac; Z[e] = ztlOn(e, 0) ? 1 : 0; frac0.set(e, frac); push(e, c + h(g.eto[e])); finish(e, -1, c); } }
+  for (const {e, frac} of starts) if (ok(e)) { const c = cost(e) * frac; if (c < G[e]) { G[e] = c; RT[e] = edgeTime(g, e) * frac; Z[e] = ztlOn(e, 0) ? 1 : 0; C[e] = CL ? CL[e] : 0; frac0.set(e, frac); push(e, c + h(g.eto[e])); finish(e, -1, c); } }
   // la ricerca avanza a passi: step(max) espande al massimo "max" archi e annota quelli chiusi in "fresh"
   const S = {visited: 0, done: false, last: -1, end: -1, fresh: [], P, g,
     step(max) {
@@ -1724,9 +1826,9 @@ function astarSearch(g, starts, target, mode = 'normal') {
         const v = g.eto[e];
         for (const e2 of g.adj[v]) {
           if (closed[e2] || !ok(e2) || !canTurn(g, e, e2)) continue;
-          const tc = turnCost(g, e, e2), z = ztlOn(e2, RT[e] + tc) ? 1 : 0;
-          const nd = G[e] + tc + cost(e2) + (z && !Z[e] ? ZTL_PEN : 0);
-          if (nd < G[e2]) { G[e2] = nd; P[e2] = e; RT[e2] = RT[e] + tc + edgeTime(g, e2); Z[e2] = z; push(e2, nd + h(g.eto[e2])); finish(e2, e, nd); }
+          const tc = turnCost(g, e, e2), z = ztlOn(e2, RT[e] + tc) ? 1 : 0, cl = CL ? CL[e2] : 0;
+          const nd = G[e] + tc + cost(e2) + (z && !Z[e] ? ZTL_PEN : 0) + (cl && !C[e] ? CLOSE_PEN : 0);
+          if (nd < G[e2]) { G[e2] = nd; P[e2] = e; RT[e2] = RT[e] + tc + edgeTime(g, e2); Z[e2] = z; C[e2] = cl; push(e2, nd + h(g.eto[e2])); finish(e2, e, nd); }
         }
       }
       if (!hv.length) S.done = true;
@@ -2005,9 +2107,13 @@ async function planRoute(dest, reroute = false, mode = 'normal') {
     // ZTL attive sul percorso (destinazione dentro una ZTL, o ZTL non evitate): avviso scritto e a voce
     const zt = ztlOnPath(graph, nav.path, nav.ct, nav.cum);
     const ztTxt = zt.length ? `Attenzione: il percorso entra in ${zt[0].nome.startsWith('ZTL') ? 'una ' + zt[0].nome : zt[0].nome}${zt[0].sconosciuto ? ' (orari non noti)' : ' attiva'} fra ${fmtDist(zt[0].m)}` : '';
-    toast(`${fmtTime(nav.ct[nav.ct.length-1])} · ${fmtDist(nav.total)}` + (ztTxt ? ' · ' + ztTxt : ''), ztTxt ? 7000 : 3000);
+    // chiusure e lavori sul percorso (una strada chiusa resta solo se non c'era altro modo di arrivare)
+    const ic = nav.incs[0], icTxt = ic ? `${ic.txt} fra ${fmtDist(ic.m)}` + (nav.incs.length > 1 ? ` (+${nav.incs.length - 1})` : '') : '';
+    const warn = [ztTxt, icTxt].filter(Boolean).join(' · ');
+    toast(`${fmtTime(nav.ct[nav.ct.length-1])} · ${fmtDist(nav.total)}` + (warn ? ' · ' + warn : ''), warn ? 7000 : 3000);
     speak((reroute ? 'Percorso ricalcolato.' : `Percorso calcolato: ${fmtTime(nav.ct[nav.ct.length-1]).replace('min', 'minuti').replace(' h ', ' ore e ')}. ${nav.man[0].text}.`)
-      + (ztTxt && !reroute ? ' ' + ztTxt.replace(/ZTL/g, 'zeta ti elle') + '.' : ''));
+      + (ztTxt && !reroute ? ' ' + ztTxt.replace(/ZTL/g, 'zeta ti elle') + '.' : '')
+      + (ic && ic.closed && !reroute ? ` Attenzione: strada chiusa sul percorso fra ${sayDist(ic.m)}.` : ''));
   } catch (e) {
     prog.close();
     if (prog.cancelled) toast('Calcolo annullato');
@@ -2032,7 +2138,7 @@ function startNav(dest, res) {
   });
   const ct = routeTimes(g, res.path, endT);
   hideShortcut();
-  nav = {dest, pts, cum, ct, path: res.path, endT, mode: res.mode || 'normal', total: cum[cum.length-1], man: buildManeuvers(g, res.path, cum), k: 1, seg: 0, s: 0, off: 0, lastRoute: Date.now(),
+  nav = {dest, pts, cum, ct, incs: incOnPath(g, res.path, cum), path: res.path, endT, mode: res.mode || 'normal', total: cum[cum.length-1], man: buildManeuvers(g, res.path, cum), k: 1, seg: 0, s: 0, off: 0, lastRoute: Date.now(),
          // per ogni tratto: livello di traffico (h coda, s rallentato) e limite di velocità della strada
          cls: res.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : ''),
          lim: res.path.map(e => g.ways[g.eway[e]].limit), drawnSeg: -1,
@@ -2088,6 +2194,7 @@ async function refreshTrafficNav() {
     if (nav !== old) return;
     const g = graph;
     nav.ct = routeTimes(g, nav.path, nav.endT);
+    { const said = new Set(nav.incs.filter(x => x.said).map(x => x.txt + x.m)); nav.incs = incOnPath(g, nav.path, nav.cum); for (const x of nav.incs) x.said = said.has(x.txt + x.m); }
     nav.cls = nav.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : '');
     nav.delay = nav.path.map(e => g.elen[e] / (g.espd[e] * (g.fac[e] || 1)) - g.elen[e] / g.espd[e]);
     nav.stripS = -1e9;
@@ -2412,6 +2519,13 @@ function navOnFix(f) {
     const name = nav.dest.name; speak('Sei arrivato a destinazione.'); stats.arrived(); markNavigated(nav.dest); endNav(); showArrived(name); return;
   }
   const far = v > 22 ? 1000 : v > 13 ? 500 : 250, near = Math.max(35, v * 7);
+  // corsia chiusa, lavori o strada chiusa più avanti sul percorso: una volta, a ~600 m (1,5 km in autostrada)
+  for (const x of nav.incs) {
+    const dd = x.m - nav.s;
+    if (x.said || dd < 0) continue;
+    if (dd <= (v > 22 ? 1500 : 600)) { x.said = true; speak(`Fra ${sayDist(Math.max(dd, 50))}, ${x.txt.split(':')[0].toLowerCase()}.`); toast(x.txt, 5000); return updateTurn(); }
+    break;
+  }
   if (!m.warned && d <= far && d > near * 2) { m.warned = true; speak(`Tra ${sayDist(d)}, ${m.text.charAt(0).toLowerCase() + m.text.slice(1)}.`); }
   if (!m.said && d <= near) {
     m.said = m.warned = true;
