@@ -1037,8 +1037,9 @@ function decodeStrade(u8) {
     for (let m = uv(); m--;) { const ty = ['node', 'way', 'relation'][uv()]; members.push({type: ty, ref: uv(), role: S[uv()]}); }
     els.push({type: 'relation', id, tags: t, members});
   }
-  // in fondo (riquadri preparati dal 20/12/2026): cartelli di stop e di dare precedenza
-  for (const hw of ['stop', 'give_way']) if (o < u8.length) for (let n = uv(), i = 0; n--;) { i += uv(); nodes[i].tags = {highway: hw}; }
+  // in fondo (riquadri preparati dal 20/12/2026): cartelli di stop e di dare precedenza, poi passaggi a livello
+  for (const [k, v] of [['highway', 'stop'], ['highway', 'give_way'], ['railway', 'level_crossing']])
+    if (o < u8.length) for (let n = uv(), i = 0; n--;) { i += uv(); nodes[i].tags = {...nodes[i].tags, [k]: v}; }
   return {elements: els};
 }
 
@@ -1155,6 +1156,7 @@ setInterval(drawZtl, 60000);
 // fuori dai riquadri del sito si vedono solo se il riquadro è già stato usato per un percorso.
 // In guida: solo quelli sul percorso, presi dalla rete stradale del percorso stesso (niente download).
 const SIGN_MINZ = 15, SIGN_HW = {traffic_signals: 'sig', stop: 'stop', give_way: 'gw'};
+const signType = t => t && (t.railway === 'level_crossing' ? 'lc' : SIGN_HW[t.highway]);
 const signTiles = new Map();   // riquadro → [[lon, lat, tipo]], gli ultimi usati
 let signKeys = '', signBusy = false, signAgain = false, signPath = null;
 function signIcons() {
@@ -1172,6 +1174,16 @@ function signIcons() {
     x.fillStyle = '#d7191f'; x.fill(); x.strokeStyle = '#ffffff'; x.lineWidth = 2; x.stroke();
     x.fillStyle = '#ffffff'; x.font = 'bold 8px -apple-system, Helvetica, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('STOP', 13, 13.5);
   }));
+  add('sgn-lc', mk(26, 26, x => {           // passaggio a livello: croce di Sant'Andrea bianca e rossa
+    x.lineCap = 'round';
+    for (const [a, b, c, d] of [[3, 3, 23, 23], [23, 3, 3, 23]]) {
+      x.strokeStyle = '#1a1e24'; x.lineWidth = 7.5; x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke();
+    }
+    for (const [a, b, c, d] of [[3, 3, 23, 23], [23, 3, 3, 23]]) {
+      x.strokeStyle = '#ffffff'; x.lineWidth = 5; x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke();
+      x.strokeStyle = '#d7191f'; x.setLineDash([3.2, 3.2]); x.lineDashOffset = -1.5; x.lineCap = 'butt'; x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke(); x.setLineDash([]); x.lineCap = 'round';
+    }
+  }));
   add('sgn-gw', mk(26, 24, x => {           // dare precedenza: triangolo a punta in giù, bordo rosso
     const tri = (m) => { x.beginPath(); x.moveTo(1 + m, 1 + m * .6); x.lineTo(25 - m, 1 + m * .6); x.lineTo(13, 23 - m * 1.2); x.closePath(); };
     x.lineJoin = 'round'; tri(0); x.fillStyle = '#ffffff'; x.fill();
@@ -1185,7 +1197,7 @@ function addSignLayers() {
   map.addLayer({id: 'signs', type: 'symbol', source: 'signs', minzoom: SIGN_MINZ,
     layout: {'icon-image': ['concat', 'sgn-', ['get', 't']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, .6, 17, .85, 19, 1.1],
              'icon-anchor': ['case', ['==', ['get', 't'], 'sig'], 'bottom', 'center'], 'icon-padding': 1,
-             'symbol-sort-key': ['match', ['get', 't'], 'sig', 0, 'stop', 1, 2]}}, 'arrow-casing');
+             'symbol-sort-key': ['match', ['get', 't'], 'lc', 0, 'sig', 1, 'stop', 2, 3]}}, 'arrow-casing');
   signKeys = ''; updateSigns();
 }
 function signGeo() {
@@ -1195,7 +1207,8 @@ function signGeo() {
     const seen = new Set();
     for (const e of nav.path) for (const v of [g.efrom[e], g.eto[e]]) {
       if (seen.has(v)) continue; seen.add(v);
-      if (g.sig[v]) pt(g.lon[v], g.lat[v], 'sig'); else if (g.yld[v]) pt(g.lon[v], g.lat[v], g.yld[v] === 1 ? 'stop' : 'gw');
+      const y = g.yld[v];
+      if (y === 3) pt(g.lon[v], g.lat[v], 'lc'); else if (g.sig[v]) pt(g.lon[v], g.lat[v], 'sig'); else if (y) pt(g.lon[v], g.lat[v], y === 1 ? 'stop' : 'gw');
     }
     return {type: 'FeatureCollection', features: f};
   }
@@ -1221,7 +1234,7 @@ async function signTile(k) {
   }
   if (!j) return;
   const out = [];
-  for (const el of j.elements) if (el.type === 'node' && el.tags && SIGN_HW[el.tags.highway]) out.push([el.lon, el.lat, SIGN_HW[el.tags.highway]]);
+  for (const el of j.elements) { const t = el.type === 'node' && signType(el.tags); if (t) out.push([el.lon, el.lat, t]); }
   signTiles.set(k, out);
   while (signTiles.size > 12) signTiles.delete(signTiles.keys().next().value);
 }
@@ -1448,11 +1461,12 @@ async function buildGraph(json, onp = () => {}, chk = () => prog.check()) {
   const els = json.elements, N = els.length;
   let tY = performance.now();
   const breathe = async (i, base, span) => { if (performance.now() - tY > 35) { onp(base + span * i / N); await pause(); chk(); tY = performance.now(); } };
-  const nodePos = new Map(), signals = new Set(), yields = new Map();   // yields: 1 stop, 2 dare precedenza
+  const nodePos = new Map(), signals = new Set(), yields = new Map();   // yields: 1 stop, 2 dare precedenza, 3 passaggio a livello
   for (let i = 0; i < N; i++) { const el = els[i]; if (!(i & 4095)) await breathe(i, 0, .2); if (el.type === 'node') {
     nodePos.set(el.id, [el.lat, el.lon]);
     const hw = el.tags && el.tags.highway;
     if (hw === 'traffic_signals') signals.add(el.id); else if (hw === 'stop') yields.set(el.id, 1); else if (hw === 'give_way') yields.set(el.id, 2);
+    if (el.tags && el.tags.railway === 'level_crossing') yields.set(el.id, 3);
   } }
   // nid: id OpenStreetMap dei nodi, edir: 1 se il tratto va nel verso della strada OSM, -1 se al contrario (per le statistiche)
   const g = {lat:[], lon:[], adj:[], inc:[], deg:[], sig:[], yld:[], nid:[], efrom:[], eto:[], elen:[], espd:[], eway:[], edir:[], fac:null, ebr:null,

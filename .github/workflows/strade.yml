@@ -56,7 +56,7 @@ jobs:
             f=${p#*/}
             aria2c -x 4 -s 4 --console-log-level=warn --summary-interval=60 --download-result=hide --lowest-speed-limit=50K --max-tries=3 -o $f.osm.pbf $G/$p-latest.osm.pbf \
               || curl -sSfL --retry 3 -o $f.osm.pbf $G/$p-latest.osm.pbf
-            osmium tags-filter $f.osm.pbf w/highway n/highway=traffic_signals,stop,give_way r/type=restriction nwr/boundary=limited_traffic_zone -o $f.strade.osm.pbf
+            osmium tags-filter $f.osm.pbf w/highway n/highway=traffic_signals,stop,give_way n/railway=level_crossing r/type=restriction nwr/boundary=limited_traffic_zone -o $f.strade.osm.pbf
             rm $f.osm.pbf
             curl -sSfL -o $f.poly $G/$p.poly
           done
