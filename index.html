@@ -1631,6 +1631,26 @@ async function buildGraph(json, onp = () => {}, chk = () => prog.check()) {
     }
     if (any) g.nRestr++;
   }
+  // stop e dare precedenza: in OSM il cartello è un nodo poco prima dell'incrocio, ma il verso
+  // (direction=forward/backward) non arriva nei riquadri. Vale per chi passa il nodo andando verso
+  // l'incrocio vicino (entro 40 m, e più vicino di quello da cui arriva); chi esce dall'incrocio non si ferma.
+  g.ystop = new Float32Array(E);
+  const walk = (v, from, fwd) => {          // metri fino al primo incrocio, seguendo la strada senza tornare indietro
+    let d = 0;
+    for (let n = 0; n < 50 && g.deg[v] === 2; n++) {
+      const e = fwd ? g.adj[v].find(x => g.eto[x] !== from) : g.inc[v].find(x => g.efrom[x] !== from);
+      if (e === undefined) return Infinity;
+      d += g.elen[e]; from = v; v = fwd ? g.eto[e] : g.efrom[e];
+      if (d > 200) return d;
+    }
+    return g.deg[v] > 2 ? d : Infinity;
+  };
+  for (let e = 0; e < E; e++) {
+    const v = g.eto[e], y = g.yld[v];
+    if (y !== 1 && y !== 2) continue;
+    const ahead = g.deg[v] > 2 ? 0 : walk(v, g.efrom[e], true), behind = g.elen[e] + walk(g.efrom[e], v, false);
+    if (ahead <= 40 && ahead < behind) g.ystop[e] = y === 1 ? TURN.stop : TURN.yield;
+  }
   return g;
 }
 // partenza: la strada più vicina nella direzione in cui ti muovi (così non ti fa fare inversioni a U)
@@ -1857,10 +1877,10 @@ function addIncLayers() {
 // A* "sugli archi": lo stato è la strada da cui arrivi a un incrocio, non solo l'incrocio.
 // Così può sapere se una svolta è vietata (divieti di svolta di OSM), evitare inversioni a U
 // e dare un costo in secondi alle svolte (a sinistra costa più che a destra) e ai semafori.
-const TURN = {right: 4, left: 9, sharp: 18, uturn: 30, signal: 8};
+const TURN = {right: 4, left: 9, sharp: 18, uturn: 30, signal: 8, stop: 8, yield: 4};
 function turnCost(g, e, e2) {
   const v = g.eto[e];
-  let c = g.sig[v] ? TURN.signal : 0;
+  let c = g.sig[v] ? TURN.signal : g.ystop ? g.ystop[e] : 0;
   if (g.eto[e2] === g.efrom[e]) return c + TURN.uturn;              // tornare indietro (solo nei vicoli ciechi)
   if (g.deg[v] <= 2) return c;                                      // nessun incrocio: è solo una curva
   const a = angDiff(g.ebr[e], g.ebr[e2]), A = Math.abs(a);
@@ -1889,9 +1909,17 @@ function pathTime(g, path, frac0 = 1, endT = 1) {
 // ma ci entra se la destinazione è dentro (o se parti da dentro: uscire non costa nulla).
 // L'ora che conta è quella in cui arrivi su quella strada: partenza + tempo stimato fin lì.
 const ZTL_PEN = 3600;
+// Preferenza per le vie principali (20/12/2026, segnalazione di Francesco: Via Ferrata a Brescia): nella SCELTA del
+// percorso le vie residenziali costano MAIN_PREF volte il loro tempo, tranne quelle della partenza e della meta
+// (per nome, o la stessa strada OSM se senza nome). I tempi mostrati restano quelli veri (RT, pathTime).
+// Nella ricerca delle scorciatoie (mode 'shortcut') niente preferenza: lì si cercano proprio le vie secondarie.
+const MAIN_PREF = 2, PREF_HW = new Set(['residential', 'living_street']);
 function astarSearch(g, starts, target, mode = 'normal') {
   const T = normTarget(g, target), fin = [], frac0 = new Map();
-  const cost = e => edgeTime(g, e);
+  const wkey = e => { const w = g.ways[g.eway[e]]; return w.name || '#' + g.eway[e]; };
+  const local = new Set([...starts.map(x => wkey(x.e)), ...[...T.edges.keys()].map(wkey)]);
+  const cost = mode === 'shortcut' ? (e => edgeTime(g, e))
+    : (e => edgeTime(g, e) * (PREF_HW.has(g.ways[g.eway[e]].hw) && !local.has(wkey(e)) ? MAIN_PREF : 1));
   const E = g.efrom.length, G = new Float64Array(E).fill(Infinity), P = new Int32Array(E).fill(-1), closed = new Uint8Array(E);
   const t0 = Date.now(), RT = new Float64Array(E), Z = new Uint8Array(E);   // RT: secondi veri fino alla fine dell'arco; Z: arco in ZTL attiva
   const CL = g.eclosed, C = new Uint8Array(E);   // C: arco in una strada chiusa (TomTom)
