@@ -4,7 +4,8 @@
 Fa in anticipo, una volta sola, quello che l'app chiedeva ai server Overpass riquadro per riquadro:
 per ogni riquadro (stessa griglia e stessi tipi di strada dei livelli L, M, P, T di index.html) le strade
 percorribili in auto, i loro nodi (con semafori, stop, precedenze e passaggi a livello) e i divieti di svolta. Ogni riquadro diventa un piccolo
-file binario compresso (vedi FORMATO in fondo) che l'app scarica da GitHub Pages.
+file binario compresso (vedi FORMATO in fondo) che l'app scarica da GitHub Pages. In più il livello S (griglia di L)
+con le sole strade di servizio aperte, che l'app usa solo attorno a partenza e meta (accessi ai parcheggi).
 
 Uso: costruisci_strade.py estratto.osm.pbf cartella_uscita copre1.poly,copre2.poly,... vicino1.poly,vicino2.poly,...
 I confini (.poly di Geofabrik) servono a pubblicare solo i riquadri completi: un riquadro è pubblicato se tocca
@@ -33,9 +34,16 @@ LEVELS = {
     'P': ('motorway|trunk|primary|motorway_link|trunk_link|primary_link', .3, .4),
     'T': ('motorway|trunk|motorway_link|trunk_link', .8, 1.1),
 }
+# livello S (stessa griglia di L, vedi SRV in index.html): solo le strade di servizio aperte (accessi ai
+# parcheggi dei negozi, corsie, controstrade). Non entrano nel percorso: l'app le aggiunge solo attorno a
+# partenza e meta, per arrivare davvero nel parcheggio invece che sulla via pubblica più vicina.
+# Stesso filtro della richiesta Overpass dei parcheggi (parkQuery in index.html).
+SERVICE_LEVEL = ('service', .05, .07)
+SERVICE_SKIP = ('driveway', 'drive-through', 'emergency_access')
+TILE_LEVELS = {**LEVELS, 'S': SERVICE_LEVEL}
 ALL = set(LEVELS['L'][0].split('|'))
-LEVEL_SETS = {lv: set(c.split('|')) for lv, (c, _, _) in LEVELS.items()}
-WAY_KEYS = ('highway', 'oneway', 'junction', 'name', 'ref', 'maxspeed', 'toll')
+LEVEL_SETS = {lv: set(c.split('|')) for lv, (c, _, _) in TILE_LEVELS.items()}
+WAY_KEYS = ('highway', 'oneway', 'junction', 'name', 'ref', 'maxspeed', 'toll', 'service')
 REL_KEYS = ('type', 'restriction', 'restriction:motorcar', 'except')
 BAD_ACCESS = ('private', 'no')
 
@@ -165,7 +173,7 @@ class Reader(osmium.SimpleHandler):
     def way(self, w):
         t = w.tags
         hw = t.get('highway')
-        if hw not in ALL:
+        if hw not in ALL and not (hw == 'service' and t.get('service') not in SERVICE_SKIP):
             return
         # divieti a orario (ZTL, chiusure stagionali): la strada resta, con la regola nel tag "ztl"
         rule, default, base = way_rule(t)
@@ -360,7 +368,7 @@ def main(pbf, outdir, copre, vicini):
 
     index = {'creato': time.strftime('%Y-%m-%d'), 'creato_ms': int(time.time() * 1000), 'fonte': os.path.basename(pbf), 'livelli': {}}
     total_bytes = 0
-    for lv, (_, dlat, dlon) in LEVELS.items():
+    for lv, (_, dlat, dlon) in TILE_LEVELS.items():
         keep = np.array([h in LEVEL_SETS[lv] for h in hw_of], dtype=bool)
         sel = keep[way_of]
         ci = np.floor(lat / dlat).astype(np.int64)
