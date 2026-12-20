@@ -159,7 +159,9 @@ body.nav #gps{bottom:calc(147px + env(safe-area-inset-bottom))}
 #toast{position:fixed;left:50%;top:calc(16px + env(safe-area-inset-top));transform:translateX(-50%);background:#000c;padding:12px 18px;border-radius:14px;font-weight:700;display:none;z-index:4;max-width:90vw;text-align:center}
 body.nav #toast{top:auto;bottom:calc(161px + env(safe-area-inset-bottom))}
 #ask{position:fixed;left:50%;bottom:calc(110px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--panel);padding:14px;border-radius:18px;display:none;gap:12px;align-items:center;z-index:4;box-shadow:0 7px 23px rgba(0,0,0,.4)}
-#ask span{font-weight:700;padding:0 7px;max-width:52vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ask{max-width:calc(100vw - 24px);box-sizing:border-box}
+#ask button{flex:none}
+#ask span{font-weight:700;padding:0 7px;max-width:52vw;min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* avviso scorciatoia: compare durante la guida, sparisce da solo (barra che si consuma) */
 #short{position:fixed;left:50%;bottom:calc(154px + env(safe-area-inset-bottom));transform:translate(-50%,18px);width:min(529px,94vw);box-sizing:border-box;background:var(--panel);
   padding:12px 12px 16px 16px;border-radius:21px;display:flex;gap:12px;align-items:center;z-index:4;box-shadow:0 9px 30px rgba(0,0,0,.5);border:2px solid #2fbf71;
@@ -219,7 +221,7 @@ body.nav .favmk{display:none}
   #recenter{right:auto;left:calc(50% + var(--side)/2);translate:-50% 0;bottom:calc(16px + env(safe-area-inset-bottom))}
   #toast,#ask{left:calc(50% + var(--side)/2)}
   body.nav #toast{bottom:auto;top:calc(16px + env(safe-area-inset-top))}
-  #ask{bottom:calc(23px + env(safe-area-inset-bottom))}
+  #ask{bottom:calc(23px + env(safe-area-inset-bottom));max-width:calc(100vw - var(--side) - 24px)}
   .maplibregl-ctrl-bottom-right{right:env(safe-area-inset-right)}
   /* svolta senza testo: il riquadro riempie lo spazio libero della colonna, con icona grande e distanza al centro */
   body.nav #hud{flex:0 0 auto}
@@ -262,6 +264,13 @@ body.nav .favmk{display:none}
 .res b{display:block;font-weight:700}
 .res small{opacity:.65}
 .res:active{background:#1d232d}
+.resrow{display:flex;align-items:center}
+.resrow .res{flex:1;min-width:0}
+.resx{flex:none;width:52px;height:52px;background:none;border-radius:14px;display:flex;align-items:center;justify-content:center;opacity:.55}
+.resx svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.resx:active{background:#1d232d;opacity:1}
+#askdel{display:none;background:none;color:#ff6b62;padding:0 6px}
+#askdel svg{width:24px;height:24px;display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .hdr{font-size:15px;opacity:.6;margin:14px 9px 5px}
 /* ---- avviso statistiche (prima apertura) ---- */
 #statsintro{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;
@@ -385,7 +394,7 @@ label.row{cursor:pointer}
   <button id="shorttake" class="on">Prendi</button><button id="shortno">No</button>
   <i id="shortbar"></i>
 </div>
-<div id="ask"><span id="asktext">Navigare fino a qui?</span><button id="askgo" class="on">Vai</button><button id="askno">Annulla</button></div>
+<div id="ask"><span id="asktext">Navigare fino a qui?</span><button id="askgo" class="on">Vai</button><button id="askno">Annulla</button><button id="askdel" aria-label="Togli dalla cronologia"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg></button></div>
 
 <div id="statsintro" role="dialog" aria-modal="true" aria-labelledby="sihead">
   <div class="box">
@@ -718,7 +727,7 @@ function initMap() {
     if (nav || !e.features || !e.features.length) return;
     const x = history[e.features[0].properties.i]; if (!x) return;
     pending = x; clearPin();
-    $('asktext').textContent = `Navigare fino a ${x.name || 'qui'}?`; $('ask').style.display = 'flex';
+    $('asktext').textContent = `Navigare fino a ${x.name || 'qui'}?`; $('askdel').style.display = 'block'; $('ask').style.display = 'flex';
   });
   map.on('mouseenter', 'hist-hit', () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', 'hist-hit', () => { map.getCanvas().style.cursor = ''; });
@@ -2673,7 +2682,15 @@ function renderResults(items, title, clearable = false) {
   shownItems = items;
   const near = fix ? fix.p : null;
   $('results').innerHTML = (items.length ? `<div class="hdr">${esc(title)}</div>` : '') + items.map((x, i) =>
-    `<button class="res" data-i="${i}"><b>${esc(x.name || 'Senza nome')}</b><small>${esc(x.sub || '')}${near ? ' · ' + fmtDist(dist(near, x.p)) : ''}</small></button>`).join('');
+    (clearable ? '<div class="resrow">' : '') +
+    `<button class="res" data-i="${i}"><b>${esc(x.name || 'Senza nome')}</b><small>${esc(x.sub || '')}${near ? ' · ' + fmtDist(dist(near, x.p)) : ''}</small></button>` +
+    (clearable ? `<button class="resx" data-i="${i}" aria-label="Togli dalla cronologia"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>` : '')).join('');
+}
+// toglie un solo posto dalla cronologia (tasto × nella lista Cerca o cestino nel riquadro "Navigare fino a…?")
+function removeHist(x) {
+  history = history.filter(r => r !== x); store.set('history', history); drawHist();
+  if ($('sheet').classList.contains('open') && $('q').value.trim().length < 3) showHistory();
+  renderPrefs(); toast('Tolto dalla cronologia');
 }
 const showHistory = () => { renderResults(history, 'Cronologia', true);
   if (!history.length) $('results').innerHTML = '<div class="hdr">Nessuna ricerca recente</div>'; };
@@ -2764,7 +2781,7 @@ function drawFavs() {
     el.innerHTML = `<span class="b">${placeIcon(k)}</span><span class="l">${esc(placeName(k))}</span>`;
     el.addEventListener('click', e => { e.stopPropagation(); if (nav) return;
       pending = {fav: k}; clearPin();
-      $('asktext').textContent = `Navigare fino a ${placeName(k)}?`; $('ask').style.display = 'flex'; });
+      $('asktext').textContent = `Navigare fino a ${placeName(k)}?`; $('askdel').style.display = ''; $('ask').style.display = 'flex'; });
     return new maplibregl.Marker({element: el, anchor: 'center'}).setLngLat([places[k].p[1], places[k].p[0]]).addTo(map);
   });
   sizeFavs(); drawHist();
@@ -2840,7 +2857,7 @@ function askDest(x) {
   const el = document.createElement('div'); el.className = 'pin';
   el.innerHTML = '<svg viewBox="0 0 32 44"><path d="M16 1C7.7 1 1 7.6 1 15.8 1 27 16 43 16 43s15-16 15-27.2C31 7.6 24.3 1 16 1z" fill="#e6261f" stroke="#fff" stroke-width="2"/><circle cx="16" cy="16" r="5.5" fill="#fff"/></svg>';
   pendingPin = new maplibregl.Marker({element: el, anchor: 'bottom'}).setLngLat([x.p[1], x.p[0]]).addTo(map);
-  $('asktext').textContent = 'Navigare fino a qui?';
+  $('asktext').textContent = 'Navigare fino a qui?'; $('askdel').style.display = '';
   $('ask').style.display = 'flex';
   if (navigator.vibrate) navigator.vibrate(30);
   // nome del posto (Photon, gratuito): finisce nel riquadro, nel titolo del calcolo e nella cronologia
@@ -2890,6 +2907,7 @@ $('q').addEventListener('input', e => { clearTimeout(searchT); const q = e.targe
   if (q.length < 3) { showHistory(); return; } searchT = setTimeout(() => search(q), 350); });
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(searchT); const q = e.target.value.trim(); if (q) search(q); } });
 $('results').addEventListener('click', e => {
+  const x = e.target.closest('.resx'); if (x) { removeHist(shownItems[+x.dataset.i]); return; }
   const b = e.target.closest('.res'); if (b) chooseDest(shownItems[+b.dataset.i]); });
 $('setting-for').addEventListener('click', e => {
   if (e.target.id !== 'usehere') return;
@@ -2970,6 +2988,7 @@ $('shortno').addEventListener('click', () => hideShortcut(true));
 $('showsearch').addEventListener('change', e => { showSearch = e.target.checked; store.set('showSearch', showSearch); });
 $('askgo').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); if (pending && pending.fav) goPlace(pending.fav); else if (pending) chooseDest(pending); pending = null; });
 $('askno').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); pending = null; });
+$('askdel').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); if (pending) removeHist(pending); pending = null; });
 // Ricentra rimette la guida a schermo pulito: i tasti spariscono subito
 $('recenter').addEventListener('click', () => { recenter(); hideCtl(); });
 $('overview').addEventListener('click', showOverview);
