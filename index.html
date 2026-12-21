@@ -3523,7 +3523,7 @@ function wxFrontLines(x) {
 function wx3dLayer() {
   const vs = `attribute vec3 p;attribute vec4 a;uniform mat4 M;varying vec4 va;void main(){va=a;gl_Position=M*vec4(p,1.);}`;
   // va: x = posizione lungo la tenda (px), y = altezza 0..1, z = sfumatura ai lati, w = distanza dalla strada (px)
-  const fs = `precision highp float;varying vec4 va;uniform float T;uniform float H;uniform float K;
+  const fs = `precision highp float;varying vec4 va;uniform float T;uniform float H;uniform float K;uniform float D;
     float h1(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
     float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1.,0.)),f.x),mix(h1(i+vec2(0.,1.)),h1(i+vec2(1.,1.)),f.x),f.y);}
     float streaks(float x,float y,float slant,float gap,float len,float speed,float dens){
@@ -3541,14 +3541,25 @@ function wx3dLayer() {
       float top=1.-.22*nz(vec2(x/70.,T*.15));                       // bordo in alto morbido e mosso
       float body=smoothstep(top,top-.18,v)*smoothstep(0.,.015,v);
       float gap=smoothstep(16.,46.,abs(va.w));                       // varco sulla strada
-      vec3 c; float a; float lip=smoothstep(.045,0.,v);
+      vec3 c; float a; float bolt=0., boltc=0.; float lip=smoothstep(.045,0.,v);
       if(k<.5){        // pioggia: blu, righe oblique che cadono
         float s=streaks(x,y,.22,6.,95.,520.,.55);
         c=mix(vec3(.16,.45,1.),vec3(.85,.93,1.),s*.8); a=.48*pow(1.-v,1.3)+.07+s*.45;
       } else if(k<1.5){ // temporale: più scuro, base della nuvola in alto, pioggia fitta e lampi
         float s=streaks(x,y,.3,5.,80.,700.,.7), cloud=smoothstep(.45,.8,v)*(.6+.4*nz(vec2(x/40.,v*4.+T*.2)));
         float fl=step(.93,h1(vec2(floor(T*4.),3.)))*step(.5,h1(vec2(floor(x/180.),floor(T*4.))));
+        // fulmini: a zig-zag dalla nuvola a terra, ogni tanto uno diverso, con un po' di bagliore
+        float cw=230., bc=floor(x/cw), ep=floor(T*1.2+h1(vec2(bc,5.))*3.), rb=h1(vec2(bc,ep));
+        if(rb>.45&&v<.86){
+          float vv=v/.86*7., sg=floor(vv), fr=fract(vv);
+          float o0=(h1(vec2(bc*7.+sg,ep))-.5)*36., o1=(h1(vec2(bc*7.+sg+1.,ep))-.5)*36.;
+          float bx=(bc+.25+.5*rb)*cw+mix(o0,o1,fr), sl=(o1-o0)/(.86*H/7.);
+          float d=abs(x-bx)/sqrt(1.+sl*sl), on=step(.22,fract(T*4.+rb*3.));
+          float core=smoothstep(2.6,.8,d), glow=smoothstep(13.,0.,d);
+          bolt=(core+.6*glow)*on*smoothstep(.86,.78,v); boltc=core*on;
+        }
         c=mix(vec3(.25,.3,.85),vec3(.85,.9,1.),s*.8); c=mix(c,vec3(.17,.18,.3),cloud); c=mix(c,vec3(1.,.97,.8),fl*.7);
+        c=mix(c,vec3(1.,.82,.15),min(1.,bolt)); c=mix(c,vec3(1.,1.,.94),boltc);
         a=.5*pow(1.-v,1.1)+.1+s*.4+cloud*.45+fl*.25;
       } else if(k<2.5){ // grandine: magenta, chicchi bianchi che cadono veloci
         float b=balls(x,y,11.,13.,3.,430.,0.,.5), s=streaks(x,y,.12,9.,70.,600.,.35);
@@ -3561,11 +3572,13 @@ function wx3dLayer() {
         c=mix(vec3(.35,.85,1.),vec3(1.),s*.9+lip*.6); a=.45*pow(1.-v,1.4)+.08+s*.5;
       } else {          // nebbia: banco grigio chiaro che ondeggia, niente gocce
         float m=nz(vec2(x/90.+T*.08,y/30.))*.6+nz(vec2(x/35.-T*.12,y/14.))*.4;
-        float ft=.62+.3*nz(vec2(x/110.+T*.05,2.));                   // cima a sbuffi, che si muove piano
-        c=mix(vec3(.74,.77,.82),vec3(.98),m*.8+v*.3); a=(.5+.4*m)*(1.-.35*v);
-        body=smoothstep(ft,ft-.32,v)*smoothstep(0.,.03,v); lip=0.;
+        float ft=.72+.24*nz(vec2(x/110.+T*.05,2.));                   // cima a sbuffi, che si muove piano
+        float band=smoothstep(.3,.0,abs(fract(y/15.+.5*nz(vec2(x/80.-T*.25,1.)))-.5));   // righe orizzontali come il simbolo della nebbia
+        vec3 lo=D>.5?vec3(.62,.66,.73):vec3(.40,.46,.55);              // più scura in basso sulla mappa chiara, per staccare dal grigio
+        c=mix(lo,vec3(.97,.98,1.),clamp(v*.8+m*.3+band*.45,0.,1.)); a=(.66+.22*m+.15*band)*(1.-.2*v);
+        body=smoothstep(ft,ft-.3,v)*smoothstep(0.,.03,v); lip*=.6;
       }
-      a=clamp(a*body+lip*.8,0.,1.)*side*gap;
+      a=clamp(a*body+lip*.8+bolt,0.,1.)*side*gap;
       c=mix(c,vec3(1.),lip*.35);
       gl_FragColor=vec4(c*a,a);}`;
   let prog, buf, loc = {}, U = {};
@@ -3575,7 +3588,7 @@ function wx3dLayer() {
       const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
       prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(prog);
       buf = gl.createBuffer(); loc.p = gl.getAttribLocation(prog, 'p'); loc.a = gl.getAttribLocation(prog, 'a');
-      for (const u of ['M', 'T', 'H', 'K']) U[u] = gl.getUniformLocation(prog, u);
+      for (const u of ['M', 'T', 'H', 'K', 'D']) U[u] = gl.getUniformLocation(prog, u);
     },
     render(gl, matrix) {
       if (!nav || !nav.wx || !wxRouteOn || map.getPitch() < 8) return;
@@ -3587,7 +3600,7 @@ function wx3dLayer() {
       const M = Array.from(matrix);
       for (let r = 0; r < 4; r++) M[12 + r] = matrix[r] * O.x + matrix[4 + r] * O.y + matrix[12 + r];
       gl.useProgram(prog); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.uniformMatrix4fv(U.M, false, new Float32Array(M)); gl.uniform1f(U.T, (performance.now() - t0) / 1000 % 1000);
+      gl.uniformMatrix4fv(U.M, false, new Float32Array(M)); gl.uniform1f(U.T, (performance.now() - t0) / 1000 % 1000); gl.uniform1f(U.D, styleNow === 'dark' ? 1 : 0);
       gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       for (const x of spans) {
         const F = wxFrontLines(x), Hpx = x.kind === 'fog' ? 110 : x.kind === 'storm' ? 140 : 125, Hm = Hpx * mpp * um, D = [];
