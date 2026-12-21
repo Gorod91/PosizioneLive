@@ -228,13 +228,24 @@ body.nav .favmk{display:none}
   body.nav #hud{flex:0 0 auto}
   #turn:not(.reroute){flex:1 1 auto;min-height:0;justify-content:center;align-items:center;gap:9px;padding:14px 14px 21px}
   #turn:not(.reroute) .row{flex-direction:column;gap:7px}
-  #turn:not(.reroute) #ticon{width:min(150px,30vh);height:min(150px,30vh)}
-  #turn:not(.reroute) #tdist{font-size:min(48px,12vh)}
+  /* le misure seguono l'altezza che il riquadro ha davvero (cqh), non quella dello schermo: la colonna sotto
+     (arrivo, tasti, Termina) può prenderne di più, e prima su schermi bassi il "Poi" finiva sopra la distanza */
+  #turn:not(.reroute){container-type:size}
+  #turn:not(.reroute) #ticon{width:min(150px,45cqh);height:min(150px,45cqh)}
+  #turn:not(.reroute) #tdist{font-size:min(48px,17cqh)}
   /* prossima svolta ("Poi"): icona grande, metà circa di quella principale */
-  #turn:not(.reroute) #then{font-size:20px;gap:8px;padding:4px 12px}
-  #turn:not(.reroute) #thenicon{width:min(72px,13vh);height:min(72px,13vh)}
-  /* con il "Poi" l'icona principale cede un po' di spazio, così sugli schermi bassi (iPhone SE) non si sovrappone alla distanza */
-  #turn:not(.reroute):has(#then.show) #ticon{width:min(150px,24vh);height:min(150px,24vh)}
+  #turn:not(.reroute) #then{font-size:min(20px,8cqh);gap:8px;padding:4px 12px}
+  #turn:not(.reroute) #thenicon{width:min(72px,17cqh);height:min(72px,17cqh)}
+  /* con il "Poi" l'icona principale cede spazio */
+  #turn:not(.reroute):has(#then.show) #ticon{width:min(150px,36cqh);height:min(150px,36cqh)}
+  #turn:not(.reroute):has(#then.show) #tdist{font-size:min(48px,14cqh)}
+}
+/* riquadro molto basso: icona e distanza affiancate, il "Poi" sotto */
+@container (max-height:175px){
+  #turn:not(.reroute) .row{flex-direction:row;gap:9px}
+  #turn:not(.reroute):has(#then.show) #ticon{width:min(150px,40cqh);height:min(150px,40cqh)}
+  #turn:not(.reroute):has(#then.show) #tdist{font-size:min(48px,18cqh)}
+  #turn:not(.reroute) #thenicon{width:min(72px,20cqh);height:min(72px,20cqh)}
 }
 @media (orientation:portrait){ #turn .row{display:contents}
   /* svolta senza testo: riquadro compatto in alto a sinistra, largo quanto icona e distanza */
