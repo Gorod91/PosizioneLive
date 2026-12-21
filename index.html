@@ -683,7 +683,7 @@ body.prev:not(.nav) #dock{display:none}
         <label class="row"><span class="t"><b>Pioggia e neve sulla mappa</b><small id="wxinfo">Adesso, da Open-Meteo</small></span><input id="wxmap" class="sw" type="checkbox"></label>
         <div id="wxmapleg"><i></i><span><b>debole</b><b>forte</b></span><span class="k"><em style="background:#cfe0ff"></em>neve<em style="background:#8c939c"></em>nebbia<em style="background:#e03ad8"></em>grandine</span></div>
         <label class="row"><span class="t"><b>Meteo sul percorso</b><small>Avviso grandine, neve e nebbia</small></span><input id="wxroute" class="sw" type="checkbox"></label>
-        <div id="wxleg"><span><i style="background:#e03ad8"></i>grandine</span><span><i style="background:#a6f0ff"></i>gelicidio</span><span><i style="background:#ffffff"></i>neve</span><span><i style="background:#ffe100"></i>temporale</span><span><i style="background:#9aa4b0"></i>nebbia</span><span><i style="background:#00b7ff"></i>pioggia forte</span></div>
+        <div id="wxleg"><span><i style="background:#e03ad8"></i>grandine</span><span><i style="background:#a6f0ff"></i>gelicidio</span><span><i style="background:#ffffff"></i>neve</span><span><i style="background:#ffe100"></i>temporale</span><span><i style="background:#9aa4b0"></i>nebbia</span><span><i style="background:#00b7ff"></i>pioggia</span></div>
       </div>
       <h3>Traffico TomTom</h3>
       <div class="card"><div class="keyrow">
@@ -3264,7 +3264,7 @@ setInterval(checkShortcut, 15000);
 // all'ora in cui ci passerai. In Italia del nord e centro Europa usa ICON-D2 del servizio meteo tedesco, l'unico che
 // prevede la GRANDINE (codici 96/99; altrove si vede solo "temporale"). Grandine: avviso grande e a voce prima di partire
 // e in guida (anche a 5 km), tasto Evita (A* la paga come una ZTL) e, da fermo, l'orario di partenza che la evita.
-// Gelicidio, neve, temporale, nebbia e pioggia forte: tratti colorati sul percorso, a voce a ~2 km (non la pioggia).
+// Gelicidio, neve, temporale, nebbia e pioggia (anche debole, scelta di Francesco): tratti colorati sul percorso, a voce a ~2 km.
 let wxMapOn = store.get('wxMap', true), wxRouteOn = store.get('wxRoute', true);
 const WX_EVERY = 10 * 60000, HAIL_PEN = 1800, HAIL_R = 3500;
 const WX = {
@@ -3273,7 +3273,7 @@ const WX = {
   snow:  {c: '#ffffff', t: 'Neve', say: 'neve'},
   storm: {c: '#ffe100', t: 'Temporale', say: 'temporale'},
   fog:   {c: '#9aa4b0', t: 'Nebbia fitta', say: 'nebbia fitta'},
-  rain:  {c: '#00b7ff', t: 'Pioggia forte', say: 'pioggia forte'},
+  rain:  {c: '#00b7ff', t: 'Pioggia', say: 'pioggia'},
 };
 const hhmm = t => new Date(t).toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'});
 // ---- mappa del tempo di adesso ----
@@ -3398,10 +3398,10 @@ setInterval(() => { if (document.visibilityState === 'visible') loadWxMap(false)
 function wxKind(code, mm, snow, vis) {
   if (code === 96 || code === 99) return 'hail';
   if ([56, 57, 66, 67].includes(code)) return 'ice';
-  if ((code >= 71 && code <= 77) || code === 85 || code === 86 || snow >= .2) return 'snow';
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86 || snow > 0) return 'snow';   // Francesco: neve sempre, anche poca
   if (code === 95) return 'storm';
   if (vis != null ? vis < 300 : code === 45 || code === 48) return 'fog';   // nebbia fitta = visibilità sotto 300 m (il codice 45 da solo non basta)
-  if (code === 65 || code === 82 || mm >= 2) return 'rain';      // 2 mm in 15 minuti = 8 mm/h
+  if ((code >= 51 && code <= 65) || (code >= 80 && code <= 82) || mm >= .05) return 'rain';   // pioggia sempre, da 0,2 mm/h (Francesco)
   return null;
 }
 // tempo che fa in un punto a un'ora: la grandine si cerca anche nei 15 minuti prima e dopo (l'ora esatta è incerta)
@@ -3434,14 +3434,18 @@ async function routeWeather(first = false) {
     if (!r.ok) throw new Error('meteo ' + r.status);
     let j = await r.json(); if (!Array.isArray(j)) j = [j];
     if (nav !== old) { wxNext = 0; return; }
-    samples.forEach((x, i) => { x.m = j[i] && j[i].minutely_15; x.kind = kindAt(x.m, x.at); });
+    samples.forEach((x, i) => { x.m = j[i] && j[i].minutely_15; x.kind = kindAt(x.m, x.at); x.lv = x.kind === 'rain' ? rainLv(wxMm({pts: [x]})) : 0; });
     // tratti: punti vicini con lo stesso tempo, ognuno largo mezzo passo prima e dopo il punto
     const spans = [];
     for (const x of samples) {
       if (!x.kind) continue;
       const last = spans[spans.length - 1], a = Math.max(s0, x.s - step / 2), b = Math.min(nav.total, x.s + step / 2);
-      if (last && last.kind === x.kind && a <= last.s1 + 1) { last.s1 = b; last.pts.push(x); }
-      else spans.push({kind: x.kind, s0: a, s1: b, at: x.at, p: x.p, pts: [x]});
+      if (last && last.kind === x.kind && last.lv === x.lv && a <= last.s1 + 1) { last.s1 = b; last.pts.push(x); }
+      else spans.push({kind: x.kind, lv: x.lv, s0: a, s1: b, at: x.at, p: x.p, pts: [x],
+        // pioggia che cambia intensità senza smettere: tratto nuovo, con l'avviso "diventa forte" / "si attenua"
+        chg: last && last.kind === 'rain' && x.kind === 'rain' && a <= last.s1 + 1 ? (x.lv > last.lv ? 'up' : 'down') : null});
+      const nw = spans[spans.length - 1];   // soglia del bordo per la tenda 3D: dove comincia la pioggia o dove cambia d'intensità
+      if (nw.pts.length === 1 && nw.kind === 'rain') nw.thr = !nw.chg ? .2 : [.2, 2, 8][nw.chg === 'down' ? last.lv : nw.lv];
     }
     nav.wx = {samples, spans, at: now};
     drawWx(); wxAlerts(first);
@@ -3472,7 +3476,7 @@ function wxIcons() {
 // (pioggia a righe oblique, temporale con base scura e lampi, chicchi di grandine, fiocchi di neve, gelicidio, nebbia che ondeggia).
 // Disegnata sotto il percorso, così la strada su cui vai resta sempre visibile (più un varco trasparente dove la attraversa).
 const WX3D_KIND = {rain: 0, storm: 1, hail: 2, snow: 3, ice: 4, fog: 5};
-const WX3D_FIELD = {hail: ['hail', .45], snow: ['snow', .8], ice: ['rain', 1], storm: ['rain', 4], rain: ['rain', 8], fog: ['fog', .5]};   // soglie come wxKind (per ora)
+const WX3D_FIELD = {hail: ['hail', .45], snow: ['snow', .05], ice: ['rain', 1], storm: ['rain', 4], rain: ['rain', .2], fog: ['fog', .5]};   // soglie come wxKind
 const WX3D_R = 2200;                 // metri di fronte disegnati attorno al punto in cui entri
 const wx3dCache = new Map();
 function wxGridVal(g, k, lat, lon) {    // valore bicubico della griglia meteo in un punto (come drawWxMap)
@@ -3486,12 +3490,12 @@ function wxGridVal(g, k, lat, lon) {    // valore bicubico della griglia meteo i
 }
 // linee del fronte (lat/lon) attorno al punto Q in cui il percorso entra: dal contorno della griglia se c'è, altrimenti un arco di traverso
 function wxFrontLines(x) {
-  const g = wxGrid, Q = pointAt(x.s0), key = x.kind + '|' + Math.round(x.s0 / 50) + '|' + (g ? g.at : 0) + '|' + nav.total;
+  const g = wxGrid, Q = pointAt(x.s0), key = x.kind + (x.thr || '') + '|' + Math.round(x.s0 / 50) + '|' + (g ? g.at : 0) + '|' + nav.total;
   if (wx3dCache.has(key)) return wx3dCache.get(key);
   const p = Q.p, mLat = 110540, mLon = 111320 * Math.cos(p[0] * Math.PI / 180);
   let lines = null;
   if (g) {
-    const [k, thr] = WX3D_FIELD[x.kind], st = 80, N = Math.round(2 * (WX3D_R + 400) / st);
+    const [k, thr0] = WX3D_FIELD[x.kind], thr = x.thr || thr0, st = 80, N = Math.round(2 * (WX3D_R + 400) / st);
     const la0 = p[0] - (WX3D_R + 400) / mLat, lo0 = p[1] - (WX3D_R + 400) / mLon, dLa = st / mLat, dLo = st / mLon;
     const V = []; let ok = true;
     for (let j = 0; j <= N && ok; j++) for (let i = 0; i <= N; i++) { const v = wxGridVal(g, k, la0 + j * dLa, lo0 + i * dLo); if (v == null) { ok = false; break; } V.push(v - thr); }
@@ -3537,7 +3541,7 @@ function wxFrontLines(x) {
 function wx3dLayer() {
   const vs = `attribute vec3 p;attribute vec4 a;uniform mat4 M;varying vec4 va;void main(){va=a;gl_Position=M*vec4(p,1.);}`;
   // va: x = posizione lungo la tenda (px), y = altezza 0..1, z = sfumatura ai lati, w = distanza dalla strada (px)
-  const fs = `precision highp float;varying vec4 va;uniform float T;uniform float H;uniform float K;uniform float D;
+  const fs = `precision highp float;varying vec4 va;uniform float T;uniform float H;uniform float K;uniform float D;uniform float L;uniform float G;
     float h1(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
     float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1.,0.)),f.x),mix(h1(i+vec2(0.,1.)),h1(i+vec2(1.,1.)),f.x),f.y);}
     float streaks(float x,float y,float slant,float gap,float len,float speed,float dens){
@@ -3557,8 +3561,16 @@ function wx3dLayer() {
       float gap=smoothstep(16.,46.,abs(va.w));                       // varco sulla strada
       vec3 c; float a; float bolt=0., boltc=0.; float lip=smoothstep(.045,0.,v);
       if(k<.5){        // pioggia: blu, righe oblique che cadono
-        float s=streaks(x,y,.22,6.,95.,520.,.55);
-        c=mix(vec3(.16,.45,1.),vec3(.85,.93,1.),s*.8); a=.48*pow(1.-v,1.3)+.07+s*.45;
+        // intensità L: 0 debole (righe rade e chiare), 1 pioggia, 2 forte (fitta, blu scuro, più alta)
+        float s=streaks(x,y,.22+.08*L,6.5-1.2*L,95.-12.*L,460.+110.*L,.28+.3*L);
+        vec3 b0=L<.5?vec3(.55,.78,1.):L<1.5?vec3(.16,.45,1.):vec3(.2,.16,.78);
+        c=mix(b0,vec3(.88,.94,1.),s*.8); a=(.2+.2*L)*pow(1.-v,1.2)+.05+s*(.3+.12*L);
+        if(G!=0.){   // pioggia che cambia: frecce bianche che salgono (aumenta) o scendono (si attenua)
+          float px=mod(x,72.)-36., py=(v-.62)*H*G-fract(T*.8)*14.;
+          float ch=0.; for(int i=0;i<2;i++){ float q=py+abs(px)*.65-float(i)*14.+7.; ch=max(ch,smoothstep(3.,1.2,abs(mod(q+21.,42.)-21.))); }
+          ch*=step(abs(px),15.)*smoothstep(.3,.42,v)*smoothstep(.95,.82,v);
+          c=mix(c,vec3(1.),ch); a=max(a,ch*.95);
+        }
       } else if(k<1.5){ // temporale: più scuro, base della nuvola in alto, pioggia fitta e lampi
         float s=streaks(x,y,.3,5.,80.,700.,.7), cloud=smoothstep(.45,.8,v)*(.6+.4*nz(vec2(x/40.,v*4.+T*.2)));
         float fl=step(.93,h1(vec2(floor(T*4.),3.)))*step(.5,h1(vec2(floor(x/180.),floor(T*4.))));
@@ -3602,7 +3614,7 @@ function wx3dLayer() {
       const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
       prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(prog);
       buf = gl.createBuffer(); loc.p = gl.getAttribLocation(prog, 'p'); loc.a = gl.getAttribLocation(prog, 'a');
-      for (const u of ['M', 'T', 'H', 'K', 'D']) U[u] = gl.getUniformLocation(prog, u);
+      for (const u of ['M', 'T', 'H', 'K', 'D', 'L', 'G']) U[u] = gl.getUniformLocation(prog, u);
     },
     render(gl, matrix) {
       if (!nav || !nav.wx || !wxRouteOn || map.getPitch() < 8) return;
@@ -3617,7 +3629,7 @@ function wx3dLayer() {
       gl.uniformMatrix4fv(U.M, false, new Float32Array(M)); gl.uniform1f(U.T, (performance.now() - t0) / 1000 % 1000); gl.uniform1f(U.D, styleNow === 'dark' ? 1 : 0);
       gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       for (const x of spans) {
-        const F = wxFrontLines(x), Hpx = x.kind === 'fog' ? 110 : x.kind === 'storm' ? 140 : 125, Hm = Hpx * mpp * um, D = [];
+        const F = wxFrontLines(x), Hpx = x.kind === 'fog' ? 110 : x.kind === 'storm' ? 140 : x.kind === 'rain' ? 95 + 15 * (x.lv || 0) : 125, Hm = Hpx * mpp * um, D = [];
         for (const L of F.lines) {
           const P = L.l.map(q => { const c = maplibregl.MercatorCoordinate.fromLngLat([q[1], q[0]]); return [c.x - O.x, c.y - O.y]; });
           for (let i = 0; i < P.length - 1; i++) {
@@ -3632,7 +3644,7 @@ function wx3dLayer() {
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(D), gl.DYNAMIC_DRAW);
         gl.enableVertexAttribArray(loc.p); gl.vertexAttribPointer(loc.p, 3, gl.FLOAT, false, 28, 0);
         gl.enableVertexAttribArray(loc.a); gl.vertexAttribPointer(loc.a, 4, gl.FLOAT, false, 28, 12);
-        gl.uniform1f(U.H, Hpx); gl.uniform1f(U.K, WX3D_KIND[x.kind]);
+        gl.uniform1f(U.H, Hpx); gl.uniform1f(U.K, WX3D_KIND[x.kind]); gl.uniform1f(U.L, x.kind === 'rain' ? (x.lv != null ? x.lv : 2) : 2); gl.uniform1f(U.G, x.chg === 'up' ? 1 : x.chg === 'down' ? -1 : 0);
         gl.drawArrays(gl.TRIANGLES, 0, D.length / 7);
       }
       map.triggerRepaint();   // animazione continua finché la tenda è in vista
@@ -3682,7 +3694,7 @@ function wxChip() {
   const {x} = best;
   el.className = 'show k-' + x.kind;
   el.querySelector('img').src = map.hasImage('wx-' + x.kind) ? wxIconUrl(x.kind) : '';
-  el.querySelector('b').textContent = WX[x.kind].t;
+  el.querySelector('b').textContent = wxT(x);
   el.querySelector('span').textContent = 'fra ' + fmtDist(x.s0 - nav.s);
 }
 const wxIconCache = {};
@@ -3705,10 +3717,10 @@ function wxAlerts(first) {
   if (hail && !hail.pts.every(x => wasSaid(wxKey('hail', x)))) showHail(hail);
   const other = sp.filter(x => x.kind !== 'hail' && !wasSaid(wxKey(x.kind, x)));
   if (first && other.length && !hail) {
-    const txt = other.slice(0, 2).map(x => `${WX[x.kind].t.toLowerCase()} ${x.s0 - nav.s < 300 ? 'già qui' : 'fra ' + fmtDist(x.s0 - nav.s)}`).join(', ');
+    const txt = other.slice(0, 2).map(x => `${wxT(x).toLowerCase()} ${x.s0 - nav.s < 300 ? 'già qui' : 'fra ' + fmtDist(x.s0 - nav.s)}`).join(', ');
     toast('Meteo sul percorso: ' + txt, 6000);
-    const bad = other.find(x => x.kind !== 'rain');
-    if (bad) speak(`Sul percorso ${WX[bad.kind].say} ${bad.s0 - nav.s < 300 ? 'già da qui' : 'fra ' + sayDist(bad.s0 - nav.s)}.`);
+    const bad = other[0];
+    if (bad) speak(`Sul percorso ${wxSay(bad)} ${bad.s0 - nav.s < 300 ? 'già da qui' : 'fra ' + sayDist(bad.s0 - nav.s)}.`);
   }
   // quelli già vicini sono stati appena detti: niente secondo avviso fra un attimo
   if (first) for (const x of other) if (x.s0 - nav.s < 2500) x.near = true;
@@ -3770,7 +3782,17 @@ async function avoidHail() {
 }
 // in guida: brutto tempo che si avvicina. Grandine a 5 km (o 5 minuti), il resto a ~2 km (la pioggia solo scritta)
 // in guida: solo il brutto tempo che arriva (non quello in cui sei già), a voce e senza riquadri che distraggono.
-// Grandine a ~5 km (o 5 minuti), il resto a ~2 km; la pioggia forte solo nell'etichetta in alto.
+// Grandine a ~5 km (o 5 minuti), il resto (pioggia e neve comprese) a ~2 km.
+// pioggia: debole / moderata / forte secondo i mm/h più alti previsti nel tratto
+function wxMm(x) { let mm = 0; for (const p of x.pts || []) { const m = p.m; if (!m || !m.time) continue;
+  const i = Math.max(0, Math.min(m.time.length - 1, Math.floor((p.at / 1000 - m.time[0]) / 900))); mm = Math.max(mm, ((m.precipitation || [])[i] || 0) * 4); } return mm; }
+const rainLv = mm => mm >= 8 ? 2 : mm >= 2 ? 1 : 0;
+function wxT(x) { if (x.kind !== 'rain') return WX[x.kind].t; if (x.chg === 'down') return 'Pioggia più debole'; return ['Pioggia debole', 'Pioggia', 'Pioggia forte'][x.lv != null ? x.lv : rainLv(wxMm(x))]; }
+function wxSay(x) {
+  if (x.chg === 'up') return x.lv === 2 ? 'la pioggia diventa forte' : 'la pioggia aumenta';
+  if (x.chg === 'down') return 'la pioggia si attenua';
+  return x.kind === 'rain' ? wxT(x).toLowerCase() : WX[x.kind].say;
+}
 function wxOnFix(v, busyVoice) {
   if (!nav.wx || !wxRouteOn) return;
   for (const x of nav.wx.spans) {
@@ -3780,8 +3802,7 @@ function wxOnFix(v, busyVoice) {
     if (d > lim) break;
     if (busyVoice && x.kind !== 'hail') return;
     x.near = true;
-    if (x.kind === 'rain') continue;
-    speak(x.kind === 'hail' ? `Grandine prevista fra ${sayDist(d)}.` : `Fra ${sayDist(d)}, ${WX[x.kind].say}.`);
+    speak(x.kind === 'hail' ? `Grandine prevista fra ${sayDist(d)}.` : `Fra ${sayDist(d)}, ${wxSay(x)}.`);
     return true;
   }
 }
