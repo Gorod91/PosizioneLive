@@ -1166,8 +1166,8 @@ setInterval(drawZtl, 60000);
 // fuori dai riquadri del sito si vedono solo se il riquadro è già stato usato per un percorso.
 // In guida: solo quelli sul percorso, presi dalla rete stradale del percorso stesso (niente download).
 const SIGN_MINZ = 15, SIGN_HW = {traffic_signals: 'sig', stop: 'stop', give_way: 'gw'};
-// in guida i semafori sono un po' più grandi (+30%): proprietà n=1 messa da signGeo()
-const SIG_NAV_K = ['case', ['all', ['==', ['get', 't'], 'sig'], ['==', ['get', 'n'], 1]], 1.3, 1];
+// in guida i semafori sono più grandi (+60%): proprietà n=1 messa da signGeo()
+const SIG_NAV_K = ['case', ['all', ['==', ['get', 't'], 'sig'], ['==', ['get', 'n'], 1]], 1.6, 1];
 const signType = t => t && (t.railway === 'level_crossing' ? 'lc' : SIGN_HW[t.highway]);
 const signTiles = new Map();   // riquadro → [[lon, lat, tipo]], gli ultimi usati
 let signKeys = '', signBusy = false, signAgain = false, signPath = null;
