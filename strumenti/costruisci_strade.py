@@ -3,7 +3,7 @@
 
 Fa in anticipo, una volta sola, quello che l'app chiedeva ai server Overpass riquadro per riquadro:
 per ogni riquadro (stessa griglia e stessi tipi di strada dei livelli L, M, P, T di index.html) le strade
-percorribili in auto, i loro nodi (con semafori, stop, precedenze e passaggi a livello) e i divieti di svolta. Ogni riquadro diventa un piccolo
+percorribili in auto (con le frecce delle corsie, turn:lanes), i loro nodi (con semafori, stop, precedenze e passaggi a livello) e i divieti di svolta. Ogni riquadro diventa un piccolo
 file binario compresso (vedi FORMATO in fondo) che l'app scarica da GitHub Pages. In più il livello S (griglia di L)
 con le sole strade di servizio aperte, che l'app usa solo attorno a partenza e meta (accessi ai parcheggi).
 
@@ -43,7 +43,9 @@ SERVICE_SKIP = ('driveway', 'drive-through', 'emergency_access')
 TILE_LEVELS = {**LEVELS, 'S': SERVICE_LEVEL}
 ALL = set(LEVELS['L'][0].split('|'))
 LEVEL_SETS = {lv: set(c.split('|')) for lv, (c, _, _) in TILE_LEVELS.items()}
-WAY_KEYS = ('highway', 'oneway', 'junction', 'name', 'ref', 'maxspeed', 'toll', 'service')
+# turn:lanes*: frecce disegnate sulle corsie (es. "left|through|through;right"), per dire in che corsia stare
+# quando la tua direzione è permessa solo da alcune corsie
+WAY_KEYS = ('highway', 'oneway', 'junction', 'name', 'ref', 'maxspeed', 'toll', 'service', 'turn:lanes', 'turn:lanes:forward', 'turn:lanes:backward')
 REL_KEYS = ('type', 'restriction', 'restriction:motorcar', 'except')
 BAD_ACCESS = ('private', 'no')
 

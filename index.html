@@ -89,6 +89,10 @@ body.nav:not(.ctl) #btns #stop{display:none}
 /* manovra successiva e barra di avvicinamento */
 #then{display:none;align-items:center;gap:5px;font-size:16px;font-weight:700;background:#0b7a45;border-radius:0 0 14px 14px;padding:3px 12px 6px;position:absolute;left:21px;top:100%}
 #then.show{display:flex}
+/* corsie da prendere (solo quando non tutte vanno dove devi andare): linguetta sotto il riquadro, a destra */
+#lanes{display:none;position:absolute;top:100%;right:21px;background:#0b7a45;border-radius:0 0 14px 14px;padding:4px 12px 8px}
+#lanes.show{display:block}
+#lanes svg{display:block;max-width:100%}
 #thenicon{width:40px;height:40px}
 #tbar{position:absolute;left:16px;right:16px;bottom:7px;height:5px;border-radius:2px;background:#ffffff33;overflow:hidden;opacity:0;transition:opacity .3s}
 #tbar.show{opacity:1}
@@ -239,6 +243,7 @@ body.nav .favmk{display:none}
         padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));gap:12px;z-index:2}
   #turn{position:relative;left:auto;right:auto;top:auto;flex-direction:column;align-items:flex-start;gap:7px;box-shadow:none;padding:14px 14px 18px}
   #then{position:static;border-radius:12px;padding:3px 9px;margin-top:2px;background:#0003}
+  #lanes{position:static;border-radius:12px;background:#0003;padding:6px 10px;margin-top:2px}
   #gps{left:calc(var(--side) + env(safe-area-inset-left) + 14px);bottom:calc(16px + env(safe-area-inset-bottom))}
   #arrive{left:calc(50% + var(--side)/2)}
   #turn .row{display:flex;gap:12px;align-items:center}
@@ -299,13 +304,57 @@ body.nav .favmk{display:none}
 #setting-for button{background:#fff;color:var(--blue);min-height:46px}
 .hdr{display:flex;justify-content:space-between;align-items:center}
 .hdr button{background:none;font-size:15px;min-height:37px;opacity:.9;color:#7fb0ff}
-#chips{display:flex;gap:9px;margin-top:12px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;flex:none}
-#chips::-webkit-scrollbar{display:none}
-#chips button{display:flex;align-items:center;gap:7px;min-height:46px;font-size:17px;padding:0 16px;border-radius:23px;flex:none;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis}
-#chips svg{width:21px;height:21px;fill:currentColor}
-#chips button.unset{opacity:.55;font-weight:500}
+/* preferiti in Cerca: griglia di 2 righe (icona tonda + nome), l'ultimo posto è "Altri" (pagina con tutti i preferiti) */
+#chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:12px 6px;margin-top:16px;flex:none}
+#chips button{display:flex;flex-direction:column;align-items:center;gap:6px;min-height:0;padding:4px 2px;background:none;border-radius:14px;font-size:14px;font-weight:600;min-width:0}
+#chips button i{display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:var(--blue)}
+#chips svg{width:26px;height:26px;fill:#fff}
+#chips button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chips button.unset i{background:#2a313d}
+#chips button.unset span{opacity:.6}
+#chips button.hid{display:none}
+#chips button.more i{background:#1d232d;border:1.5px solid #ffffff2e}
+#chips button.more svg{fill:#7fb0ff}
+#chips button.more span{color:#7fb0ff}
+/* tutti i preferiti */
+#fbody .row{cursor:pointer}
+#fbody .row .ic{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;flex:none;background:var(--blue)}
+#fbody .row .ic svg{width:25px;height:25px;fill:#fff}
+#fbody .row.unset .ic{background:#2a313d}
+#fbody .row.unset .t small{color:#7fb0ff;opacity:1}
+#fbody .row .rgo{margin-left:4px}
+#fbody .card .row:first-child{border-top:0}
+#allfavs #fbody{display:block}
+#fbody .foot{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}
+#fbody .foot button{flex:1;min-height:52px}
+#allfavs.sorting #fbody .row{cursor:default}
+#fbody .mv{flex:none;width:50px;height:50px;min-height:50px;padding:0;border-radius:14px;display:grid;place-items:center;background:#1d232d}
+#fbody .mv+.mv{margin-left:0}
+#fbody .mv svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+#fbody .mv:disabled{opacity:.25}
+#fbody .shelp{margin:0 0 12px;font-size:15px;opacity:.65}
+#fbody .row .t b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (orientation:landscape){
+  /* in orizzontale: preferiti a sinistra, cronologia a destra */
+  #sheet{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);grid-template-rows:auto auto minmax(0,1fr) auto;column-gap:21px}
+  #sbar,#setting-for,#shint{grid-column:1/-1}
+  #setting-for{grid-row:2}
+  #shint{grid-row:4}
+  #chips{grid-column:1;grid-row:3;align-self:start}
+  #results{grid-column:2;grid-row:3;min-height:0}
+  #sheet.setting #results{grid-column:1/-1}
+  #fbody .card{display:grid;grid-template-columns:1fr 1fr}
+  #fbody .card .row:nth-child(2){border-top:0}
+  #fbody .card .row:nth-child(even){border-left:1px solid #232a35}
+  #fbody .foot{max-width:520px;margin:16px auto 0}
+  /* mentre si ordina: una sola colonna, così su e giù si leggono senza dubbi */
+  #allfavs.sorting #fbody .card{grid-template-columns:1fr;max-width:620px;margin:0 auto}
+  #allfavs.sorting #fbody .card .row:nth-child(2){border-top:1px solid #232a35}
+  #allfavs.sorting #fbody .card .row:nth-child(even){border-left:0}
+  #allfavs.sorting #fbody .shelp{text-align:center}
+}
 #shint{margin:0;opacity:.55;font-size:14px;text-align:center}
-@media (prefers-reduced-motion:reduce){#sheet,#sheet.open,#prefs,#prefs.open,#trips,#trips.open{transition:none}}
+@media (prefers-reduced-motion:reduce){#sheet,#sheet.open,#prefs,#prefs.open,#trips,#trips.open,#allfavs,#allfavs.open{transition:none}}
 #sbar{display:flex;gap:9px}
 #q{flex:1;font:18px Figtree,system-ui,sans-serif;background:#1d232d;color:#fff;border:0;border-radius:16px;padding:0 16px;min-height:55px;-webkit-user-select:text;user-select:text}
 #results{flex:1;overflow-y:auto;margin:12px 0;-webkit-overflow-scrolling:touch}
@@ -340,16 +389,17 @@ body.nav .favmk{display:none}
 #spdleg span{display:flex;justify-content:space-between;margin-top:5px;opacity:.6}
 .row button+button{margin-left:-4px}
 /* ---- impostazioni ---- */
-#prefs,#trips{position:fixed;inset:0;background:var(--bg);z-index:6;display:flex;flex-direction:column;transform:translateX(100%);visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s .28s;
+#prefs,#trips,#allfavs{position:fixed;inset:0;background:var(--bg);z-index:6;display:flex;flex-direction:column;transform:translateX(100%);visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s .28s;
        padding:calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
-#prefs.open,#trips.open{transform:none;visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+#prefs.open,#trips.open,#allfavs.open{transform:none;visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
 #sheet{z-index:7}
 #trips{z-index:7}
-#phead,#thead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px}
-#phead h2,#thead h2{margin:0;font-size:28px;font-weight:800}
-#pdone,#tdone{background:var(--blue);padding:0 25px}
-#pbody,#tbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;gap:16px;align-content:start;padding-bottom:7px}
-@media (orientation:landscape){#pbody,#tbody{grid-template-columns:1fr 1fr;gap:16px 21px}}
+#allfavs{z-index:8}
+#phead,#thead,#fhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px}
+#phead h2,#thead h2,#fhead h2{margin:0;font-size:28px;font-weight:800}
+#pdone,#tdone,#fdone{background:var(--blue);padding:0 25px}
+#pbody,#tbody,#fbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;gap:16px;align-content:start;padding-bottom:7px}
+@media (orientation:landscape){#pbody,#tbody,#fbody{grid-template-columns:1fr 1fr;gap:16px 21px}}
 /* ---- storico navigazioni ---- */
 #tbody .row{min-height:56px}
 #tbody .row .v{font-weight:800;font-size:19px;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -522,6 +572,7 @@ body.prev:not(.nav) #dock{display:none}
   <div id="turn">
     <div class="row"><svg id="ticon" viewBox="0 0 48 48"></svg><div id="tdist"></div></div>
     <div id="ttext"></div>
+    <div id="lanes"></div>
     <div id="then"><span>Poi</span><svg id="thenicon" viewBox="0 0 48 48"></svg></div>
     <div id="tbar"><i></i></div>
   </div>
@@ -658,6 +709,11 @@ body.prev:not(.nav) #dock{display:none}
 </div>
 
 
+<div id="allfavs" role="dialog" aria-label="Preferiti">
+  <div id="fhead"><h2>Preferiti</h2><button id="fdone">Fine</button></div>
+  <div id="fbody"></div>
+</div>
+
 <div id="trips" role="dialog" aria-label="Storico navigazioni">
   <div id="thead"><h2>Storico</h2><button id="tdone">Fine</button></div>
   <div id="tbody"></div>
@@ -680,6 +736,10 @@ const PLACE_NAME = {home:'Casa', work:'Lavoro'};
 const newLabel = {};      // nome scelto per un preferito nuovo, finché non gli si dà un indirizzo
 const placeName = k => PLACE_NAME[k] || (places[k] && places[k].label) || newLabel[k] || 'Preferito';
 const extraKeys = () => Object.keys(places).filter(k => k[0] === 'x' && places[k]);
+// ordine dei preferiti scelto da te (pagina Preferiti › Ordina); quelli nuovi vanno in fondo
+let favOrder = store.get('favOrder', []);
+const favKeys = () => { const ks = ['home','work', ...extraKeys()], at = k => { const i = favOrder.indexOf(k); return i < 0 ? 1e6 + ks.indexOf(k) : i; };
+  return ks.sort((a, b) => at(a) - at(b)); };
 const anyPlace = () => Object.values(places).some(Boolean);
 let setMode = null;       // chiave del preferito ('home', 'work', 'x…') mentre se ne imposta l'indirizzo
 let pendingPlace = null;  // destinazione da avviare appena arriva il primo GPS
@@ -814,16 +874,14 @@ function setTrafficLayer() {
   for (const id of ['traffic', 'trafspeed']) if (map.getSource(id)) map.removeSource(id);
   if (!ttKey) return;
   if (speedOn) {
-    // colori per velocità accesi: il traffico diventa la velocità vera (TomTom "absolute", traffic_level in km/h)
-    // su tutte le strade che TomTom copre: colori vivi dentro la strada originale (stessa larghezza, sotto i nomi),
-    // mentre dove mancano dati la strada resta coi colori tenui della stima
+    // colori per velocità accesi: il traffico diventa la velocità vera (TomTom "absolute", traffic_level in km/h).
+    // Le linee di TomTom hanno un disegno loro, spostato rispetto alle strade della mappa (si vedeva da vicino): non si
+    // disegnano (livello invisibile, serve solo a far scaricare i riquadri), le loro velocità si agganciano alle strade
+    // OSM del livello 'speed' (speedTraffic), che le mostra in colori vivi dentro la strada originale.
     map.addSource('trafspeed', {type: 'vector', tiles: trafficTiles('absolute'), minzoom: 0, maxzoom: 22});
-    const cls = ['match', ['get', 'road_type'], 'Motorway', 'motorway', 'International road', 'trunk', 'Major road', 'primary',
-      'Secondary road', 'secondary', 'Connecting road', 'tertiary', 'Major local road', 'tertiary', 'minor'];
     map.addLayer({id: 'trafspeed', type: 'line', source: 'trafspeed', 'source-layer': 'Traffic flow',
-      layout: {'line-join': 'round', 'line-cap': 'round'},
-      paint: {'line-width': roadWidthExpr(cls), 'line-color': ['case', ['to-boolean', ['get', 'road_closure']], '#4a0a0a', SPEED_COLOR(['to-number', ['get', 'traffic_level'], 50])]}},
-      speedBefore && map.getLayer(speedBefore) ? speedBefore : 'route-casing');
+      paint: {'line-width': 1, 'line-opacity': 0}}, speedBefore && map.getLayer(speedBefore) ? speedBefore : 'route-casing');
+    trafDirty = true;
     return;
   }
   map.addSource('traffic', {type:'vector', tiles: trafficTiles(), minzoom: 0, maxzoom: 22});
@@ -862,6 +920,8 @@ function initMap() {
   map.on('moveend', updateSigns);
   setInterval(updateSigns, 2000);   // inizio/fine guida e nuovi percorsi anche a mappa ferma
   map.on('moveend', updateSpeed);
+  map.on('sourcedata', e => { if (e.sourceId === 'trafspeed' && e.tile) trafDirty = true; });
+  setInterval(() => { if (trafDirty && speedOn) { trafDirty = false; speedRedraw(); } }, 1500);
   setInterval(updateSpeed, 2000);   // colori per velocità: spenti all'inizio della guida, riaccesi alla fine
 
   // a ogni cambio di stile (tema) si rimettono i livelli dell'app: precisione GPS, percorso, traffico
@@ -928,15 +988,41 @@ function initMap() {
       paint:{'line-color':'#0b5e34','line-width':['interpolate',['linear'],['zoom'],10,5,17,14]}});
     map.addLayer({id:'shortcut-line', type:'line', source:'shortcut', layout:{'line-join':'round'},
       paint:{'line-color':'#5fd99a','line-width':['interpolate',['linear'],['zoom'],10,3,17,9],'line-dasharray':[1.2,1]}});
-    // freccia della prossima manovra, disegnata sulla strada
+    // corsie davanti all'incrocio della prossima manovra: in verde quelle da prendere
+    const mW = m => ['interpolate',['exponential',2],['zoom'],12,m*4096/55346,22,m*4194304/55346];   // metri → pixel (a ~45° di latitudine)
+    // Corsie davanti all'incrocio, nello stile della mappa. Dove servono, la strada si allarga (stesso colore e bordo
+    // della strada della mappa, letti dalla mappa stessa: vedi laneRoadColors) per farci stare le corsie; sopra,
+    // strisce tratteggiate ben visibili, linea d'arresto e su ogni corsia la sua freccia dipinta, tenue se non è la tua.
+    // La corsia giusta è una fascia azzurra (il colore del percorso) e la linea del percorso ci entra dentro.
+    const dk = isDark(), paintC = dk ? '#ffffff' : '#4f5866', fadeIn = (c, a) => ['interpolate',['linear'],['line-progress'],0,`rgba(${c},0)`,.3,`rgba(${c},${a})`,1,`rgba(${c},${a})`];
+    const kind = k => ['==',['get','k'],k], wProp = (extra) => ['interpolate',['exponential',2],['zoom'],12,['*',['+',['get','w'],extra],4096/55346],22,['*',['+',['get','w'],extra],4194304/55346]];
+    map.addSource('lanes', {type:'geojson', lineMetrics:true, data:{type:'FeatureCollection',features:[]}});
+    map.addLayer({id:'lane-road-edge', type:'line', source:'lanes', filter:kind('road'), layout:{'line-join':'round','line-cap':'butt'},
+      paint:{'line-width':wProp(1.4),'line-gradient':fadeIn(dk ? '28,30,34' : '200,196,188',1)}}, 'route-casing');
+    map.addLayer({id:'lane-road', type:'line', source:'lanes', filter:kind('road'), layout:{'line-join':'round','line-cap':'butt'},
+      paint:{'line-width':wProp(0),'line-gradient':fadeIn(dk ? '88,93,101' : '255,255,255',1)}}, 'route-casing');
+    map.addLayer({id:'lane-ok', type:'line', source:'lanes', filter:kind('ok'), layout:{'line-join':'round','line-cap':'butt'},
+      paint:{'line-width':mW(3.4),'line-gradient':fadeIn('61,139,255',dk ? .45 : .28)}}, 'route-casing');
+    map.addLayer({id:'lane-sep', type:'line', source:'lanes', filter:kind('sep'), layout:{'line-cap':'butt'},
+      paint:{'line-width':mW(.45),'line-dasharray':[7,8],'line-color':paintC,'line-opacity':.92}}, 'route-casing');
+    map.addLayer({id:'lane-stop', type:'line', source:'lanes', filter:kind('stop'), layout:{'line-cap':'butt'},
+      paint:{'line-color':paintC,'line-width':mW(.7),'line-opacity':.95}}, 'route-casing');
+    map.addLayer({id:'lane-mark', type:'line', source:'lanes', filter:['all',kind('mark'),['==',['get','ok'],0]], layout:{'line-join':'round','line-cap':'round'},
+      paint:{'line-color':paintC,'line-opacity':.6,'line-width':mW(.5)}}, 'route-casing');
+    map.addLayer({id:'lane-mark-ok', type:'line', source:'lanes', filter:['all',kind('mark'),['==',['get','ok'],1]], layout:{'line-join':'round','line-cap':'round'},
+      paint:{'line-color':'#ffffff','line-width':mW(.6)}});
+    // freccia della prossima manovra, disegnata sulla strada. Davanti alle corsie (ln = 1) è larga in metri, quanto
+    // una corsia, così ci sta dentro invece di coprire mezza strada
+    const arrW = (px, m) => ['interpolate',['exponential',1.6],['zoom'],...[12,15,17,19].flatMap((z, k) => [z, ['case',['==',['get','ln'],1], m * 2 ** z / 55346, px[k]]]),
+      22, ['case',['==',['get','ln'],1], m * 2 ** 22 / 55346, px[3]]];
     map.addSource('man-arrow', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
     map.addLayer({id:'arrow-casing', type:'line', source:'man-arrow', filter:['==',['geometry-type'],'LineString'], layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':'#13284f','line-width':['interpolate',['exponential',1.6],['zoom'],12,6,15,11,17,19,19,38]}});
+      paint:{'line-color':'#13284f','line-width':arrW([6,11,19,38], 3.3)}});
     map.addLayer({id:'arrow-head', type:'fill', source:'man-arrow', filter:['==',['geometry-type'],'Polygon'], paint:{'fill-color':'#ffffff'}});
     map.addLayer({id:'arrow-head-line', type:'line', source:'man-arrow', filter:['==',['geometry-type'],'Polygon'], layout:{'line-join':'round'},
       paint:{'line-color':'#13284f','line-width':['interpolate',['exponential',1.6],['zoom'],12,1.5,15,2,17,3,19,5]}});
     map.addLayer({id:'arrow-line', type:'line', source:'man-arrow', filter:['==',['geometry-type'],'LineString'], layout:{'line-join':'round','line-cap':'butt'},
-      paint:{'line-color':'#ffffff','line-width':['interpolate',['exponential',1.6],['zoom'],12,3.5,15,7,17,12.5,19,25]}});
+      paint:{'line-color':'#ffffff','line-width':arrW([3.5,7,12.5,25], 2.3)}});
     addSpeedLayer();
     setTrafficLayer();
     addZtlLayers();
@@ -1418,7 +1504,16 @@ function addSignLayers() {
 // Le luci guardano sempre verso di te, si piegano all'indietro con l'inclinazione della mappa (mai più di ~25° fra luci e
 // sguardo, così si riconosce anche dall'alto), il palo resta dritto sullo schermo e la misura non cambia con lo zoom.
 // Sta a destra della strada d'arrivo, a sinistra se lì il percorso gira a destra (non copre la svolta).
-let sema3dPts = [];
+let sema3dPts = [], sema3dNear = new Set();
+const NEAR_3D = 300;   // m: più vicini di così alla tua posizione → 3D, gli altri icona 2D
+function updateNear3d() {
+  const pos = fix && fix.p, near = new Set();
+  if (nav && pos) for (const q of sema3dPts) if (dist(pos, [q.node[1], q.node[0]]) <= NEAR_3D) near.add(q.v);
+  if (near.size === sema3dNear.size && [...near].every(v => sema3dNear.has(v))) return;
+  sema3dNear = near;
+  if (map && map.getLayer('signs')) map.setFilter('signs', ['!', ['in', ['coalesce', ['get', 'g'], -1], ['literal', [...near]]]]);
+}
+setInterval(updateNear3d, 1000);
 const S3_LAT = 111320, s3lon = lat => 111320 * Math.cos(lat * Math.PI / 180);
 function roadside(from,node,back=6,side=13){
   const mLon=s3lon(node[1]), dx=(node[0]-from[0])*mLon, dy=(node[1]-from[1])*S3_LAT, d=Math.hypot(dx,dy)||1, ux=dx/d, uy=dy/d;
@@ -1430,7 +1525,7 @@ function sideOf(p){ if(!p.to) return 1;
   const mLon=s3lon(p.node[1]), ax=(p.node[0]-p.from[0])*mLon, ay=(p.node[1]-p.from[1])*S3_LAT, bx=(p.to[0]-p.node[0])*mLon, by=(p.to[1]-p.node[1])*S3_LAT;
   const cr=ax*by-ay*bx, dot=ax*bx+ay*by; return (cr<0 && Math.abs(Math.atan2(cr,dot))>Math.PI/6) ? -1 : 1; }
 function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat], to}]
-  const YAW = 12*Math.PI/180, PX_HEAD = 46, TILT = .65;   // TILT: quota dell'inclinazione della mappa con cui si piega all'indietro           // altezza della lanterna sullo schermo, px
+  const YAW = 12*Math.PI/180, PX_HEAD = 38, TILT = .65;   // TILT: quota dell'inclinazione della mappa con cui si piega all'indietro           // altezza della lanterna sullo schermo, px
   const V=[], C=[], N=[], E=[];                        // posizione, colore, normale, emissione
   const tri=(a,b,c,col,n,e=0)=>{for(const p of [a,b,c]){V.push(...p);C.push(...col);N.push(...n);E.push(e);}};
   const quad=(a,b,c,d,col,n,e)=>{tri(a,b,c,col,n,e);tri(a,c,d,col,n,e);};
@@ -1477,9 +1572,10 @@ function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat]
       prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,vs));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(prog);
       for(const [k,arr,sz] of [['p',V,3],['c',C,3],['n',N,3],['e',E,1]]){buf[k]=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf[k]);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.STATIC_DRAW);aLoc[k]=[gl.getAttribLocation(prog,k),sz];}
     },
-    render(gl,matrix){ const map=this.map; if(!sema3dPts.length||map.getZoom()<SIGN_MINZ) return; const z=map.getZoom(), br=map.getBearing()*Math.PI/180;
+    render(gl,matrix){ const map=this.map; if(!sema3dNear.size||map.getZoom()<SIGN_MINZ) return; const z=map.getZoom(), br=map.getBearing()*Math.PI/180;
       const k=Math.pow(2,17-z);                                   // metri per pixel relativi a zoom 17
-      const E=PX_HEAD*0.845*k/(3*MH);                             // ingrandimento: lanterna sempre ~PX_HEAD px
+      // lanterna ~PX_HEAD px a zoom 17 e oltre; allontanando la mappa si rimpicciolisce (non resta enorme rispetto alle strade)
+      const fz=z<17?Math.pow(2,(z-17)*.8):1, E=PX_HEAD*fz*0.845*k/(3*MH);
       gl.useProgram(prog);
       for(const k2 in buf){gl.bindBuffer(gl.ARRAY_BUFFER,buf[k2]);gl.enableVertexAttribArray(aLoc[k2][0]);gl.vertexAttribPointer(aLoc[k2][0],aLoc[k2][1],gl.FLOAT,false,0,0);}
       gl.uniformMatrix4fv(gl.getUniformLocation(prog,'M'),false,matrix);
@@ -1499,8 +1595,8 @@ function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat]
                 N:new Float32Array([...r,...f,...u])}; };
       // disegno dal più lontano al più vicino
       const cw=map.getCanvas().clientWidth, ch=map.getCanvas().clientHeight, list=[];
-      for(const p of sema3dPts){ const q=map.project(p.node); if(q.x<-150||q.x>cw+150||q.y<-150||q.y>ch+300) continue;   // solo quelli sullo schermo
-        const pos=roadside(p.from,p.node,6*k,22*k*sideOf(p)); list.push({mc:maplibregl.MercatorCoordinate.fromLngLat(pos,0),d:-map.project(pos).y}); }
+      for(const p of sema3dPts){ if(!sema3dNear.has(p.v)) continue; const q=map.project(p.node); if(q.x<-150||q.x>cw+150||q.y<-150||q.y>ch+300) continue;   // solo quelli sullo schermo
+        const pos=roadside(p.from,p.node,6*k*fz,22*k*fz*sideOf(p)); list.push({mc:maplibregl.MercatorCoordinate.fromLngLat(pos,0),d:-map.project(pos).y}); }
       list.sort((a,b)=>b.d-a.d);
       for(const {mc} of list){ const s=mc.meterInMercatorCoordinateUnits()*E;
         // il palo deve restare dritto sullo schermo: giro attorno all'asse di vista finché la cima sta sopra la base
@@ -1528,7 +1624,10 @@ function signGeo() {
       const y = g.yld[v];
       if (y === 3) pt(g.lon[v], g.lat[v], 'lc');
       else if (g.sig[v]) {   // semaforo 3D: direzione d'arrivo e d'uscita misurate ad almeno 15 m (i pezzetti corti sbagliano)
-        if (sema3dPts.some(q => q.v !== undefined && dist([g.lat[v], g.lon[v]], [g.lat[q.v], g.lon[q.v]]) < 45)) continue;   // stesso incrocio (anche con le carreggiate separate)
+        // da lontano resta l'icona 2D; il 3D compare solo vicino a te (sema3dNear) e l'icona del suo gruppo sparisce
+        const same = sema3dPts.find(q => dist([g.lat[v], g.lon[v]], [g.lat[q.v], g.lon[q.v]]) < 45);   // stesso incrocio (anche con le carreggiate separate)
+        f.push({type: 'Feature', properties: {t: 'sig', g: same ? same.v : v}, geometry: {type: 'Point', coordinates: ll(v)}});
+        if (same) continue;
         const at = v === g.efrom[e] ? i - 1 : i;
         let a = g.efrom[P[Math.max(at, 0)]], j = at; while (j > 0 && !far(a, v)) a = g.efrom[P[--j]];
         let b = null, m = at + 1; while (m < P.length) { b = g.eto[P[m]]; if (far(v, b)) break; m++; }
@@ -1577,7 +1676,7 @@ async function updateSigns() {
   signBusy = true;
   try {
     for (const k of keys) await signTile(k);
-    signKeys = id; signPath = p; map.getSource('signs')?.setData(signGeo());
+    signKeys = id; signPath = p; map.getSource('signs')?.setData(signGeo()); sema3dNear = new Set([-2]); updateNear3d();
   } finally { signBusy = false; if (signAgain) { signAgain = false; updateSigns(); } }
 }
 // ---- colori per velocità (si accende nelle Impostazioni) ----
@@ -1588,7 +1687,7 @@ async function updateSigns() {
 // Con la chiave TomTom sopra c'è la velocità vera del traffico (setTrafficLayer), stessa scala ma in colori vivi.
 // Dati dagli stessi riquadri dei percorsi, scegliendo il livello secondo lo zoom (L da vicino, poi M, P, T);
 // anche in guida (richiesta di Francesco, 21/12/2026).
-let speedOn = store.get('speedMap', false), speedKeys = null, speedBusy = false, speedAgain = false, speedBefore = null;
+let trafDirty = false, speedOn = store.get('speedMap', false), speedKeys = null, speedBusy = false, speedAgain = false, speedBefore = null;
 const speedTiles = new Map();   // riquadro → [[id way, kmh, classe, [[lon, lat]…]]], gli ultimi usati
 const baseRoadColor = new Map();   // colori originali delle strade dello stile, per rimetterli
 // tipo di strada OSM → classe delle strade della mappa (per la larghezza)
@@ -1611,7 +1710,8 @@ function addSpeedLayer() {
   baseRoadColor.clear(); applySpeedBase();
   map.addSource('speed', {type: 'geojson', data: speedGeo(), tolerance: .5});
   map.addLayer({id: 'speed', type: 'line', source: 'speed', layout: {'line-join': 'round', 'line-cap': 'round'},
-    paint: {'line-color': SPEED_COLOR(['get', 'v'], styleNow === 'dark' ? 'dark' : 'light'), 'line-width': roadWidthExpr(['get', 'c'])}}, speedBefore);
+    paint: {'line-color': ['case', ['==', ['get', 't'], 2], '#4a0a0a', ['==', ['get', 't'], 1], SPEED_COLOR(['get', 'v']), SPEED_COLOR(['get', 'v'], styleNow === 'dark' ? 'dark' : 'light')],
+            'line-width': roadWidthExpr(['get', 'c'])}}, speedBefore);
   speedKeys = null; updateSpeed();
 }
 // riquadri sullo schermo per lo zoom attuale; se sono troppi si passa al livello con strade più grandi
@@ -1640,14 +1740,59 @@ async function speedTile(k) {
   speedTiles.set(k, out);
   while (speedTiles.size > 16) speedTiles.delete(speedTiles.keys().next().value);
 }
+// segmenti del traffico TomTom già scaricati per lo schermo, in una griglia di ~55 m: [[a, b, rotta, km/h o -1 se chiusa]]
+function speedTraffic() {
+  if (!ttKey || !map.getSource('trafspeed')) return null;
+  let fs; try { fs = map.querySourceFeatures('trafspeed', {sourceLayer: 'Traffic flow'}); } catch (_) { return null; }
+  if (!fs.length) return null;
+  const grid = new Map(), add = (k, s) => { let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(s); };
+  for (const F of fs) {
+    const g = F.geometry, p = F.properties || {};
+    const kmh = p.road_closure ? -1 : Number(p.traffic_level);
+    if (!(kmh === -1 || kmh >= 0)) continue;
+    for (const line of g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [])
+      for (let i = 1; i < line.length; i++) {
+        const a = [line[i-1][1], line[i-1][0]], b = [line[i][1], line[i][0]], s = [a, b, bearing(a, b), kmh];
+        for (let la = Math.floor(Math.min(a[0], b[0]) * 2000); la <= Math.floor(Math.max(a[0], b[0]) * 2000); la++)
+          for (let lo = Math.floor(Math.min(a[1], b[1]) * 2000); lo <= Math.floor(Math.max(a[1], b[1]) * 2000); lo++) add(la + '_' + lo, s);
+      }
+  }
+  return grid;
+}
 function speedGeo() {
   const f = [], seen = new Set();   // una strada che tocca più riquadri sta in ognuno: si disegna una volta
+  const tg = map && speedOn ? speedTraffic() : null, maxD = map && map.getZoom() >= 13 ? 20 : 35;
+  // velocità del traffico per un tratto di strada OSM: la linea TomTom più vicina con la stessa direzione (nei due
+  // sensi: le due carreggiate di TomTom stanno ai lati della strada; vince la più lenta, cioè chi è in coda)
+  const live = (p, q) => {
+    const m = [(p[1] + q[1]) / 2, (p[0] + q[0]) / 2], h = bearing([p[1], p[0]], [q[1], q[0]]);
+    const ci = Math.floor(m[0] * 2000), cj = Math.floor(m[1] * 2000);
+    let best = null, bd = maxD;
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const s of tg.get(i + '_' + j) || []) {
+      const ad = Math.abs(angDiff(h, s[2])); if (Math.min(ad, 180 - ad) > 35) continue;
+      const d = segDist(m, s[0], s[1]).d;
+      if (d < bd - 3 || (d < bd + 3 && best && s[3] < best[3])) { bd = Math.min(bd, d); best = s; }
+    }
+    return best ? best[3] : null;
+  };
   for (const k of speedKeys ? speedKeys.split(',') : []) for (const [id, v, cl, c] of speedTiles.get(k) || []) {
     if (seen.has(id)) continue; seen.add(id);
-    f.push({type: 'Feature', properties: {v, c: cl}, geometry: {type: 'LineString', coordinates: c}});
+    if (!tg) { f.push({type: 'Feature', properties: {v, c: cl, t: 0}, geometry: {type: 'LineString', coordinates: c}}); continue; }
+    // la strada si spezza dove cambia la velocità del traffico (o dove TomTom non ha dati: lì resta la stima)
+    let run = [c[0]], cur;
+    for (let i = 1; i < c.length; i++) {
+      const x = live(c[i-1], c[i]), key = x == null ? 'e' : x < 0 ? 'x' : String(Math.round(x));
+      if (cur !== undefined && key !== cur) {
+        f.push({type: 'Feature', properties: {v: cur === 'e' ? v : cur === 'x' ? 0 : +cur, c: cl, t: cur === 'e' ? 0 : cur === 'x' ? 2 : 1}, geometry: {type: 'LineString', coordinates: run}});
+        run = [c[i-1]];
+      }
+      cur = key; run.push(c[i]);
+    }
+    f.push({type: 'Feature', properties: {v: cur === 'e' ? v : cur === 'x' ? 0 : +cur, c: cl, t: cur === 'e' ? 0 : cur === 'x' ? 2 : 1}, geometry: {type: 'LineString', coordinates: run}});
   }
   return {type: 'FeatureCollection', features: f};
 }
+function speedRedraw() { if (map && map.getSource('speed') && speedKeys) map.getSource('speed').setData(speedGeo()); }
 async function updateSpeed() {
   if (speedBusy) { speedAgain = true; return; }
   const keys = speedKeysNow(), id = keys.join(',');
@@ -1924,8 +2069,11 @@ async function buildGraph(json, onp = () => {}, chk = () => prog.check()) {
     if (t.oneway === '-1') { fwd = false; back = true; }
     const w = g.ways.length;
     wayByOsm.set(el.id, w);
+    // frecce delle corsie (turn:lanes) nei due versi della strada; sulle strade a doppio senso solo coi tag :forward/:backward
+    const tlF = fwd && back ? t['turn:lanes:forward'] : fwd ? t['turn:lanes'] || t['turn:lanes:forward'] : null;
+    const tlB = fwd && back ? t['turn:lanes:backward'] : null;
     g.ways.push({id: el.id, name: t.name || '', ref: t.ref || '', hw, round, toll: t.toll === 'yes', ow: !(fwd && back), limit: parseLimit(t.maxspeed), minor: MINOR_HW.has(hw),
-                 ztl: t.ztl ? ztlRule(t.ztl) : null, zn: t.ztlz || ''});
+                 ztl: t.ztl ? ztlRule(t.ztl) : null, zn: t.ztlz || '', tlF: tlF || null, tlB: tlB || null, va: -1, vb: -1});
     const sp = wayKmh(t) / 3.6;
     for (let i = 0; i < ns.length; i++) {
       const v = vid(ns[i]); g.deg[v] += (i === 0 || i === ns.length - 1) ? 1 : 2;
@@ -1935,6 +2083,7 @@ async function buildGraph(json, onp = () => {}, chk = () => prog.check()) {
       if (fwd) addEdge(u, v, l, sp, w, 1);
       if (back) addEdge(v, u, l, sp, w, -1);
     }
+    g.ways[w].va = idx.get(ns[0]); g.ways[w].vb = idx.get(ns[ns.length - 1]);   // estremi della strada (per le corsie)
   }
   const E = g.efrom.length;
   g.fac = new Float32Array(E).fill(1);
@@ -2392,6 +2541,53 @@ function astarAnimated(g, starts, t, total) {
 const roadName = w => (/motorway|trunk/.test(w.hw) ? (w.ref || w.name) : (w.name || w.ref)) || '';
 const onRoad = w => { const n = roadName(w); return !n ? '' : (/^(via|viale|piazza|piazzale|corso|largo|strada|vicolo|contrada|località|lungo)/i.test(n) ? ' in ' : ' su ') + n; };
 const ORD = ['', 'prima', 'seconda', 'terza', 'quarta', 'quinta', 'sesta', 'settima', 'ottava'];
+// ---- corsie ----
+// Dalle frecce disegnate sulle corsie (OSM turn:lanes, da sinistra a destra nel verso di marcia, es. "left|through|through;right").
+// Si dice in che corsia stare solo quando la tua direzione è permessa da alcune corsie e non da tutte:
+// se tutte vanno dove devi andare non si dice niente.
+const LANE_ANG = {through: 0, slight_right: 40, right: 90, sharp_right: 140, slight_left: -40, left: -90, sharp_left: -140, reverse: -180};
+const NUM = ['', 'una', 'due', 'tre', 'quattro', 'cinque', 'sei'];
+// corsie all'incrocio in cima a path[i] (a = angolo della svolta, + a destra). Le frecce valgono alla fine della strada
+// che le porta: si cerca, nei 80 m prima dell'incrocio, la strada del percorso che finisce lì (o poco prima, per esempio
+// sulla linea del semaforo) senza altri incroci in mezzo.
+function laneHint(g, path, cum, i, a) {
+  let k = i - 1, tl = null, w = null;
+  for (; k >= 0 && cum[i] - cum[k + 1] <= 80; k--) {
+    const e = path[k]; w = g.ways[g.eway[e]];
+    if (w.round) return null;
+    if (k < i - 1 && g.deg[g.eto[e]] > 2) return null;      // un altro incrocio in mezzo: le corsie sono di quello
+    if (g.eto[e] !== (g.edir[e] > 0 ? w.vb : w.va)) continue;  // la strada continua oltre: le frecce valgono più avanti
+    tl = g.edir[e] > 0 ? w.tlF : w.tlB;
+    break;
+  }
+  if (!tl) return null;
+  const lanes = tl.split('|').map(x => x.split(';').map(y => y.trim()).filter(y => y && y !== 'none'));
+  const n = lanes.length;
+  if (n < 2 || n > 8) return null;
+  // la tua direzione: la freccia con l'angolo più vicino a quello della svolta (al massimo 55° di differenza)
+  const tgt = Math.abs(a) >= 165 ? -180 : a;
+  const dOf = x => x in LANE_ANG ? Math.abs(angDiff(LANE_ANG[x], tgt)) : Infinity;
+  let best = Infinity;
+  for (const l of lanes) for (const x of l) best = Math.min(best, dOf(x));
+  let okTok;
+  if (best <= 55) okTok = x => dOf(x) <= best + 10;
+  else if (Math.abs(a) < 25 && lanes.some(l => !l.length)) okTok = () => false;   // dritto e nessuna freccia "dritto": valgono le corsie senza frecce
+  else return null;
+  const ok = lanes.map(l => l.length ? l.some(okTok) : okTok('through') || (Math.abs(a) < 25 && !lanes.some(m => m.includes('through'))));
+  const cnt = ok.filter(Boolean).length;
+  if (!cnt || cnt === n) return null;
+  // quale corsia, a parole
+  const first = ok.indexOf(true), lastOk = ok.lastIndexOf(true), cont = lastOk - first + 1 === cnt;
+  let say;
+  if (cont && first === 0) say = cnt === 1 ? 'la corsia di sinistra' : `le ${NUM[cnt]} corsie di sinistra`;
+  else if (cont && lastOk === n - 1) say = cnt === 1 ? 'la corsia di destra' : `le ${NUM[cnt]} corsie di destra`;
+  else if (cnt === 1) say = n === 3 ? 'la corsia centrale' : `la ${ORD[first + 1]} corsia da sinistra`;
+  else say = cont ? 'le corsie centrali' : 'le corsie indicate';
+  // tratto di percorso con quelle corsie (per disegnarle sulla strada): fin dove arriva la strada che le porta
+  const sEnd = cum[k + 1];
+  let k0 = k; while (k0 > 0 && g.eway[path[k0 - 1]] === g.eway[path[k]]) k0--;
+  return {lanes, ok, n, say, ow: w.ow, sEnd, sBeg: cum[k0]};
+}
 function buildManeuvers(g, path, cum) {
   const W = e => g.ways[g.eway[e]], eh = e => bearing([g.lat[g.efrom[e]], g.lon[g.efrom[e]]], [g.lat[g.eto[e]], g.lon[g.eto[e]]]);
   const DIRS = ['nord','nord-est','est','sud-est','sud','sud-ovest','ovest','nord-ovest'];
@@ -2422,14 +2618,19 @@ function buildManeuvers(g, path, cum) {
     // (l'angolo vero è di pochi gradi, quindi l'icona è un bivio e non una freccia ruotata quasi dritta)
     if (/_link$/.test(w2.hw) && !/_link$/.test(w1.hw) && (/motorway|trunk/.test(w1.hw) || A < 50)) { ramp = true; text = `Esci a ${side}${roadName(w2) ? ' verso ' + roadName(w2) : ''}`; }
     else if (/_link$/.test(w1.hw) && /^(motorway|trunk)$/.test(w2.hw)) text = `Immettiti${onRoad(w2)}`;
-    else if (A < 25) { if (!changed || !roadName(w2)) continue; text = `Prosegui${onRoad(w2)}`; }
-    else if (A < 50) { if (!changed) continue; ramp = true; text = `Tieni la ${side}${onRoad(w2)}`; }
+    const L = laneHint(g, path, cum, i, a), last0 = man[man.length - 1];
+    // dritto (o la stessa strada che piega) senza manovra: si dice solo la corsia, se non tutte vanno dove devi andare
+    const laneOnly = () => { if (L && (cum[i] - last0.s >= 12 || last0.kind === 'start'))
+      man.push({i, s:cum[i], kind:'lane', ang: A < 25 ? 0 : a, text:`${A < 25 ? 'Prosegui dritto' : 'Segui la strada'}${changed && roadName(w2) ? onRoad(w2) : ''}, usa ${L.say}`, lanes: L, side: a > 0 ? 1 : -1}); };
+    if (A < 25) { if (!changed || !roadName(w2)) { laneOnly(); continue; } text = `Prosegui${onRoad(w2)}`; }
+    else if (A < 50) { if (!changed) { laneOnly(); continue; } ramp = true; text = `Tieni la ${side}${onRoad(w2)}`; }
     else if (A < 135) text = `Svolta a ${side}${onRoad(w2)}`;
     else if (A < 165) text = `Svolta stretta a ${side}${onRoad(w2)}`;
     else text = `Fai inversione${onRoad(w2)}`;
     const last = man[man.length - 1];
     if (cum[i] - last.s < 12 && last.kind !== 'start') continue;
-    man.push({i, s:cum[i], kind:'turn', ang: A < 165 ? a : 180, text, ramp, side: a > 0 ? 1 : -1});
+    if (L) text += `, usa ${L.say}`;
+    man.push({i, s:cum[i], kind:'turn', ang: A < 165 ? a : 180, text, ramp, side: a > 0 ? 1 : -1, lanes: L});
   }
   man.push({i:path.length, s:cum[cum.length-1], kind:'arrive', ang:0, text:'Sei arrivato a destinazione'});
   return man;
@@ -2505,6 +2706,27 @@ function roundaboutIcon(m) {
   s += `<path d="M${tip}L${w1}L${w2}Z" fill="#fff" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>`;
   s += `<text x="24" y="28" font-size="11" font-weight="800" text-anchor="middle" fill="#fff" font-family="Figtree,sans-serif">${m.exit}</text>`;
   return s;
+}
+// corsie nel riquadro della svolta: le frecce di ogni corsia, piene quelle da prendere e tenui le altre
+function lanesSvg(L) {
+  // una casella per corsia, divise da tratteggi come sulla strada: frecce bianche e spesse nelle corsie da prendere
+  // (con una barretta sotto), tenui nelle altre
+  const CW = 40, H = 50, f = n => n.toFixed(1);
+  let out = '';
+  L.lanes.forEach((toks, k) => {
+    const x = k * CW + CW / 2, ok = L.ok[k];
+    if (k) out += `<path d="M${k * CW} 4V${H - 4}" stroke="#fff" stroke-opacity=".45" stroke-width="2" stroke-dasharray="5 4"/>`;
+    let d = `M${x} 40V22`;
+    for (const t of (toks.length ? toks : ['through'])) {
+      if (t === 'reverse') { d += `M${x} 24V16a6 6 0 0 0-12 0v10m-5-5 5 6 5-6`; continue; }
+      const a = (LANE_ANG[t] ?? 0) * D2R, ex = x + 15 * Math.sin(a), ey = 22 - 15 * Math.cos(a);
+      const h = s => `${f(ex - 7 * Math.sin(a + s))} ${f(ey + 7 * Math.cos(a + s))}`;
+      d += `M${x} 22L${f(ex)} ${f(ey)}M${h(.75)}L${f(ex)} ${f(ey)}L${h(-.75)}`;
+    }
+    out += `<path d="${d}" stroke="#fff" stroke-opacity="${ok ? 1 : .32}" stroke-width="${ok ? 4.6 : 3.4}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+    if (ok) out += `<rect x="${k * CW + 9}" y="${H - 5}" width="${CW - 18}" height="4" rx="2" fill="#fff"/>`;
+  });
+  return `<svg viewBox="0 0 ${L.n * CW} ${H}" width="${L.n * CW}" height="${H}">${out}</svg>`;
 }
 function iconSvg(m) {
   if (!m) return '';
@@ -2653,6 +2875,7 @@ function endNav(msg) {
   map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('route-head')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]});
+  map.getSource('lanes')?.setData({type:'FeatureCollection', features:[]});
   if (destMarker) { destMarker.remove(); destMarker = null; }
   drawHist();
   $('spd').classList.remove('over');
@@ -3378,6 +3601,13 @@ function wxOnFix(v, busyVoice) {
 }
 
 // disegna solo la parte di percorso ancora da fare, a tratti colorati secondo il traffico
+// spostamento laterale (metri, + a destra) della linea del percorso nel punto s: entra nella corsia giusta prima
+// dell'incrocio con una curva dolce e torna al centro dopo (nav.laneShift lo prepara drawManArrow)
+function laneOffAt(s) {
+  const sh = nav && nav.laneShift, ease = t => t * t * (3 - 2 * t);
+  if (!sh || s <= sh.z0 || s >= sh.z3) return 0;
+  return sh.off * (s < sh.z1 ? ease((s - sh.z0) / (sh.z1 - sh.z0)) : s <= sh.z2 ? 1 : ease((sh.z3 - s) / (sh.z3 - sh.z2)));
+}
 function drawRoute(force) {
   const src = map.getSource('route');
   if (!nav || !src) return;
@@ -3385,9 +3615,18 @@ function drawRoute(force) {
   if (!force && q.i === nav.drawnSeg) return;
   nav.drawnSeg = q.i;
   const feats = []; let cur = null, c = null;
+  // davanti a un incrocio con le corsie disegnate la linea si sposta, con una curva dolce, nella corsia da prendere
+  const sh = nav.laneShift, offAt = laneOffAt;
   for (let i = q.head ? q.i + 1 : q.i; i < nav.pts.length - 1; i++) {
     const a = !q.head && i === q.i ? q.p : nav.pts[i], b = nav.pts[i+1], ci = nav.cls[i] || '';
     if (!cur || ci !== c) { cur = [[a[1], a[0]]]; c = ci; feats.push({type:'Feature', properties:{c}, geometry:{type:'LineString', coordinates: cur}}); }
+    if (sh && nav.cum[i + 1] > sh.z0 && nav.cum[i] < sh.z3) {
+      const h = bearing(nav.pts[i], b), s0 = nav.cum[i], L = nav.cum[i + 1] - s0;
+      if (cur.length === 1) { const o = offAt(s0); if (o) cur[0] = (p => [p[1], p[0]])(move(a, o, h + 90)); }
+      for (let d = 2; d < L; d += 2) { const p = move(nav.pts[i], offAt(s0 + d), h + 90), r = move(p, d, h); cur.push([r[1], r[0]]); }
+      const p = move(b, offAt(nav.cum[i + 1]), h + 90); cur.push([p[1], p[0]]);
+      continue;
+    }
     cur.push([b[1], b[0]]);
   }
   src.setData({type:'FeatureCollection', features: feats});
@@ -3443,7 +3682,13 @@ function updateRouteHead() {
   if (best.i !== nav.dispI) { nav.dispI = best.i; drawRoute(true); }
   const sNow = nav.cum[best.i] + (nav.cum[best.i + 1] - nav.cum[best.i]) * best.t;
   if (Math.abs(sNow - (nav.stripS ?? -1e9)) > 20) { nav.stripS = sNow; drawStrip(sNow); }
-  src.setData({type:'Feature', properties:{c: nav.cls[best.i] || ''}, geometry:{type:'LineString', coordinates:[[p[1], p[0]], [b[1], b[0]]]}});
+  let coords = [[p[1], p[0]], [b[1], b[0]]];
+  if (nav.laneShift && nav.cum[best.i + 1] > nav.laneShift.z0 && sNow < nav.laneShift.z3) {   // anche il pezzetto davanti alla freccia entra nella corsia
+    const h = bearing(a, b), e = nav.cum[best.i + 1]; coords = [];
+    for (let s = sNow; s < e; s += 2) { const r = move(move(a, s - nav.cum[best.i], h), laneOffAt(s), h + 90); coords.push([r[1], r[0]]); }
+    const r = move(b, laneOffAt(e), h + 90); coords.push([r[1], r[0]]);
+  }
+  src.setData({type:'Feature', properties:{c: nav.cls[best.i] || ''}, geometry:{type:'LineString', coordinates: coords}});
   src._headOn = true;
 }
 // freccia sulla strada per la prossima manovra: segue il percorso da ~40 m prima a ~25 m dopo il punto
@@ -3468,23 +3713,107 @@ function arrowIdx() {
   const pm = nav.k > 0 && nav.man[nav.k - 1];
   return pm && (pm.kind === 'turn' || pm.kind === 'round') && nav.s < arrowEnd(pm) - 5 ? nav.k - 1 : nav.k;
 }
+// colore e bordo della strada allargata sotto le corsie: quelli della strada della mappa in quel punto (stile chiaro o
+// scuro, primaria gialla, secondaria...), letti dai livelli disegnati; si riprova finché le corsie non sono sullo schermo
+const APP_LAYER = /^(route|head|arrow|lane|acc|traffic|speed|shortcut|ztl|inc|sign|hist|park)/;
+function laneRoadColors() {
+  const m = nav && nav.man[nav.arrowK], L = m && m.lanes;
+  if (!L || nav.laneColK === nav.arrowK || !map.getLayer('lane-road')) return;
+  const q = pointAt(L.sEnd - 25), px = map.project([q.p[1], q.p[0]]), c = map.getCanvas();
+  if (px.x < 0 || px.y < 0 || px.x > c.clientWidth || px.y > c.clientHeight) return;
+  const fs = map.queryRenderedFeatures([[px.x - 6, px.y - 6], [px.x + 6, px.y + 6]]).filter(f => f.layer.type === 'line' && !APP_LAYER.test(f.layer.id));
+  const col = v => {
+    if (v && typeof v === 'object' && 'r' in v) return `${Math.round(v.r / (v.a || 1) * 255)},${Math.round(v.g / (v.a || 1) * 255)},${Math.round(v.b / (v.a || 1) * 255)}`;
+    if (typeof v !== 'string') return null;
+    const x = (laneRoadColors.cx ||= document.createElement('canvas').getContext('2d')); x.fillStyle = '#000'; x.fillStyle = v;
+    const h = x.fillStyle; return /^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(',') : null;
+  };
+  const fill = fs.find(f => !/casing|cas$|outline/.test(f.layer.id)), edge = fs.find(f => /casing|cas$|outline/.test(f.layer.id));
+  const fc = col(fill && fill.layer.paint['line-color']), ec = col(edge && edge.layer.paint['line-color']);
+  const grad = (c) => ['interpolate',['linear'],['line-progress'],0,`rgba(${c},0)`,.3,`rgba(${c},1)`,1,`rgba(${c},1)`];
+  if (fc) map.setPaintProperty('lane-road', 'line-gradient', grad(fc));
+  if (ec) map.setPaintProperty('lane-road-edge', 'line-gradient', grad(ec));
+  nav.laneColK = nav.arrowK;
+}
 function drawManArrow() {
   const src = map.getSource('man-arrow');
   if (!src) return;
   const m = nav && !nav.rerouting && nav.man[nav.arrowK];
-  if (!m || m.kind === 'arrive' || m.kind === 'start') { src.setData({type:'FeatureCollection', features:[]}); return; }
+  const lsrc = map.getSource('lanes'), lfeats = [];
+  if (!m || m.kind === 'arrive' || m.kind === 'start') { src.setData({type:'FeatureCollection', features:[]}); lsrc?.setData({type:'FeatureCollection', features:[]}); return; }
   const ll = p => [p[1], p[0]], feats = [];
+  // corsie disegnate sulla strada come la segnaletica vera, negli ultimi ~70 m prima dell'incrocio. OSM disegna la strada
+  // sulla mezzeria: a senso unico le corsie stanno a cavallo della linea, a doppio senso tutte alla sua destra.
+  // Un po' più larghe di quelle vere (4,2 m invece di ~3,3), così si leggono anche da lontano senza uscire dalla strada.
+  const L = m.lanes, LW = 4.2;
+  let laneOff = null, la0 = 0, la1 = 0;
+  if (L) {
+    la1 = L.sEnd; la0 = Math.max(L.sBeg, la1 - 70, 0);
+    const offs = L.lanes.map((_, k) => (L.ow ? k - (L.n - 1) / 2 : k + .5) * LW);
+    // la freccia grande sta in UNA corsia: fra quelle giuste, quella solo per la tua direzione; poi a sinistra se
+    // svolti a sinistra, a destra se svolti a destra, se vai dritto la più vicina al centro della strada
+    const okIdx = L.ok.map((x, k) => x ? k : -1).filter(k => k >= 0), only = okIdx.filter(k => L.lanes[k].length === 1);
+    const pool = only.length ? only : okIdx, mid0 = (L.n - 1) / 2;
+    const ak = m.ang < -20 ? pool[0] : m.ang > 20 ? pool[pool.length - 1] : pool.reduce((a, b) => Math.abs(b - mid0) < Math.abs(a - mid0) ? b : a);
+    laneOff = offs[ak];
+    const AIN = 28;   // metri di corsia percorsi dalla freccia grande prima della linea d'arresto
+    if (la1 - la0 > 15) {
+      const at = s => { const q = pointAt(Math.min(s, la1 - .3)); return {p: q.p, h: q.h}; };   // (sull'incrocio la direzione sarebbe già quella della svolta)
+      const side = (q, o) => move(q.p, o, q.h + 90);
+      const line = o => { const out = []; for (let s = la0; s < la1; s += 3) out.push(ll(side(at(s), o))); out.push(ll(side(at(la1), o))); return out; };
+      const F = (k, coords, props = {}) => lfeats.push({type:'Feature', properties:{k, ...props}, geometry:{type:'LineString', coordinates: coords}});
+      F('road', line((offs[0] + offs[L.n - 1]) / 2), {w: L.n * LW + 1.2});        // strada allargata per farci stare le corsie
+      offs.forEach((o, k) => { if (L.ok[k]) F('ok', line(o)); });                 // corsie giuste
+      for (let k = 1; k < L.n; k++) F('sep', line(offs[k] - LW / 2));               // strisce tratteggiate fra le corsie
+      const qs = at(la1 - 1.5);                                                     // linea d'arresto
+      F('stop', [ll(side(qs, offs[0] - LW / 2)), ll(side(qs, offs[L.n - 1] + LW / 2))]);
+      // frecce dipinte su ogni corsia, ~8 m prima della linea d'arresto (due volte se la corsia è lunga)
+      const arrowAt = (s, o, toks, ok) => {
+        const q = at(s), base = side(q, o), stemEnd = move(base, 4.5, q.h);
+        for (const t of (toks.length ? toks : ['through'])) {
+          const a = t === 'reverse' ? -150 : (LANE_ANG[t] ?? 0), tip = a === 0 ? move(base, 7, q.h) : move(stemEnd, 2.1, q.h + a);
+          const hd = (a === 0 ? q.h : q.h + a) + 180;
+          F('mark', [ll(base), ll(stemEnd), ll(tip)], {ok});
+          F('mark', [ll(move(tip, 1.3, hd - 35)), ll(tip), ll(move(tip, 1.3, hd + 35))], {ok});
+        }
+      };
+      const marks = la1 - la0 > 45 ? [la1 - 10, la1 - 38] : [la1 - 10];
+      for (const sm of marks) offs.forEach((o, k) => { if (k !== ak || sm < la1 - 20) arrowAt(sm, o, L.lanes[k], L.ok[k] ? 1 : 0); });   // (sotto la freccia grande no)
+    }
+  }
+  lsrc?.setData({type:'FeatureCollection', features: lfeats});
+  nav.laneColK = null; laneRoadColors();
+  // la linea blu del percorso entra nella corsia giusta (vedi drawRoute): dall'inizio delle corsie fin dopo l'incrocio
+  const shift = laneOff != null && lfeats.length ? {z0: la0 - 15, z1: la0, z2: Math.abs(m.ang) < 25 ? arrowEnd(m) : la1 + 2, z3: (Math.abs(m.ang) < 25 ? arrowEnd(m) : la1 + 2) + 15, off: laneOff} : null;
+  if (JSON.stringify(shift) !== JSON.stringify(nav.laneShift || null)) { nav.laneShift = shift; drawRoute(true); }
+  // la freccia, prima dell'incrocio, passa nella corsia da prendere e torna al centro all'incrocio
+  const slice = (s0, s1) => {
+    if (laneOff == null || s0 >= la1) return routeSlice(s0, s1);
+    const out = [];
+    // dritto: la freccia resta nella sua corsia fino alla punta (tornare al centro strada farebbe un gomito finto)
+    if (Math.abs(m.ang) < 25) { for (let s = s0; s < s1; s += 2) { const q = pointAt(s); out.push(move(q.p, laneOff, q.h + 90)); }
+      const q = pointAt(s1 - .3); out.push(move(pointAt(s1).p, laneOff, q.h + 90)); return out; }
+    for (let s = s0; s < Math.min(s1, la1 + 10); s += 2) {
+      const q = pointAt(Math.min(s, la1 - .3)), o = laneOff * Math.max(0, Math.min(1, (la1 + 10 - s) / 16));
+      if (s > la1) { const r = pointAt(s); out.push(move(r.p, o, q.h + 90)); continue; }
+      out.push(move(q.p, o, q.h + 90));
+    }
+    return s1 > la1 + 10 ? out.concat(routeSlice(la1 + 10, s1)) : out.concat([pointAt(s1).p]);
+  };
   // una freccia da s0 a s1, con la punta in fondo
   const addArrow = (s0, s1) => {
     if (s1 <= s0 + 5) return;
-    const line = routeSlice(s0, s1);
+    const line = slice(s0, s1);
     // punta: triangolo di ~16 m di base e ~13 m di lunghezza, nella direzione dell'ultimo tratto
-    const base = line[line.length - 1], prev = pointAt(s1 - 6).p, h = bearing(prev, base);
-    const tip = move(base, 13, h), w1 = move(base, 8, h - 90), w2 = move(base, 8, h + 90);
-    feats.push({type:'Feature', properties:{}, geometry:{type:'LineString', coordinates: line.map(ll)}},
-               {type:'Feature', properties:{}, geometry:{type:'Polygon', coordinates:[[ll(tip), ll(w1), ll(w2), ll(tip)]]}});
+    const base = line[line.length - 1], prev = line.length > 3 ? line[line.length - 3] : pointAt(s1 - 6).p, h = bearing(prev, base);
+    // davanti alle corsie la freccia è stretta come una corsia (ln = 1), con la punta in proporzione
+    const ln = laneOff != null && lfeats.length ? 1 : 0, TL = ln ? 6 : 13, TW = ln ? 3.4 : 8;
+    const tip = move(base, TL, h), w1 = move(base, TW, h - 90), w2 = move(base, TW, h + 90);
+    feats.push({type:'Feature', properties:{ln}, geometry:{type:'LineString', coordinates: line.map(ll)}},
+               {type:'Feature', properties:{ln}, geometry:{type:'Polygon', coordinates:[[ll(tip), ll(w1), ll(w2), ll(tip)]]}});
   };
-  const s0 = Math.max(0, m.s - 60), s1 = arrowEnd(m);
+  // con le corsie disegnate la freccia nasce dentro la corsia giusta, poco prima della linea d'arresto
+  const s0 = Math.max(0, laneOff != null && lfeats.length ? la1 - 16 : m.s - 60), s1 = arrowEnd(m);
   // svolta successiva vicina (stessa soglia del "Poi" nel riquadro): si disegna anche la sua freccia;
   // se le due frecce si toccano diventano un'unica freccia che passa per entrambe le svolte
   const nx = nav.man[nav.arrowK + 1];
@@ -3530,7 +3859,8 @@ function pointAt(s) {
 function updateTurn() {
   if (!nav) return;
   if (nav.rerouting) {
-    if (nav.arrowK !== -2) { nav.arrowK = -2; map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]}); }
+    if (nav.arrowK !== -2) { nav.arrowK = -2; map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]}); map.getSource('lanes')?.setData({type:'FeatureCollection', features:[]}); }
+    $('lanes').classList.remove('show');
     $('turn').classList.add('reroute'); $('turn').classList.remove('soon');
     $('ticon').innerHTML = '<circle cx="24" cy="24" r="15" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="70 30" stroke-linecap="round"/>';
     $('tdist').textContent = ''; $('ttext').textContent = 'Ricalcolo il percorso…';
@@ -3540,9 +3870,12 @@ function updateTurn() {
   $('turn').classList.remove('reroute');
   const ak = arrowIdx();
   if (nav.arrowK !== ak) { nav.arrowK = ak; drawManArrow(); }
+  else laneRoadColors();
   const m = nav.man[nav.k], d = Math.max(0, m.s - nav.s);
   $('ticon').innerHTML = iconSvg(m);
   $('tdist').textContent = fmtDist(d);
+  const lk = m.lanes ? m.s : -1;
+  if ($('lanes')._k !== lk) { $('lanes')._k = lk; $('lanes').innerHTML = m.lanes ? lanesSvg(m.lanes) : ''; $('lanes').classList.toggle('show', !!m.lanes); }
   $('turn').classList.toggle('soon', d < 200 && m.kind !== 'arrive');
   $('ttext').textContent = m.text;
   // subito dopo c'è un'altra manovra? la si anticipa sotto il riquadro
@@ -3622,6 +3955,7 @@ function navOnFix(f) {
   // brutto tempo più avanti (la grandine sempre; il resto non sopra l'avviso di una svolta vicina)
   if (wxOnFix(v, d <= far)) return updateTurn();
   if (!m.warned && d <= far && d > near * 2) { m.warned = true; speak(`Tra ${sayDist(d)}, ${m.text.charAt(0).toLowerCase() + m.text.slice(1)}.`); }
+  if (!m.said && d <= near && m.kind === 'lane') m.said = m.warned = true;   // la corsia la si dice prima, non sull'incrocio
   if (!m.said && d <= near) {
     m.said = m.warned = true;
     const nx = nav.man[nav.k + 1];
@@ -4137,8 +4471,9 @@ function frame(now) {
     let target = fix.p, want = mh != null ? mh : (compass ?? shownHdg);
     if (nav && fix.onRoute) {
       // aggancio alla strada: avanza lungo il percorso, curve comprese
-      const q = pointAt(nav.s + (moving ? fix.speed * ahead : 0));
+      const sA = nav.s + (moving ? fix.speed * ahead : 0), q = pointAt(sA);
       target = q.p; if (moving) want = q.h;
+      const lo = laneOffAt(sA); if (lo) target = move(q.p, lo, q.h + 90);   // davanti alle corsie la freccia sta sulla linea del percorso, nella corsia
     } else if (mh != null) target = move(fix.p, fix.speed * ahead, mh);
     if (dist(shown, target) > 300) shown = target.slice();
     else { const k = 1 - Math.exp(-dt/0.22); shown[0] += (target[0]-shown[0])*k; shown[1] += (target[1]-shown[1])*k; }
@@ -4317,10 +4652,13 @@ function renderFavs() {
       ? `<div class="row fadd"><input id="newfav" maxlength="24" placeholder="Nome, es. Palestra" enterkeyhint="next" autocomplete="off"><button class="on" data-addgo="1">Avanti</button><button data-addno="1">Annulla</button></div>`
       : `<div class="row fadd"><button class="addbtn" data-add="1">+ Aggiungi preferito</button></div>`);
   // chip rapidi in Cerca: Casa e Lavoro sempre (se mancano li imposti da lì), gli altri solo se ci sono
-  $('chips').innerHTML = ['home','work', ...extraKeys()].map(k =>
-    `<button data-go="${k}"${places[k] ? '' : ' class="unset"'}>${placeIcon(k)}${esc(placeName(k))}</button>`).join('');
+  $('chips').innerHTML = favKeys().map(k =>
+    `<button data-go="${k}"${places[k] ? '' : ' class="unset"'}><i>${placeIcon(k)}</i><span>${esc(placeName(k))}</span></button>`).join('')
+    + '<button class="more" data-more="1"><i><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></i><span>Altri</span></button>';
+  fitChips();
+  if ($('allfavs').classList.contains('open')) renderAllFavs();
   // pannello in basso: Casa e Lavoro sempre, poi gli altri preferiti, poi + per aggiungerne uno
-  $('dfavs').innerHTML = ['home','work', ...extraKeys()].map(k =>
+  $('dfavs').innerHTML = favKeys().map(k =>
     `<button data-go="${k}"${places[k] ? '' : ' class="unset"'}>${placeIcon(k)}${esc(placeName(k))}</button>`).join('')
     + '<button class="add" data-add="1" aria-label="Aggiungi preferito">+</button>';
   drawFavs();
@@ -4352,6 +4690,36 @@ function sizeFavs() {
     el.classList.toggle('mid', !far && d >= 44 && d < 110);
   });
 }
+// Cerca: tiene i preferiti che stanno in 2 righe, con "Altri" come ultimo tasto della seconda
+function fitChips() {
+  const c = $('chips'); if (!c.offsetParent) return;
+  const bs = [...c.querySelectorAll('button[data-go]')];
+  const cols = getComputedStyle(c).gridTemplateColumns.split(' ').length, room = cols * 2 - 1;
+  bs.forEach((b, i) => b.classList.toggle('hid', i >= room));
+}
+addEventListener('resize', () => { if ($('sheet').classList.contains('open')) fitChips(); });
+// pagina con tutti i preferiti: tocco sulla riga = parte; i non impostati aprono la ricerca dell'indirizzo
+function renderAllFavs() {
+  const near = fix ? fix.p : null;
+  const keys = favKeys(), UP = '<svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>', DN = '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
+  const row = (k, i) => { const x = places[k];
+    return `<div class="row${x ? '' : ' unset'}" data-go="${k}"><span class="ic">${placeIcon(k)}</span>`
+      + `<span class="t"><b>${esc(placeName(k))}</b><small>${x ? (near ? fmtDist(dist(near, x.p)) + ' · ' : '') + esc(x.sub || x.name) : 'Tocca per impostare'}</small></span>`
+      + (favSorting ? `<button class="mv" data-mv="-1"${i ? '' : ' disabled'} aria-label="Sposta su">${UP}</button><button class="mv" data-mv="1"${i < keys.length - 1 ? '' : ' disabled'} aria-label="Sposta giù">${DN}</button>`
+        : x ? '<button class="rgo">Vai</button>' : '') + '</div>'; };
+  $('allfavs').classList.toggle('sorting', favSorting);
+  $('fbody').innerHTML = (favSorting ? '<p class="shelp">Usa le frecce per scegliere l\'ordine: i primi compaiono nella ricerca e nel pannello.</p>' : '')
+    + `<div class="card">${keys.map(row).join('')}</div>`
+    + (favSorting ? '<div class="foot"><button class="on" data-sortdone="1">Fatto</button></div>'
+      : '<div class="foot"><button data-add="1">+ Aggiungi</button><button data-sort="1">Ordina</button><button data-edit="1">Modifica</button></div>');
+}
+let favSorting = false;
+function moveFav(k, d) {
+  const ks = favKeys(), i = ks.indexOf(k), j = i + d; if (i < 0 || j < 0 || j >= ks.length) return;
+  [ks[i], ks[j]] = [ks[j], ks[i]]; favOrder = ks; store.set('favOrder', favOrder); renderFavs();
+}
+function openAllFavs() { renderAllFavs(); $('allfavs').classList.add('open'); }
+function closeAllFavs() { favSorting = false; $('allfavs').classList.remove('open'); }
 function renderPrefs() {
   $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn;
   $('wxmap').checked = wxMapOn; $('wxmapleg').style.display = wxMapOn ? '' : 'none'; $('wxroute').checked = wxRouteOn; $('wxleg').style.display = wxRouteOn ? '' : 'none';
@@ -4371,14 +4739,14 @@ function closePrefs() { for (const id of ['key', 'sburl', 'sbkey']) $(id).blur()
 function openSheet(mode = null) {
   setMode = mode;
   $('sheet').classList.add('open'); $('q').value = '';
-  $('chips').style.display = mode ? 'none' : '';
+  $('chips').style.display = mode ? 'none' : ''; $('sheet').classList.toggle('setting', !!mode);
   $('setting-for').classList.toggle('on', !!mode);
   $('setting-for').innerHTML = mode ? `<span>Cerca l'indirizzo di ${esc(placeName(mode))}</span><button id="usehere">Posizione attuale</button>` : '';
   $('q').placeholder = mode ? `Indirizzo di ${placeName(mode)}` : 'Dove andiamo?';
   renderFavs(); showHistory();
   // su iPhone la tastiera si apre solo se il campo prende il focus nello stesso istante del tocco:
   // quindi subito, non dopo l'animazione (prima il pannello va reso visibile, da qui la lettura di offsetHeight)
-  void $('sheet').offsetHeight;
+  void $('sheet').offsetHeight; fitChips();
   try { $('q').focus({preventScroll: true}); } catch (_) { $('q').focus(); }
 }
 function closeSheet() { $('sheet').classList.remove('open'); $('q').blur(); setMode = null; }
@@ -4595,6 +4963,18 @@ $('zoomlv').addEventListener('click', () => {
 renderZoomBtn();
 $('pdone').addEventListener('click', closePrefs);
 $('tripsopen').addEventListener('click', openTrips);
+$('fdone').addEventListener('click', closeAllFavs);
+$('fbody').addEventListener('click', e => {
+  if (e.target.closest('[data-add]')) { closeAllFavs(); closeSheet(); favAdding = true; favEdit = null; openPrefs(); try { $('newfav').focus(); } catch (_) {} return; }
+  if (e.target.closest('[data-edit]')) { closeAllFavs(); closeSheet(); openPrefs(); return; }
+  if (e.target.closest('[data-sort]')) { favSorting = true; renderAllFavs(); return; }
+  if (e.target.closest('[data-sortdone]')) { favSorting = false; renderAllFavs(); return; }
+  const m = e.target.closest('[data-mv]'); if (m) { moveFav(m.closest('.row').dataset.go, +m.dataset.mv); return; }
+  if (favSorting) return;
+  const r = e.target.closest('.row'); if (!r) return; const k = r.dataset.go;
+  closeAllFavs();
+  if (places[k]) { closeSheet(); goPlace(k); } else openSheet(k);
+});
 $('tdone').addEventListener('click', () => { $('trips').classList.remove('open'); renderPrefs(); });
 $('tbody').addEventListener('click', e => {
   const x = e.target.closest('.resx');
@@ -4616,6 +4996,7 @@ $('siok').addEventListener('click', () => { stats.setOn(true); $('statsintro').c
 $('sino').addEventListener('click', () => { stats.setOn(false); $('statsintro').classList.remove('show'); toast('Statistiche spente: puoi attivarle nelle Impostazioni'); });
 $('clearhist').addEventListener('click', () => { history = []; store.set('history', history); drawHist(); renderPrefs(); toast('Cronologia cancellata'); });
 $('chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.go;
+  if (b.dataset.more) { $('q').blur(); openAllFavs(); return; }
   if (places[k]) { closeSheet(); goPlace(k); } else openSheet(k); });
 $('spdmap').addEventListener('change', e => { speedOn = e.target.checked; store.set('speedMap', speedOn); speedKeys = null; updateSpeed(); setTrafficLayer(); applySpeedBase(); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
