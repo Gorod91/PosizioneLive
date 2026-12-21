@@ -3596,9 +3596,9 @@ function wx3dLayer() {
       vec3 c; float a; float bolt=0., boltc=0.; float lip=smoothstep(.045,0.,v);
       if(k<.5){        // pioggia: blu, righe oblique che cadono
         // intensità L: 0 debole (righe rade e chiare), 1 pioggia, 2 forte (fitta, blu scuro, più alta)
-        float s=streaks(x,y,.22+.08*L,6.5-1.2*L,95.-12.*L,460.+110.*L,.28+.3*L);
-        vec3 b0=L<.5?vec3(.55,.78,1.):L<1.5?vec3(.16,.45,1.):vec3(.2,.16,.78);
-        c=mix(b0,vec3(.88,.94,1.),s*.8); a=(.2+.2*L)*pow(1.-v,1.2)+.05+s*(.3+.12*L);
+        float s=streaks(x,y,.22+.08*L,5.5-.8*L,95.-12.*L,460.+110.*L,.5+.2*L);
+        vec3 b0=L<.5?vec3(.25,.6,1.):L<1.5?vec3(.12,.4,1.):vec3(.2,.16,.78);
+        c=mix(b0,vec3(.88,.94,1.),s*.8); a=(.5+.1*L)*pow(1.-v,1.1)+.1+s*(.45+.08*L);   // anche la debole ben visibile in guida (Francesco)
         if(G!=0.){   // pioggia che cambia: frecce bianche che salgono (aumenta) o scendono (si attenua)
           float px=mod(x,72.)-36., py=(v-.62)*H*G-fract(T*.8)*14.;
           float ch=0.; for(int i=0;i<2;i++){ float q=py+abs(px)*.65-float(i)*14.+7.; ch=max(ch,smoothstep(3.,1.2,abs(mod(q+21.,42.)-21.))); }
@@ -3663,7 +3663,7 @@ function wx3dLayer() {
       gl.uniformMatrix4fv(U.M, false, new Float32Array(M)); gl.uniform1f(U.T, (performance.now() - t0) / 1000 % 1000); gl.uniform1f(U.D, styleNow === 'dark' ? 1 : 0);
       gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       for (const x of spans) {
-        const F = wxFrontLines(x), Hpx = x.kind === 'fog' ? 110 : x.kind === 'storm' ? 140 : x.kind === 'rain' ? 95 + 15 * (x.lv || 0) : 125, Hm = Hpx * mpp * um, D = [];
+        const F = wxFrontLines(x), Hpx = x.kind === 'fog' ? 110 : x.kind === 'storm' ? 140 : x.kind === 'rain' ? 125 + 10 * (x.lv || 0) : 125, Hm = Hpx * mpp * um, D = [];
         for (const L of F.lines) {
           const P = L.l.map(q => { const c = maplibregl.MercatorCoordinate.fromLngLat([q[1], q[0]]); return [c.x - O.x, c.y - O.y]; });
           for (let i = 0; i < P.length - 1; i++) {
