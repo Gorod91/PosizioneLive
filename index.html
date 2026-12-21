@@ -256,7 +256,7 @@ body.nav .favmk{display:none}
 #chips svg{width:21px;height:21px;fill:currentColor}
 #chips button.unset{opacity:.55;font-weight:500}
 #shint{margin:0;opacity:.55;font-size:14px;text-align:center}
-@media (prefers-reduced-motion:reduce){#sheet,#sheet.open,#prefs,#prefs.open{transition:none}}
+@media (prefers-reduced-motion:reduce){#sheet,#sheet.open,#prefs,#prefs.open,#trips,#trips.open{transition:none}}
 #sbar{display:flex;gap:9px}
 #q{flex:1;font:18px Figtree,system-ui,sans-serif;background:#1d232d;color:#fff;border:0;border-radius:16px;padding:0 16px;min-height:55px;-webkit-user-select:text;user-select:text}
 #results{flex:1;overflow-y:auto;margin:12px 0;-webkit-overflow-scrolling:touch}
@@ -291,15 +291,38 @@ body.nav .favmk{display:none}
 #spdleg span{display:flex;justify-content:space-between;margin-top:5px;opacity:.6}
 .row button+button{margin-left:-4px}
 /* ---- impostazioni ---- */
-#prefs{position:fixed;inset:0;background:var(--bg);z-index:6;display:flex;flex-direction:column;transform:translateX(100%);visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s .28s;
+#prefs,#trips{position:fixed;inset:0;background:var(--bg);z-index:6;display:flex;flex-direction:column;transform:translateX(100%);visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s .28s;
        padding:calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
-#prefs.open{transform:none;visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+#prefs.open,#trips.open{transform:none;visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
 #sheet{z-index:7}
-#phead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px}
-#phead h2{margin:0;font-size:28px;font-weight:800}
-#pdone{background:var(--blue);padding:0 25px}
-#pbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;gap:16px;align-content:start;padding-bottom:7px}
-@media (orientation:landscape){#pbody{grid-template-columns:1fr 1fr;gap:16px 21px}}
+#trips{z-index:7}
+#phead,#thead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px}
+#phead h2,#thead h2{margin:0;font-size:28px;font-weight:800}
+#pdone,#tdone{background:var(--blue);padding:0 25px}
+#pbody,#tbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;gap:16px;align-content:start;padding-bottom:7px}
+@media (orientation:landscape){#pbody,#tbody{grid-template-columns:1fr 1fr;gap:16px 21px}}
+/* ---- storico navigazioni ---- */
+#tbody .row{min-height:56px}
+#tbody .row .v{font-weight:800;font-size:19px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#tbody .row .v small{font-weight:600;font-size:14px;opacity:.6;margin-left:4px}
+#tbody .day{padding:12px 16px 2px;font-size:14px;font-weight:700;opacity:.55;text-transform:capitalize}
+#tbody .col{display:grid;gap:16px;align-content:start}
+#tbody .trip{gap:12px}
+#tbody .trip .t b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tbody .trip .tm{flex:none;width:54px;display:grid;font-variant-numeric:tabular-nums;line-height:1.2}
+#tbody .trip .tm b{font-size:19px;font-weight:800}
+#tbody .trip .tm small{font-size:15px;opacity:.6}
+#tbody .trip.no .t small{color:#ff9b94}
+#tbody .trip .resx{background:none;padding:0 9px;font-size:22px;opacity:.45;min-height:40px}
+#tbody .bar{height:8px;border-radius:4px;background:var(--blue);min-width:6px}
+#tbody .slot{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:7px 16px;font-size:15px;font-variant-numeric:tabular-nums}
+#tbody .slot span{white-space:nowrap}
+#tbody .slot span:first-child{min-width:94px}
+#tbody .slot span:last-child{font-weight:700}
+#tbody .slot.best span:last-child{color:#5fd38d}
+#tbody .empty{padding:16px;opacity:.6;font-size:15px}
+#tbody .foot{display:flex;justify-content:center;padding:4px 0 10px}
+#tbody .foot button.del{background:none;color:#ff6b62;min-height:44px;font-size:16px}
 .grp{display:grid;gap:2px;align-content:start}
 .grp h3{margin:7px 7px 5px;font-size:14px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.55}
 .card{background:var(--panel);border-radius:18px;overflow:hidden}
@@ -552,7 +575,8 @@ body.prev:not(.nav) #dock{display:none}
         <span class="st" id="keyst"></span>
       </div></div>
       <h3>Dati</h3>
-      <div class="card"><div class="row"><span class="t"><b>Cronologia ricerche</b><small id="histn"></small></span><button id="clearhist" class="del">Cancella</button></div></div>
+      <div class="card"><div class="row"><span class="t"><b>Storico navigazioni</b><small id="tripsn"></small></span><button id="tripsopen">Apri</button></div>
+        <div class="row"><span class="t"><b>Cronologia ricerche</b><small id="histn"></small></span><button id="clearhist" class="del">Cancella</button></div></div>
       <h3>Statistiche dei percorsi</h3>
       <div class="card">
         <label class="row"><span class="t"><b>Registra statistiche anonime</b><small>Velocità per strada e ora, tempi agli incroci, arrivo stimato e reale. Solo sul telefono</small></span><input id="statson" class="sw" type="checkbox"></label>
@@ -568,6 +592,11 @@ body.prev:not(.nav) #dock{display:none}
   </div>
 </div>
 
+
+<div id="trips" role="dialog" aria-label="Storico navigazioni">
+  <div id="thead"><h2>Storico</h2><button id="tdone">Fine</button></div>
+  <div id="tbody"></div>
+</div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
@@ -2453,6 +2482,7 @@ function startNav(dest, res) {
          lim: res.path.map(e => g.ways[g.eway[e]].limit), drawnSeg: -1,
          // secondi persi per il traffico su ogni tratto (tempo col traffico − tempo a strada libera)
          delay: res.path.map(e => g.elen[e] / (g.espd[e] * (g.fac[e] || 1)) - g.elen[e] / g.espd[e])};
+  tripBegin(dest, res);
   drawRoute(true);
   if (destMarker) destMarker.remove();
   destMarker = new maplibregl.Marker({color:'#e6261f'}).setLngLat([dest.p[1], dest.p[0]]).addTo(map);
@@ -2480,6 +2510,7 @@ function showCtl() {
   ctlT = setTimeout(() => document.body.classList.remove('ctl'), 5000);
 }
 function endNav(msg) {
+  tripClose(false);
   hideShortcut();
   nav = null; document.body.classList.remove('nav', 'ctl'); clearTimeout(ctlT); overview = false; applyView();
   map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
@@ -2490,6 +2521,111 @@ function endNav(msg) {
   $('spd').classList.remove('over');
   if (!follow) recenter();
   if (msg) toast(msg);
+}
+// ================= storico navigazioni =================
+// Ogni navigazione finisce nello storico (store 'trips', solo sul telefono): ora di partenza e d'arrivo,
+// arrivo previsto alla partenza, km fatti davvero. Ricalcoli, scorciatoie e ripresa dopo un aggiornamento
+// dell'app restano lo stesso viaggio. Casa → Lavoro e ritorno si riconoscono dai preferiti (entro 300 m).
+const TRIPS_MAX = 500, TRIP_NEAR = 300, TRIP_GAP = 15 * 60000;
+let trips = store.get('trips', []), tripOpen = store.get('tripOpen', null), tripSaved = 0;
+const r5 = p => p && [+p[0].toFixed(5), +p[1].toFixed(5)];
+function placeAt(p) {
+  if (!p) return null;
+  let best = null, bd = TRIP_NEAR;
+  for (const k of ['home', 'work', ...extraKeys()]) { const x = places[k]; if (!x || !x.p) continue; const d = dist(x.p, p); if (d < bd) { bd = d; best = k; } }
+  return best;
+}
+function tripBegin(dest, res) {
+  const now = Date.now();
+  // stessa meta e viaggio ancora "vivo": è un ricalcolo, una scorciatoia o la ripresa dopo un aggiornamento
+  if (tripOpen && dist(tripOpen.to.p, dest.p) < 60 && now - tripOpen.last < TRIP_GAP) { tripOpen.last = now; tripOpen.rr = (tripOpen.rr || 0) + 1; store.set('tripOpen', tripOpen); return; }
+  if (tripOpen) tripClose(false);
+  const eta = nav && nav.ct ? nav.ct[nav.ct.length - 1] : null;
+  tripOpen = {dep: now, last: now, from: r5(fix && fix.p), to: {p: r5(dest.p), name: dest.name || 'Destinazione'},
+              eta: eta ? Math.round(now + eta * 1000) : null, km0: nav ? +(nav.total / 1000).toFixed(1) : null, m: 0, lp: r5(fix && fix.p), rr: 0};
+  store.set('tripOpen', tripOpen);
+}
+function tripFix(f) {
+  const t = tripOpen; if (!t || f.dr || f.acc > 50) return;
+  if (t.lp) { const d = dist(t.lp, f.p); if (d < 5) return; if (d < 3000) t.m += d; }
+  t.lp = r5(f.p); t.last = Date.now();
+  if (t.last - tripSaved > 20000) { tripSaved = t.last; store.set('tripOpen', t); }
+}
+function tripClose(arrived) {
+  const t = tripOpen; if (!t) return null;
+  tripOpen = null; store.set('tripOpen', null);
+  const arr = arrived ? Date.now() : t.last;
+  if (!arrived && (arr - t.dep < 60000 || t.m < 200)) return null;      // partenze annullate subito: non contano
+  const x = {dep: t.dep, arr, ok: !!arrived, from: t.from, to: t.to, eta: t.eta, km: +(t.m / 1000).toFixed(1), km0: t.km0, rr: t.rr || 0};
+  trips = [x, ...trips].slice(0, TRIPS_MAX); store.set('trips', trips);
+  return x;
+}
+// viaggio rimasto aperto (app chiusa a metà): si chiude come interrotto
+if (tripOpen && Date.now() - tripOpen.last > TRIP_GAP) tripClose(false);
+const tripKind = x => { const a = placeAt(x.from), b = placeAt(x.to.p); return a === 'home' && b === 'work' ? 'hw' : a === 'work' && b === 'home' ? 'wh' : null; };
+const hm = ts => { const d = new Date(ts); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
+const mins = ms => Math.round(ms / 60000);
+const fmtMin = m => m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+function tripLabel(x) {
+  const a = placeAt(x.from), b = placeAt(x.to.p);
+  return a && b && a !== b ? `${placeName(a)} → ${placeName(b)}` : b ? placeName(b) : x.to.name;
+}
+// tempi del tragitto casa-lavoro (solo viaggi arrivati): media, migliore, peggiore e per ora di partenza
+function commuteHtml(kind, title) {
+  const L = trips.filter(x => x.ok && tripKind(x) === kind);
+  if (!L.length) return '';
+  const dur = L.map(x => mins(x.arr - x.dep)), avg = Math.round(dur.reduce((a, b) => a + b, 0) / dur.length);
+  const bi = dur.indexOf(Math.min(...dur)), wi = dur.indexOf(Math.max(...dur));
+  const depAvg = Math.round(L.reduce((a, x) => { const d = new Date(x.dep); return a + d.getHours() * 60 + d.getMinutes(); }, 0) / L.length);
+  const day = ts => new Date(ts).toLocaleDateString('it-IT', {weekday: 'short', day: 'numeric', month: 'short'});
+  let h = `<div class="grp"><h3>${esc(title)}</h3><div class="card">
+    <div class="row"><span class="t"><b>Tempo medio</b><small>${L.length} ${L.length === 1 ? 'viaggio' : 'viaggi'} · partenza media ${Math.floor(depAvg / 60)}:${String(depAvg % 60).padStart(2, '0')}</small></span><span class="v">${fmtMin(avg)}</span></div>`;
+  if (L.length > 1) h += `<div class="row"><span class="t"><b>Il più veloce</b><small>${day(L[bi].dep)}, partito alle ${hm(L[bi].dep)}</small></span><span class="v">${fmtMin(dur[bi])}</span></div>
+    <div class="row"><span class="t"><b>Il più lento</b><small>${day(L[wi].dep)}, partito alle ${hm(L[wi].dep)}</small></span><span class="v">${fmtMin(dur[wi])}</span></div>`;
+  // per mezz'ora di partenza
+  const S = new Map();
+  L.forEach((x, i) => { const d = new Date(x.dep), k = d.getHours() * 2 + (d.getMinutes() >= 30); const s = S.get(k) || []; s.push(dur[i]); S.set(k, s); });
+  if (S.size > 1) {
+    const rows = [...S].sort((a, b) => a[0] - b[0]).map(([k, s]) => [k, Math.round(s.reduce((a, b) => a + b, 0) / s.length), s.length]);
+    const mx = Math.max(...rows.map(r => r[1])), mn = Math.min(...rows.map(r => r[1]));
+    const lab = k => `${k >> 1}:${k & 1 ? '30' : '00'}–${(k + 1) >> 1}:${k & 1 ? '00' : '30'}`;
+    h += `<div class="row" style="min-height:44px"><span class="t"><b>Per ora di partenza</b></span></div>`
+      + rows.map(([k, m, n]) => `<div class="slot${m === mn ? ' best' : ''}"><span>${lab(k)}</span><i class="bar" style="width:${Math.round(m / mx * 100)}%"></i><span>${fmtMin(m)}<small style="opacity:.5;font-weight:500"> ·${n}</small></span></div>`).join('')
+      + '<div style="height:8px"></div>';
+  }
+  return h + '</div></div>';
+}
+function renderTrips() {
+  let h = '<div class="col">';
+  if (!places.home || !places.work) h += `<div class="grp"><h3>Casa ↔ Lavoro</h3><div class="card"><p class="empty">Imposta Casa e Lavoro nei preferiti per vedere qui i tempi del tragitto.</p></div></div>`;
+  else {
+    const c = commuteHtml('hw', 'Casa → Lavoro') + commuteHtml('wh', 'Lavoro → Casa');
+    h += c || `<div class="grp"><h3>Casa ↔ Lavoro</h3><div class="card"><p class="empty">Ancora nessun tragitto: naviga da Casa a Lavoro (o al contrario) e i tempi compariranno qui.</p></div></div>`;
+  }
+  h += '</div><div class="grp"><h3>Tutte le navigazioni</h3><div class="card">';
+  if (!trips.length) h += '<p class="empty">Nessuna navigazione ancora. Ogni volta che avvii la guida, qui trovi ora di partenza e di arrivo.</p>';
+  let last = '';
+  trips.slice(0, 150).forEach((x, i) => {
+    const d = new Date(x.dep), dk = d.toDateString();
+    if (dk !== last) { last = dk; h += `<div class="day">${d.toLocaleDateString('it-IT', {weekday: 'long', day: 'numeric', month: 'long'})}</div>`; }
+    const m = mins(x.arr - x.dep), late = x.ok && x.eta ? mins(x.arr - x.eta) : null;
+    const sub = [x.ok ? fmtMin(m) : 'non arrivato', x.km ? fmtDist(x.km * 1000) : '', late == null ? '' : Math.abs(late) < 1 ? 'come previsto' : 'stima ' + (late > 0 ? '+' : '−') + Math.abs(late) + ' min'].filter(Boolean).join(' · ');
+    h += `<div class="row trip${x.ok ? '' : ' no'}"><span class="tm"><b>${hm(x.dep)}</b><small>${x.ok ? hm(x.arr) : '—'}</small></span><span class="t"><b>${esc(tripLabel(x))}</b><small>${sub}</small></span><button class="resx" data-i="${i}" aria-label="Togli dallo storico">×</button></div>`;
+  });
+  h += '</div>';
+  if (trips.length) h += '<div class="foot"><button id="tripsdel" class="del">Cancella storico</button></div>';
+  $('tbody').innerHTML = h + '</div>';
+}
+function openTrips() { renderTrips(); $('trips').classList.add('open'); }
+// arrivato su Casa → Lavoro (o ritorno): quanto ci hai messo rispetto al solito
+function commuteNote(x) {
+  if (!x || !x.ok) return '';
+  const k = tripKind(x); if (!k) return '';
+  const L = trips.filter(y => y !== x && y.ok && tripKind(y) === k);
+  const m = mins(x.arr - x.dep);
+  if (!L.length) return ` · ${fmtMin(m)}`;
+  const avg = Math.round(L.reduce((a, y) => a + mins(y.arr - y.dep), 0) / L.length), dd = m - avg;
+  return ` · ${fmtMin(m)} (${Math.abs(dd) < 1 ? 'nella media' : (dd > 0 ? '+' : '−') + Math.abs(dd) + ' min sulla media'})`;
 }
 // ================= pedaggi =================
 // Stima, non prezzo esatto: km a pagamento (tag OSM toll=yes) × tariffa al km per auto (classe A, IVA inclusa).
@@ -2876,8 +3012,8 @@ function showOverview() {
   map.fitBounds(b, {padding: {top: land ? 50 : $('turn').getBoundingClientRect().bottom + 30, bottom: land ? 50 : $('hud').offsetHeight + 40,
                               left: (land ? $('side').offsetWidth : 0) + 50, right: 80}, bearing: 0, pitch: 0, duration: 900, maxZoom: 16});
 }
-function showArrived(name) {
-  $('arrname').textContent = `${name || 'Destinazione'} · ${clock(0)}`;
+function showArrived(name, note = '') {
+  $('arrname').textContent = `${name || 'Destinazione'} · ${clock(0)}${note}`;
   $('arrive').classList.add('show');
   clearTimeout(showArrived.t); showArrived.t = setTimeout(() => $('arrive').classList.remove('show'), 10000);
 }
@@ -2978,7 +3114,7 @@ function navOnFix(f) {
   while (nav.k < nav.man.length - 1 && nav.man[nav.k].s <= nav.s + 4) nav.k++;
   const m = nav.man[nav.k], d = m.s - nav.s;
   if (m.kind === 'arrive' && (d < 25 || dist(f.p, nav.dest.p) < 25)) {
-    const name = nav.dest.name; speak('Sei arrivato a destinazione.'); stats.arrived(); markNavigated(nav.dest); endNav(); showArrived(name); return;
+    const name = nav.dest.name; speak('Sei arrivato a destinazione.'); stats.arrived(); markNavigated(nav.dest); const tr = tripClose(true); endNav(); showArrived(name, commuteNote(tr)); return;
   }
   const far = v > 22 ? 1000 : v > 13 ? 500 : 250, near = Math.max(35, v * 7);
   // corsia chiusa, lavori o strada chiusa più avanti sul percorso: una volta, a ~600 m (1,5 km in autostrada)
@@ -3447,7 +3583,7 @@ function onPos(p) {
   $('spd').textContent = kmh < 1 ? '0' : Math.round(kmh);
   $('info').textContent = `GPS ±${Math.round(f.acc)} m`;
   map.getSource('acc')?.setData(circle(f.p, f.acc));
-  if (nav) navOnFix(f);
+  if (nav) { tripFix(f); navOnFix(f); }
   stats.onFix(f);
   if (pendingPlace) { const x = pendingPlace; pendingPlace = null; planRoute(x); }
 }
@@ -3727,6 +3863,7 @@ function renderPrefs() {
   $('keyst').classList.toggle('ok', !!ttKey);
   $('histn').textContent = history.length ? `${history.length} ${history.length === 1 ? 'destinazione' : 'destinazioni'} recenti` : 'Vuota';
   $('clearhist').disabled = !history.length; $('clearhist').style.opacity = history.length ? '' : '.35';
+  $('tripsn').textContent = trips.length ? `${trips.length} ${trips.length === 1 ? 'navigazione' : 'navigazioni'} · partenza e arrivo` : 'Ancora vuoto';
   renderFavs(); stats.renderInfo();
 }
 function openPrefs() { renderPrefs(); $('prefs').classList.add('open'); }
@@ -3890,7 +4027,7 @@ function boot() {
   requestAnimationFrame(t => { lastFrame = t; frame(t); });
 }
 // il tocco che fa comparire Termina non deve anche premerlo
-$('stop').addEventListener('click', () => { if (performance.now() - ctlSince < 600) return; if (nav && fix && dist(fix.p, nav.dest.p) < 150) markNavigated(nav.dest); endNav('Navigazione terminata'); if ('speechSynthesis' in window) speechSynthesis.cancel(); });
+$('stop').addEventListener('click', () => { if (performance.now() - ctlSince < 600) return; if (nav && fix && dist(fix.p, nav.dest.p) < 150) { markNavigated(nav.dest); tripClose(true); } endNav('Navigazione terminata'); if ('speechSynthesis' in window) speechSynthesis.cancel(); });
 $('close').addEventListener('click', closeSheet);
 $('q').addEventListener('input', e => { clearTimeout(searchT); const q = e.target.value.trim();
   if (q.length < 3) { showHistory(); return; } searchT = setTimeout(() => search(q), 350); });
@@ -3958,6 +4095,15 @@ $('zoomlv').addEventListener('click', () => {
 });
 renderZoomBtn();
 $('pdone').addEventListener('click', closePrefs);
+$('tripsopen').addEventListener('click', openTrips);
+$('tdone').addEventListener('click', () => { $('trips').classList.remove('open'); renderPrefs(); });
+$('tbody').addEventListener('click', e => {
+  const x = e.target.closest('.resx');
+  if (x) { trips.splice(+x.dataset.i, 1); store.set('trips', trips); renderTrips(); return; }
+  const b = e.target.closest('#tripsdel'); if (!b) return;
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tocca ancora per cancellare tutto'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Cancella storico'; } }, 4000); return; }
+  trips = []; store.set('trips', trips); renderTrips(); toast('Storico cancellato');
+});
 for (const id of ['sburl', 'sbkey']) $(id).addEventListener('change', () => stats.setCloud($('sburl').value, $('sbkey').value));
 $('statson').addEventListener('change', e => { stats.setOn(e.target.checked); toast(e.target.checked ? 'Statistiche attive' : 'Statistiche spente'); });
 $('statsexp').addEventListener('click', () => stats.exportAll().catch(() => toast('Esportazione non riuscita')));
@@ -4017,7 +4163,7 @@ const BUILD = (document.querySelector('meta[name="app-version"]') || {}).content
 // Mai ricaricare mentre si naviga, si calcola un percorso o si scrive nella ricerca.
 // Mai ricaricare mentre si calcola un percorso, si scrive nella ricerca o a meno di 400 m da una svolta.
 // In navigazione si può: la destinazione viene salvata e la navigazione riparte da sola dopo l'aggiornamento.
-const busyNow = () => busy || $('statsintro').classList.contains('show') || $('sheet').classList.contains('open') || $('prefs').classList.contains('open') || $('ask').style.display === 'flex'
+const busyNow = () => busy || $('statsintro').classList.contains('show') || $('sheet').classList.contains('open') || $('prefs').classList.contains('open') || $('trips').classList.contains('open') || $('ask').style.display === 'flex'
   || (nav && (nav.rerouting || (nav.man[nav.k] && nav.man[nav.k].kind !== 'arrive' && nav.man[nav.k].s - nav.s < 400)));
 $('ver').textContent = 'v ' + BUILD;
 function saveResume() { if (nav) store.set('resume', {dest: {p: nav.dest.p, name: nav.dest.name, sub: nav.dest.sub}, at: Date.now()}); }
