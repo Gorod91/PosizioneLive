@@ -1364,7 +1364,16 @@ function addSignLayers() {
 // Le luci guardano sempre verso di te, si piegano all'indietro con l'inclinazione della mappa (mai più di ~25° fra luci e
 // sguardo, così si riconosce anche dall'alto), il palo resta dritto sullo schermo e la misura non cambia con lo zoom.
 // Sta a destra della strada d'arrivo, a sinistra se lì il percorso gira a destra (non copre la svolta).
-let sema3dPts = [];
+let sema3dPts = [], sema3dNear = new Set();
+const NEAR_3D = 300;   // m: più vicini di così alla tua posizione → 3D, gli altri icona 2D
+function updateNear3d() {
+  const pos = fix && fix.p, near = new Set();
+  if (nav && pos) for (const q of sema3dPts) if (dist(pos, [q.node[1], q.node[0]]) <= NEAR_3D) near.add(q.v);
+  if (near.size === sema3dNear.size && [...near].every(v => sema3dNear.has(v))) return;
+  sema3dNear = near;
+  if (map && map.getLayer('signs')) map.setFilter('signs', ['!', ['in', ['coalesce', ['get', 'g'], -1], ['literal', [...near]]]]);
+}
+setInterval(updateNear3d, 1000);
 const S3_LAT = 111320, s3lon = lat => 111320 * Math.cos(lat * Math.PI / 180);
 function roadside(from,node,back=6,side=13){
   const mLon=s3lon(node[1]), dx=(node[0]-from[0])*mLon, dy=(node[1]-from[1])*S3_LAT, d=Math.hypot(dx,dy)||1, ux=dx/d, uy=dy/d;
@@ -1376,7 +1385,7 @@ function sideOf(p){ if(!p.to) return 1;
   const mLon=s3lon(p.node[1]), ax=(p.node[0]-p.from[0])*mLon, ay=(p.node[1]-p.from[1])*S3_LAT, bx=(p.to[0]-p.node[0])*mLon, by=(p.to[1]-p.node[1])*S3_LAT;
   const cr=ax*by-ay*bx, dot=ax*bx+ay*by; return (cr<0 && Math.abs(Math.atan2(cr,dot))>Math.PI/6) ? -1 : 1; }
 function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat], to}]
-  const YAW = 12*Math.PI/180, PX_HEAD = 46, TILT = .65;   // TILT: quota dell'inclinazione della mappa con cui si piega all'indietro           // altezza della lanterna sullo schermo, px
+  const YAW = 12*Math.PI/180, PX_HEAD = 38, TILT = .65;   // TILT: quota dell'inclinazione della mappa con cui si piega all'indietro           // altezza della lanterna sullo schermo, px
   const V=[], C=[], N=[], E=[];                        // posizione, colore, normale, emissione
   const tri=(a,b,c,col,n,e=0)=>{for(const p of [a,b,c]){V.push(...p);C.push(...col);N.push(...n);E.push(e);}};
   const quad=(a,b,c,d,col,n,e)=>{tri(a,b,c,col,n,e);tri(a,c,d,col,n,e);};
@@ -1423,9 +1432,10 @@ function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat]
       prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,vs));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(prog);
       for(const [k,arr,sz] of [['p',V,3],['c',C,3],['n',N,3],['e',E,1]]){buf[k]=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf[k]);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.STATIC_DRAW);aLoc[k]=[gl.getAttribLocation(prog,k),sz];}
     },
-    render(gl,matrix){ const map=this.map; if(!sema3dPts.length||map.getZoom()<SIGN_MINZ) return; const z=map.getZoom(), br=map.getBearing()*Math.PI/180;
+    render(gl,matrix){ const map=this.map; if(!sema3dNear.size||map.getZoom()<SIGN_MINZ) return; const z=map.getZoom(), br=map.getBearing()*Math.PI/180;
       const k=Math.pow(2,17-z);                                   // metri per pixel relativi a zoom 17
-      const E=PX_HEAD*0.845*k/(3*MH);                             // ingrandimento: lanterna sempre ~PX_HEAD px
+      // lanterna ~PX_HEAD px a zoom 17 e oltre; allontanando la mappa si rimpicciolisce (non resta enorme rispetto alle strade)
+      const fz=z<17?Math.pow(2,(z-17)*.8):1, E=PX_HEAD*fz*0.845*k/(3*MH);
       gl.useProgram(prog);
       for(const k2 in buf){gl.bindBuffer(gl.ARRAY_BUFFER,buf[k2]);gl.enableVertexAttribArray(aLoc[k2][0]);gl.vertexAttribPointer(aLoc[k2][0],aLoc[k2][1],gl.FLOAT,false,0,0);}
       gl.uniformMatrix4fv(gl.getUniformLocation(prog,'M'),false,matrix);
@@ -1445,8 +1455,8 @@ function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat]
                 N:new Float32Array([...r,...f,...u])}; };
       // disegno dal più lontano al più vicino
       const cw=map.getCanvas().clientWidth, ch=map.getCanvas().clientHeight, list=[];
-      for(const p of sema3dPts){ const q=map.project(p.node); if(q.x<-150||q.x>cw+150||q.y<-150||q.y>ch+300) continue;   // solo quelli sullo schermo
-        const pos=roadside(p.from,p.node,6*k,22*k*sideOf(p)); list.push({mc:maplibregl.MercatorCoordinate.fromLngLat(pos,0),d:-map.project(pos).y}); }
+      for(const p of sema3dPts){ if(!sema3dNear.has(p.v)) continue; const q=map.project(p.node); if(q.x<-150||q.x>cw+150||q.y<-150||q.y>ch+300) continue;   // solo quelli sullo schermo
+        const pos=roadside(p.from,p.node,6*k*fz,22*k*fz*sideOf(p)); list.push({mc:maplibregl.MercatorCoordinate.fromLngLat(pos,0),d:-map.project(pos).y}); }
       list.sort((a,b)=>b.d-a.d);
       for(const {mc} of list){ const s=mc.meterInMercatorCoordinateUnits()*E;
         // il palo deve restare dritto sullo schermo: giro attorno all'asse di vista finché la cima sta sopra la base
@@ -1474,7 +1484,10 @@ function signGeo() {
       const y = g.yld[v];
       if (y === 3) pt(g.lon[v], g.lat[v], 'lc');
       else if (g.sig[v]) {   // semaforo 3D: direzione d'arrivo e d'uscita misurate ad almeno 15 m (i pezzetti corti sbagliano)
-        if (sema3dPts.some(q => q.v !== undefined && dist([g.lat[v], g.lon[v]], [g.lat[q.v], g.lon[q.v]]) < 45)) continue;   // stesso incrocio (anche con le carreggiate separate)
+        // da lontano resta l'icona 2D; il 3D compare solo vicino a te (sema3dNear) e l'icona del suo gruppo sparisce
+        const same = sema3dPts.find(q => dist([g.lat[v], g.lon[v]], [g.lat[q.v], g.lon[q.v]]) < 45);   // stesso incrocio (anche con le carreggiate separate)
+        f.push({type: 'Feature', properties: {t: 'sig', g: same ? same.v : v}, geometry: {type: 'Point', coordinates: ll(v)}});
+        if (same) continue;
         const at = v === g.efrom[e] ? i - 1 : i;
         let a = g.efrom[P[Math.max(at, 0)]], j = at; while (j > 0 && !far(a, v)) a = g.efrom[P[--j]];
         let b = null, m = at + 1; while (m < P.length) { b = g.eto[P[m]]; if (far(v, b)) break; m++; }
@@ -1523,7 +1536,7 @@ async function updateSigns() {
   signBusy = true;
   try {
     for (const k of keys) await signTile(k);
-    signKeys = id; signPath = p; map.getSource('signs')?.setData(signGeo());
+    signKeys = id; signPath = p; map.getSource('signs')?.setData(signGeo()); sema3dNear = new Set([-2]); updateNear3d();
   } finally { signBusy = false; if (signAgain) { signAgain = false; updateSigns(); } }
 }
 // ---- colori per velocità (si accende nelle Impostazioni) ----
