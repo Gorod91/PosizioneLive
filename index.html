@@ -398,6 +398,35 @@ body:not(.nav) #btns{display:none}
 #dock:not(.big) #drec .resrow:nth-of-type(n+3){display:none}
 @media (max-height:720px){#dock:not(.big) #drec .resrow:nth-of-type(n+2){display:none}}
 #drec .none{opacity:.55;font-size:15px;padding:12px 4px}
+/* risultati e recenti: Vai (parte subito) e Anteprima; Vai giallo con € se il percorso passa da un pedaggio */
+.resrow{gap:6px}
+.rgo,.rprev{flex:none;min-height:46px;height:46px;border-radius:14px;font-size:16px;padding:0 13px;display:flex;align-items:center;justify-content:center}
+.rgo{background:var(--blue)}
+.rprev{width:46px;padding:0}
+.rprev svg{width:22px;height:22px;fill:currentColor}
+.rgo .eur{display:none;font-weight:800;margin-right:4px}
+.hastoll .rgo{background:#ffb400;color:#1a1200}
+.hastoll .rgo .eur{display:inline}
+.rtoll{display:none;font-style:normal;font-size:14px;font-weight:600;color:#ffc53d}
+.hastoll .rtoll{display:block}
+body.nav .rprev{display:none}
+#prev{display:none;flex-direction:column;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:3;background:var(--panel);border-radius:23px 23px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.35);
+  padding:16px calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+body.prev:not(.nav) #prev{display:flex}
+body.prev:not(.nav) #dock{display:none}
+#pvhead .t{display:flex;flex-direction:column;min-width:0}
+#pvname{font-size:17px;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pvhead span{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+#pvtime{font-size:32px;font-weight:800;color:#2fbf71;line-height:1.1}
+#pvsub{font-size:17px;opacity:.75}
+#pvtoll{display:flex;gap:12px;align-items:center;background:#1d232d;border-radius:14px;padding:10px 12px;font-size:16px}
+#pvtoll>b{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-content:center;background:#2a313d;font-size:18px;opacity:.7}
+#pvtoll.yes>b{background:#ffb400;color:#1a1200;opacity:1}
+#pvtoll strong{color:#ffc53d}
+#pvtoll small{display:block;opacity:.6;font-size:13px;line-height:1.3}
+#pvwarn{color:#ffb4ae;font-size:15px;font-weight:600}
+#pvbtns{display:grid;grid-template-columns:1fr 2fr;gap:9px}
+#pvbtns button{min-height:56px;font-size:19px}
 @media (orientation:portrait){
   /* fuori dalla guida la barra in basso lascia posto al pannello: resta solo la velocità, tonda, sopra il pannello a sinistra */
   body:not(.nav) #hud{left:calc(14px + env(safe-area-inset-left));right:auto;bottom:calc(var(--dockh,300px) + 12px);padding:0;background:none;pointer-events:none;z-index:2}
@@ -424,6 +453,10 @@ body:not(.nav) #btns{display:none}
   #dock{overflow-y:auto;-webkit-overflow-scrolling:touch}
   #drec,#dock.big #drec{flex:none;overflow:visible}
   #dock:not(.big) #drec .resrow:nth-of-type(n){display:flex}
+  #prev{position:static;flex:1;min-height:0;border-radius:0;box-shadow:none;background:none;padding:0;overflow-y:auto;justify-content:flex-start}
+  #prev{gap:8px}
+  #pvtime{font-size:30px}
+  #pvbtns{margin-top:auto}
   body:not(.nav) #hud{flex:0 0 auto}
 }
 .maplibregl-ctrl-attrib{font-size:12px}
@@ -455,6 +488,13 @@ body:not(.nav) #btns{display:none}
     <button id="dsearch"><svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg><span>Dove andiamo?</span></button>
     <div id="dfavs"></div>
     <div id="drec"></div>
+  </div>
+  <!-- anteprima del percorso: tempo, km, pedaggio stimato; Parti avvia la guida -->
+  <div id="prev" role="dialog" aria-labelledby="pvname">
+    <div id="pvhead"><div class="t"><b id="pvname"></b><span><strong id="pvtime"></strong><small id="pvsub"></small></span></div></div>
+    <div id="pvtoll"></div>
+    <div id="pvwarn"></div>
+    <div id="pvbtns"><button id="pvno">Chiudi</button><button id="pvgo" class="on">Parti</button></div>
   </div>
 </div>
 
@@ -1226,8 +1266,6 @@ setInterval(drawZtl, 60000);
 // fuori dai riquadri del sito si vedono solo se il riquadro è già stato usato per un percorso.
 // In guida: solo quelli sul percorso, presi dalla rete stradale del percorso stesso (niente download).
 const SIGN_MINZ = 15, SIGN_HW = {traffic_signals: 'sig', stop: 'stop', give_way: 'gw'};
-// in guida i semafori sono più grandi (+60%): proprietà n=1 messa da signGeo()
-const SIG_NAV_K = ['case', ['all', ['==', ['get', 't'], 'sig'], ['==', ['get', 'n'], 1]], 1.6, 1];
 const signType = t => t && (t.railway === 'level_crossing' ? 'lc' : SIGN_HW[t.highway]);
 const signTiles = new Map();   // riquadro → [[lon, lat, tipo]], gli ultimi usati
 let signKeys = '', signBusy = false, signAgain = false, signPath = null;
@@ -1267,23 +1305,137 @@ function addSignLayers() {
   map.addSource('signs', {type: 'geojson', data: signGeo()});
   // sopra il percorso (lì servono di più) ma sotto la freccia della manovra
   map.addLayer({id: 'signs', type: 'symbol', source: 'signs', minzoom: SIGN_MINZ,
-    layout: {'icon-image': ['concat', 'sgn-', ['get', 't']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, ['*', .6, SIG_NAV_K], 17, ['*', .85, SIG_NAV_K], 19, ['*', 1.1, SIG_NAV_K]],
+    layout: {'icon-image': ['concat', 'sgn-', ['get', 't']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 15, .6, 17, .85, 19, 1.1],
              'icon-anchor': ['case', ['==', ['get', 't'], 'sig'], 'bottom', 'center'], 'icon-padding': 1,
              'symbol-sort-key': ['match', ['get', 't'], 'lc', 0, 'sig', 1, 'stop', 2, 3]}}, 'arrow-casing');
+  map.addLayer(sema3dLayer());   // sopra tutto: in guida il semaforo deve vedersi anche sopra percorso e freccia
   signKeys = ''; updateSigns();
 }
+// ---- semaforo 3D in guida (al posto dell'icona): modello vero disegnato con WebGL ----
+// Le luci guardano sempre verso di te, si piegano all'indietro con l'inclinazione della mappa (mai più di ~25° fra luci e
+// sguardo, così si riconosce anche dall'alto), il palo resta dritto sullo schermo e la misura non cambia con lo zoom.
+// Sta a destra della strada d'arrivo, a sinistra se lì il percorso gira a destra (non copre la svolta).
+let sema3dPts = [];
+const S3_LAT = 111320, s3lon = lat => 111320 * Math.cos(lat * Math.PI / 180);
+function roadside(from,node,back=6,side=13){
+  const mLon=s3lon(node[1]), dx=(node[0]-from[0])*mLon, dy=(node[1]-from[1])*S3_LAT, d=Math.hypot(dx,dy)||1, ux=dx/d, uy=dy/d;
+  const x=-ux*back+uy*side, y=-uy*back-ux*side;   // destra = (uy,-ux)
+  return [node[0]+x/mLon, node[1]+y/S3_LAT];
+}
+// lato della strada: a destra, ma a sinistra se il percorso lì gira a destra (sennò la lanterna copre la svolta)
+function sideOf(p){ if(!p.to) return 1;
+  const mLon=s3lon(p.node[1]), ax=(p.node[0]-p.from[0])*mLon, ay=(p.node[1]-p.from[1])*S3_LAT, bx=(p.to[0]-p.node[0])*mLon, by=(p.to[1]-p.node[1])*S3_LAT;
+  const cr=ax*by-ay*bx, dot=ax*bx+ay*by; return (cr<0 && Math.abs(Math.atan2(cr,dot))>Math.PI/6) ? -1 : 1; }
+function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat], to}]
+  const YAW = 12*Math.PI/180, PX_HEAD = 46, TILT = .65;   // TILT: quota dell'inclinazione della mappa con cui si piega all'indietro           // altezza della lanterna sullo schermo, px
+  const V=[], C=[], N=[], E=[];                        // posizione, colore, normale, emissione
+  const tri=(a,b,c,col,n,e=0)=>{for(const p of [a,b,c]){V.push(...p);C.push(...col);N.push(...n);E.push(e);}};
+  const quad=(a,b,c,d,col,n,e)=>{tri(a,b,c,col,n,e);tri(a,c,d,col,n,e);};
+  const hex=h=>[parseInt(h.slice(1,3),16)/255,parseInt(h.slice(3,5),16)/255,parseInt(h.slice(5,7),16)/255];
+  function box(x0,x1,y0,y1,z0,z1,col){ col=hex(col);
+    quad([x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1],col,[0,1,0]); quad([x1,y0,z0],[x0,y0,z0],[x0,y0,z1],[x1,y0,z1],col,[0,-1,0]);
+    quad([x1,y1,z0],[x1,y0,z0],[x1,y0,z1],[x1,y1,z1],col,[1,0,0]); quad([x0,y0,z0],[x0,y1,z0],[x0,y1,z1],[x0,y0,z1],col,[-1,0,0]);
+    quad([x0,y0,z1],[x0,y1,z1],[x1,y1,z1],[x1,y0,z1],col,[0,0,1]); quad([x0,y1,z0],[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],col,[0,0,-1]); }
+  function cyl(cx,cy,r,z0,z1,col,n=18){ col=hex(col);
+    for(let i=0;i<n;i++){const a=i/n*2*Math.PI,b=(i+1)/n*2*Math.PI,m=(a+b)/2;
+      quad([cx+r*Math.cos(a),cy+r*Math.sin(a),z0],[cx+r*Math.cos(b),cy+r*Math.sin(b),z0],[cx+r*Math.cos(b),cy+r*Math.sin(b),z1],[cx+r*Math.cos(a),cy+r*Math.sin(a),z1],col,[Math.cos(m),Math.sin(m),0]);
+      tri([cx,cy,z1],[cx+r*Math.cos(a),cy+r*Math.sin(a),z1],[cx+r*Math.cos(b),cy+r*Math.sin(b),z1],col,[0,0,1]);}}
+  function disc(cx,y,cz,r,col,e,bulge=0,n=28){ // disco verticale rivolto verso +y; colore più chiaro al centro (lente bombata)
+    const c0=hex(col), c1=c0.map(v=>Math.min(1,v*.55+.45));
+    for(let i=0;i<n;i++){const a=i/n*2*Math.PI,b=(i+1)/n*2*Math.PI;
+      for(const p of [[cx-r*.2,y+r*bulge,cz+r*.25],[cx+r*Math.cos(a),y,cz+r*Math.sin(a)],[cx+r*Math.cos(b),y,cz+r*Math.sin(b)]]){V.push(...p);N.push(0,1,0);E.push(e);}
+      C.push(...c1,...c0,...c0);}}
+  function visor(cx,y0,y1,cz,r,col,n=20){ col=hex(col); const a0=-Math.PI*.22, a1=Math.PI*1.22;   // tubo aperto sotto
+    for(let i=0;i<n;i++){const a=a0+(a1-a0)*i/n,b=a0+(a1-a0)*(i+1)/n,m=(a+b)/2,nx=Math.cos(m),nz=Math.sin(m);
+      const P=(t,y)=>[cx+r*Math.cos(t),y,cz+r*Math.sin(t)];
+      quad(P(a,y0),P(b,y0),P(b,y1),P(a,y1),col,[nx,0,nz]);                       // fuori
+      quad(P(a,y1),P(b,y1),P(b,y0),P(a,y0),col.map(v=>v*.45),[-nx,0,-nz]); }}    // dentro (più scuro)
+  // misure (m): modulo 0,25×0,27, profondità 0,22; palo corto (sullo schermo conta la lanterna)
+  const MW=.3,MH=.32,D=.24,Z0=.75;
+  cyl(0,0,.05,0,Z0,'#9aa1a9'); cyl(0,0,.075,0,.06,'#5d646c'); box(-.06,.06,-.06,.06,Z0-.06,Z0,'#33383e');
+  for(let i=0;i<3;i++){const z=Z0+i*MH; box(-MW/2,MW/2,-D/2,D/2,z+.004,z+MH-.004,'#2f3439');}
+  box(-MW/2-.006,MW/2+.006,-D/2-.006,D/2+.006,Z0+3*MH-.004,Z0+3*MH+.012,'#3b4147');          // coperchio
+  [['#ff2a1f',2],['#ffb300',1],['#19d050',0]].forEach(([col,i])=>{const cz=Z0+i*MH+MH/2;
+    disc(0,D/2+.004,cz,.142,'#0a0b0c',0); disc(0,D/2+.008,cz,.13,col,1,.35);   // lenti da caricatura: più larghe del modulo e bombate
+    visor(0,D/2,D/2+.14,cz,.148,'#2b3035'); });
+  // ombra: disco scuro semitrasparente a terra
+  const SH=V.length/3; for(let i=0;i<24;i++){const a=i/24*2*Math.PI,b=(i+1)/24*2*Math.PI,R=.2;
+    for(const p of [[0,0,.002],[R*Math.cos(a)*1.4,R*Math.sin(a),.002],[R*Math.cos(b)*1.4,R*Math.sin(b),.002]]){V.push(...p);N.push(0,0,1);E.push(-1);C.push(0,0,0);}}
+  const COUNT=V.length/3;
+  let prog,buf={},aLoc={};
+  return {id:'sema3d',type:'custom',renderingMode:'3d',
+    onAdd(map,gl){ this.map=map;
+      const vs=`attribute vec3 p;attribute vec3 c;attribute vec3 n;attribute float e;uniform mat4 M;uniform mat4 W;uniform mat3 Nm;varying vec3 vc;varying vec3 vn;varying float ve;
+        void main(){vc=c;ve=e;vn=Nm*n;gl_Position=M*W*vec4(p,1.);}`;
+      const fs=`precision mediump float;varying vec3 vc;varying vec3 vn;varying float ve;uniform vec3 L;
+        void main(){ if(ve<-.5){gl_FragColor=vec4(0.,0.,0.,.2);return;}
+          float d=max(dot(normalize(vn),L),0.);vec3 col=ve>.5?vc*1.05:vc*(.42+.75*d);gl_FragColor=vec4(col,1.);}`;
+      const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);return o;};
+      prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,vs));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(prog);
+      for(const [k,arr,sz] of [['p',V,3],['c',C,3],['n',N,3],['e',E,1]]){buf[k]=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf[k]);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.STATIC_DRAW);aLoc[k]=[gl.getAttribLocation(prog,k),sz];}
+    },
+    render(gl,matrix){ const map=this.map; if(!sema3dPts.length||map.getZoom()<SIGN_MINZ) return; const z=map.getZoom(), br=map.getBearing()*Math.PI/180;
+      const k=Math.pow(2,17-z);                                   // metri per pixel relativi a zoom 17
+      const E=PX_HEAD*0.845*k/(3*MH);                             // ingrandimento: lanterna sempre ~PX_HEAD px
+      gl.useProgram(prog);
+      for(const k2 in buf){gl.bindBuffer(gl.ARRAY_BUFFER,buf[k2]);gl.enableVertexAttribArray(aLoc[k2][0]);gl.vertexAttribPointer(aLoc[k2][0],aLoc[k2][1],gl.FLOAT,false,0,0);}
+      gl.uniformMatrix4fv(gl.getUniformLocation(prog,'M'),false,matrix);
+      const L=[-.35,-.55,.76],ln=Math.hypot(...L);gl.uniform3f(gl.getUniformLocation(prog,'L'),L[0]/ln,L[1]/ln,L[2]/ln);
+      gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+      // assi nel mondo (E, N, Su), in metri. h = orizzontale verso la telecamera
+      const pt=map.getPitch(), tl=Math.max(pt*TILT,65-pt)*Math.PI/180;   // inclinazione all'indietro: mai più di ~25° fra luci e sguardo
+      const h=[-Math.sin(br),-Math.cos(br),0], side=[-h[1],h[0],0];       // side: destra guardando la lanterna da davanti... (verso est se h punta a sud)
+      const add=(a,b,ka=1,kb=1)=>[a[0]*ka+b[0]*kb,a[1]*ka+b[1]*kb,a[2]*ka+b[2]*kb];
+      const u0=add([0,0,1],h,Math.cos(tl),-Math.sin(tl)), f0=add([0,0,1],h,Math.sin(tl),Math.cos(tl));
+      const r0=[f0[1]*u0[2]-f0[2]*u0[1],f0[2]*u0[0]-f0[0]*u0[2],f0[0]*u0[1]-f0[1]*u0[0]];   // r = f × u
+      const toMerc=(mc,s,v)=>[mc.x+s*v[0],mc.y-s*v[1],s*v[2]];
+      const sx=P=>{const m=matrix,x=m[0]*P[0]+m[4]*P[1]+m[8]*P[2]+m[12],w=m[3]*P[0]+m[7]*P[1]+m[11]*P[2]+m[15];return x/w;};
+      const basis=phi=>{const c=Math.cos(phi),sn=Math.sin(phi);return {u:add(u0,r0,c,sn),r:add(r0,u0,c,-sn),f:f0};};
+      const mat=(mc,s,B)=>{ const cy=Math.cos(YAW),sy=Math.sin(YAW), r=add(B.r,B.f,cy,sy), f=add(B.f,B.r,cy,-sy), u=B.u;
+        return {W:new Float32Array([s*r[0],-s*r[1],s*r[2],0, s*f[0],-s*f[1],s*f[2],0, s*u[0],-s*u[1],s*u[2],0, mc.x,mc.y,0,1]),
+                N:new Float32Array([...r,...f,...u])}; };
+      // disegno dal più lontano al più vicino
+      const cw=map.getCanvas().clientWidth, ch=map.getCanvas().clientHeight, list=[];
+      for(const p of sema3dPts){ const q=map.project(p.node); if(q.x<-150||q.x>cw+150||q.y<-150||q.y>ch+300) continue;   // solo quelli sullo schermo
+        const pos=roadside(p.from,p.node,6*k,22*k*sideOf(p)); list.push({mc:maplibregl.MercatorCoordinate.fromLngLat(pos,0),d:-map.project(pos).y}); }
+      list.sort((a,b)=>b.d-a.d);
+      for(const {mc} of list){ const s=mc.meterInMercatorCoordinateUnits()*E;
+        // il palo deve restare dritto sullo schermo: giro attorno all'asse di vista finché la cima sta sopra la base
+        const x0=sx([mc.x,mc.y,0]), g=phi=>sx(toMerc(mc,s,add([0,0,0],basis(phi).u,0,1.6)))-x0;
+        let p0=0,p1=.1,g0=g(p0),g1=g(p1);
+        for(let i=0;i<4&&Math.abs(g1-g0)>1e-9;i++){const p2=p1-g1*(p1-p0)/(g1-g0);p0=p1;g0=g1;p1=Math.max(-.8,Math.min(.8,p2));g1=g(p1);}
+        const A=mat(mc,s,basis(p1));
+        // ombra: sempre piatta a terra
+        const S0=new Float32Array([s,0,0,0, 0,-s,0,0, 0,0,s,0, mc.x,mc.y,0,1]);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.uniformMatrix4fv(gl.getUniformLocation(prog,'W'),false,S0);gl.uniformMatrix3fv(gl.getUniformLocation(prog,'Nm'),false,A.N);
+        gl.drawArrays(gl.TRIANGLES,SH,COUNT-SH);
+        gl.uniformMatrix4fv(gl.getUniformLocation(prog,'W'),false,A.W);
+        gl.drawArrays(gl.TRIANGLES,0,SH); }
+    }};
+}
 function signGeo() {
-  const f = [], pt = (lon, lat, t) => f.push({type: 'Feature', properties: {t, n: 1}, geometry: {type: 'Point', coordinates: [lon, lat]}});
+  const f = [], pt = (lon, lat, t) => f.push({type: 'Feature', properties: {t}, geometry: {type: 'Point', coordinates: [lon, lat]}});
   if (nav) {   // in guida: i nodi del percorso che hai ancora davanti (anche quelli passati da poco, finché sono sullo schermo)
     const g = graph; if (!g || !g.yld || !nav.path) return {type: 'FeatureCollection', features: f};
-    const seen = new Set();
-    for (const e of nav.path) for (const v of [g.efrom[e], g.eto[e]]) {
+    const seen = new Set(), P = nav.path, ll = v => [g.lon[v], g.lat[v]], far = (v, w) => dist([g.lat[v], g.lon[v]], [g.lat[w], g.lon[w]]) >= 15;
+    sema3dPts = [];
+    P.forEach((e, i) => { for (const v of [g.efrom[e], g.eto[e]]) {
       if (seen.has(v)) continue; seen.add(v);
       const y = g.yld[v];
-      if (y === 3) pt(g.lon[v], g.lat[v], 'lc'); else if (g.sig[v]) pt(g.lon[v], g.lat[v], 'sig'); else if (y) pt(g.lon[v], g.lat[v], y === 1 ? 'stop' : 'gw');
-    }
+      if (y === 3) pt(g.lon[v], g.lat[v], 'lc');
+      else if (g.sig[v]) {   // semaforo 3D: direzione d'arrivo e d'uscita misurate ad almeno 15 m (i pezzetti corti sbagliano)
+        if (sema3dPts.some(q => q.v !== undefined && dist([g.lat[v], g.lon[v]], [g.lat[q.v], g.lon[q.v]]) < 45)) continue;   // stesso incrocio (anche con le carreggiate separate)
+        const at = v === g.efrom[e] ? i - 1 : i;
+        let a = g.efrom[P[Math.max(at, 0)]], j = at; while (j > 0 && !far(a, v)) a = g.efrom[P[--j]];
+        let b = null, m = at + 1; while (m < P.length) { b = g.eto[P[m]]; if (far(v, b)) break; m++; }
+        if (a !== v) sema3dPts.push({v, node: ll(v), from: ll(a), to: b == null ? null : ll(b)});
+      }
+      else if (y) pt(g.lon[v], g.lat[v], y === 1 ? 'stop' : 'gw');
+    } });
     return {type: 'FeatureCollection', features: f};
   }
+  sema3dPts = [];
   for (const k of signKeysNow()) for (const [lon, lat, t] of signTiles.get(k) || []) f.push({type: 'Feature', properties: {t}, geometry: {type: 'Point', coordinates: [lon, lat]}});
   return {type: 'FeatureCollection', features: f};
 }
@@ -2257,7 +2409,8 @@ function iconSvg(m) {
 
 // ================= pianificazione =================
 let busy = false;
-async function planRoute(dest, reroute = false, mode = 'normal') {
+// preview = true: calcola il percorso e lo mostra (tempo, km, pedaggio) senza partire
+async function planRoute(dest, reroute = false, mode = 'normal', preview = false) {
   if (!fix) { toast('Aspetto il segnale GPS…'); return; }
   if (busy) return; busy = true;
   // pannello con le fasi del calcolo; durante la guida (ricalcolo) le informazioni vanno nel riquadro della svolta
@@ -2293,10 +2446,20 @@ async function planRoute(dest, reroute = false, mode = 'normal') {
       await new Promise(r => map.once('moveend', r));
       await astarAnimated(graph, starts, t, res.visited);
     }
+    if (preview) { showPreview(dest, res, from); return; }
     startNav(dest, res);
+    announceNav(reroute);
+  } catch (e) {
+    prog.close();
+    if (prog.cancelled) toast('Calcolo annullato');
+    else { toast('Errore: ' + e.message, 5000); if (!reroute) speak('Non riesco a calcolare il percorso.'); }
+  } finally { busy = false; }
+}
+// avvisi scritti e a voce appena parte la navigazione
+function announceNav(reroute) {
     // ZTL attive sul percorso (destinazione dentro una ZTL, o ZTL non evitate): avviso scritto e a voce
     const zt = ztlOnPath(graph, nav.path, nav.ct, nav.cum);
-    const ztTxt = zt.length ? `Attenzione: il percorso entra in ${zt[0].nome.startsWith('ZTL') ? 'una ' + zt[0].nome : zt[0].nome}${zt[0].sconosciuto ? ' (orari non noti)' : ' attiva'} fra ${fmtDist(zt[0].m)}` : '';
+    const ztTxt = zt.length ? `Attenzione: il percorso entra in ${zt[0].nome.startsWith('ZTL') ? 'una ' + zt[0].nome : zt[0].nome}${zt[0].sconosciuto ? ' (orari non noti)' : /attiv/.test(zt[0].nome) ? '' : ' attiva'} fra ${fmtDist(zt[0].m)}` : '';
     // chiusure e lavori sul percorso (una strada chiusa resta solo se non c'era altro modo di arrivare)
     const ic = nav.incs[0], icTxt = ic ? `${ic.txt} fra ${fmtDist(ic.m)}` + (nav.incs.length > 1 ? ` (+${nav.incs.length - 1})` : '') : '';
     const warn = [ztTxt, icTxt].filter(Boolean).join(' · ');
@@ -2304,11 +2467,6 @@ async function planRoute(dest, reroute = false, mode = 'normal') {
     speak((reroute ? 'Percorso ricalcolato.' : `Percorso calcolato: ${fmtTime(nav.ct[nav.ct.length-1]).replace('min', 'minuti').replace(' h ', ' ore e ')}. ${nav.man[0].text}.`)
       + (ztTxt && !reroute ? ' ' + ztTxt.replace(/ZTL/g, 'zeta ti elle') + '.' : '')
       + (ic && ic.closed && !reroute ? ` Attenzione: strada chiusa sul percorso fra ${sayDist(ic.m)}.` : ''));
-  } catch (e) {
-    prog.close();
-    if (prog.cancelled) toast('Calcolo annullato');
-    else { toast('Errore: ' + e.message, 5000); if (!reroute) speak('Non riesco a calcolare il percorso.'); }
-  } finally { busy = false; }
 }
 // tempo stimato cumulato a fine di ogni tratto: strada (con traffico) + costo della svolta per entrarci;
 // l'ultimo tratto conta solo fino al punto davanti alla meta
@@ -2317,8 +2475,9 @@ function routeTimes(g, path, endT = 1) {
   path.forEach((e, i) => ct.push(ct[i] + edgeTime(g, e) * (i === path.length - 1 ? endT : 1) + (i ? turnCost(g, path[i - 1], e) : 0)));
   return ct;
 }
-function startNav(dest, res) {
-  const was = nav, g = graph, pts = [[g.lat[g.efrom[res.path[0]]], g.lon[g.efrom[res.path[0]]]]], cum = [0];
+// punti del percorso, metri e secondi cumulati
+function routeShape(g, res) {
+  const pts = [[g.lat[g.efrom[res.path[0]]], g.lon[g.efrom[res.path[0]]]]], cum = [0];
   const endT = res.endT ?? 1, n = res.path.length;
   res.path.forEach((e, i) => {
     const a = g.efrom[e], v = g.eto[e], f = i === n - 1 ? endT : 1;
@@ -2326,7 +2485,11 @@ function startNav(dest, res) {
     pts.push([g.lat[a] + (g.lat[v] - g.lat[a]) * f, g.lon[a] + (g.lon[v] - g.lon[a]) * f]);
     cum.push(cum[cum.length-1] + g.elen[e] * f);
   });
-  const ct = routeTimes(g, res.path, endT);
+  return {pts, cum, endT, ct: routeTimes(g, res.path, endT)};
+}
+function startNav(dest, res) {
+  const was = nav, g = graph, {pts, cum, endT, ct} = routeShape(g, res);
+  if (previewing) closePreview(true);
   hideShortcut();
   nav = {dest, pts, cum, ct, incs: incOnPath(g, res.path, cum), path: res.path, endT, mode: res.mode || 'normal', total: cum[cum.length-1], man: buildManeuvers(g, res.path, cum), k: 1, seg: 0, s: 0, off: 0, lastRoute: Date.now(),
          // per ogni tratto: livello di traffico (h coda, s rallentato) e limite di velocità della strada
@@ -2375,6 +2538,131 @@ function endNav(msg) {
   if (!follow) recenter();
   if (msg) toast(msg);
 }
+// ================= pedaggi =================
+// Stima, non prezzo esatto: km a pagamento (tag OSM toll=yes) × tariffa al km per auto (classe A, IVA inclusa).
+// Autostrade per l'Italia 2024 0,07549 €/km in pianura, poi +1,8% nel 2025 e +1,5% nel 2026 ≈ 0,078.
+// Brebemi (A35) e Pedemontana (A36) costano circa tre volte tanto (≈ 0,23 €/km nel 2026).
+const TOLL_KM = 0.078, TOLL_REF = [[/\bA\s?35\b/i, 0.231], [/\bA\s?36\b/i, 0.23]];
+const tollRate = ref => { for (const [re, r] of TOLL_REF) if (re.test(ref || '')) return r; return TOLL_KM; };
+const fmtEur = v => (Math.round(v * 10) / 10).toFixed(2).replace('.', ',') + ' €';
+// pedaggio del percorso calcolato dall'app (stesse strade di A*)
+function routeToll(g, path, endT = 1) {
+  let m = 0, eur = 0;
+  path.forEach((e, i) => {
+    const w = g.ways[g.eway[e]]; if (!w.toll) return;
+    const d = g.elen[e] * (i === path.length - 1 ? endT : 1);
+    m += d; eur += d / 1000 * tollRate(w.ref);
+  });
+  return {m, eur};
+}
+// Controllo veloce sui risultati della ricerca, prima di calcolare il percorso: chiede un percorso al volo
+// a TomTom (se c'è la chiave) o al server pubblico di OSRM e somma i tratti a pagamento. Solo un avviso.
+const tollCache = new Map();
+function quickToll(from, to) {
+  if (avoidTolls || !from || dist(from, to) < 2000) return Promise.resolve(null);
+  const k = from.map(v => v.toFixed(2)).join() + '|' + to.map(v => v.toFixed(4)).join();
+  const c = tollCache.get(k);
+  if (c && Date.now() - c.t < 30 * 60000) return c.v;
+  const v = (ttKey ? tollTomTom(from, to) : tollOsrm(from, to)).catch(() => null);
+  tollCache.set(k, {t: Date.now(), v});
+  v.then(r => { if (!r) tollCache.delete(k); });
+  return v;
+}
+async function tollTomTom(a, b) {
+  const r = await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${a[0]},${a[1]}:${b[0]},${b[1]}/json?key=${encodeURIComponent(ttKey)}&sectionType=tollRoad&traffic=false&travelMode=car`);
+  if (!r.ok) throw new Error('tomtom');
+  const rt = (await r.json()).routes?.[0]; if (!rt) throw new Error('tomtom');
+  const pts = rt.legs.flatMap(l => l.points.map(q => [q.latitude, q.longitude]));
+  let m = 0;
+  for (const s of rt.sections || []) if (s.sectionType === 'TOLL_ROAD')
+    for (let i = s.startPointIndex; i < s.endPointIndex && i + 1 < pts.length; i++) m += dist(pts[i], pts[i + 1]);
+  return {m, eur: m / 1000 * TOLL_KM};
+}
+// il server dimostrativo di OSRM chiede al massimo una richiesta al secondo: si va in fila
+let osrmQ = Promise.resolve();
+function tollOsrm(a, b) {
+  const run = osrmQ.then(async () => {
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=false&steps=true`);
+    if (!r.ok) throw new Error('osrm');
+    const rt = (await r.json()).routes?.[0]; if (!rt) throw new Error('osrm');
+    let m = 0, eur = 0;
+    for (const s of rt.legs.flatMap(l => l.steps))
+      if ((s.intersections?.[0]?.classes || []).includes('toll')) { m += s.distance; eur += s.distance / 1000 * tollRate(s.ref); }
+    return {m, eur};
+  });
+  osrmQ = run.catch(() => {}).then(() => new Promise(r => setTimeout(r, 1000)));
+  return run;
+}
+// segna i risultati (ricerca o recenti) che passano da un pedaggio: tasto Vai giallo con € e importo stimato
+function markTolls(box, items, n) {
+  if (!fix || nav || avoidTolls) return;
+  const from = fix.p.slice();
+  items.slice(0, n).forEach((x, i) => {
+    if (!x || !x.p) return;
+    quickToll(from, x.p).then(t => {
+      if (!t || t.m < 300) return;
+      const row = box.querySelector(`.resrow[data-i="${i}"]`);
+      if (!row || row.dataset.k !== x.p.join()) return;          // nel frattempo la lista è cambiata
+      row.classList.add('hastoll');
+      row.querySelector('.rtoll').textContent = 'pedaggio ≈ ' + fmtEur(t.eur);
+    });
+  });
+}
+
+// ================= anteprima del percorso =================
+// Percorso disegnato, tempo, km, arrivo e pedaggio stimato; Parti avvia la guida con lo stesso percorso.
+let previewing = null;
+function showPreview(dest, res, from) {
+  const g = graph, {pts, cum, ct, endT} = routeShape(g, res), T = ct[ct.length - 1], total = cum[cum.length - 1];
+  previewing = {dest, res, from, g, at: Date.now()};
+  const cls = res.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : '');
+  const feats = []; let cur = null, c = null;
+  for (let i = 0; i < pts.length - 1; i++) {
+    if (!cur || cls[i] !== c) { cur = [[pts[i][1], pts[i][0]]]; c = cls[i]; feats.push({type:'Feature', properties:{c}, geometry:{type:'LineString', coordinates: cur}}); }
+    cur.push([pts[i+1][1], pts[i+1][0]]);
+  }
+  map.getSource('route')?.setData({type:'FeatureCollection', features: feats});
+  if (destMarker) destMarker.remove();
+  destMarker = new maplibregl.Marker({color:'#e6261f'}).setLngLat([dest.p[1], dest.p[0]]).addTo(map);
+  const arr = new Date(Date.now() + T * 1000);
+  $('pvname').textContent = dest.name || 'Destinazione';
+  $('pvtime').textContent = fmtTime(T);
+  $('pvsub').textContent = `${fmtDist(total)} · arrivo ${String(arr.getHours()).padStart(2, '0')}:${String(arr.getMinutes()).padStart(2, '0')}`;
+  const toll = routeToll(g, res.path, endT);
+  $('pvtoll').className = toll.m >= 300 ? 'yes' : '';
+  $('pvtoll').innerHTML = toll.m >= 300
+    ? `<b>€</b><span>Pedaggio stimato <strong>≈ ${fmtEur(toll.eur)}</strong><small>${fmtDist(toll.m)} a pagamento · stima per auto</small></span>`
+    : `<b>€</b><span>Nessun pedaggio${avoidTolls ? ' (pedaggi evitati)' : ''}</span>`;
+  const zt = ztlOnPath(g, res.path, ct, cum), ic = incOnPath(g, res.path, cum)[0];
+  const warn = [zt.length ? `Entra in ${zt[0].nome.startsWith('ZTL') ? 'una ' + zt[0].nome : zt[0].nome}${zt[0].sconosciuto ? ' (orari non noti)' : /attiv/.test(zt[0].nome) ? '' : ' attiva'} fra ${fmtDist(zt[0].m)}` : '',
+                ic ? `${ic.txt} fra ${fmtDist(ic.m)}` : ''].filter(Boolean).join(' · ');
+  $('pvwarn').textContent = warn; $('pvwarn').style.display = warn ? '' : 'none';
+  document.body.classList.add('prev'); dockBig(false); placeDock();
+  // inquadra tutto il percorso nello spazio libero sopra il pannello (o a destra della colonna)
+  follow = false; $('recenter').classList.add('show');
+  requestAnimationFrame(() => {
+    const land = innerWidth > innerHeight, b = new maplibregl.LngLatBounds();
+    for (const q of pts) b.extend([q[1], q[0]]);
+    b.extend([from[1], from[0]]);
+    map.setPadding({top: 0, bottom: 0, left: 0, right: 0});
+    map.fitBounds(b, {padding: {top: 70, bottom: (land ? 0 : $('prev').offsetHeight) + 40, left: (land ? $('side').getBoundingClientRect().width : 0) + 50, right: 80},
+                      bearing: 0, pitch: 0, duration: 700, maxZoom: 16});
+  });
+}
+function closePreview(keep) {
+  previewing = null; document.body.classList.remove('prev'); placeDock();
+  if (keep) return;
+  map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
+  if (destMarker) { destMarker.remove(); destMarker = null; }
+  recenter();
+}
+// Parti dall'anteprima: stesso percorso se è fresco e sei ancora lì, altrimenti lo ricalcola
+function previewGo() {
+  const p = previewing; if (!p) return;
+  if (!fix || p.g !== graph || Date.now() - p.at > 120000 || dist(fix.p, p.from) > 150) { closePreview(true); planRoute(p.dest); return; }
+  startNav(p.dest, p.res); announceNav(false);
+}
+
 // ---- traffico aggiornato durante la guida ----
 // Ogni 3 minuti: riscarica il traffico, aggiorna colori e orario d'arrivo del percorso attuale, rifà A*
 // dalla posizione attuale e, se trova una strada più veloce di almeno 2 minuti, avvisa e cambia percorso.
@@ -3664,13 +3952,21 @@ async function search(q) {
   } catch (e) { if (e.name !== 'AbortError') $('results').innerHTML = '<div class="hdr">Ricerca non riuscita</div>'; }
 }
 let shownItems = [];
+// una riga di risultato: testo (tocco = anteprima), Vai (parte subito), Anteprima, e × per la cronologia
+const PREV_ICON = '<svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zm0 2.2 6 2v11.6l-6-2V6.2z"/></svg>';
+function resRow(x, i, near, lead = '', clearable = false, buttons = true) {
+  return `<div class="resrow" data-i="${i}" data-k="${x.p ? x.p.join() : ''}">${lead}`
+    + `<button class="res" data-i="${i}"><b>${esc(x.name || 'Senza nome')}</b><small>${esc(x.sub || '')}${near ? ' · ' + fmtDist(dist(near, x.p)) : ''}</small><em class="rtoll"></em></button>`
+    + (buttons ? `<button class="rgo" data-i="${i}" aria-label="Parti subito"><span class="eur">€</span>Vai</button>`
+      + `<button class="rprev" data-i="${i}" aria-label="Anteprima del percorso">${PREV_ICON}</button>` : '')
+    + (clearable ? `<button class="resx" data-i="${i}" aria-label="Togli dalla cronologia"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>` : '')
+    + '</div>';
+}
 function renderResults(items, title, clearable = false) {
   shownItems = items;
   const near = fix ? fix.p : null;
-  $('results').innerHTML = (items.length ? `<div class="hdr">${esc(title)}</div>` : '') + items.map((x, i) =>
-    (clearable ? '<div class="resrow">' : '') +
-    `<button class="res" data-i="${i}"><b>${esc(x.name || 'Senza nome')}</b><small>${esc(x.sub || '')}${near ? ' · ' + fmtDist(dist(near, x.p)) : ''}</small></button>` +
-    (clearable ? `<button class="resx" data-i="${i}" aria-label="Togli dalla cronologia"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>` : '')).join('');
+  $('results').innerHTML = (items.length ? `<div class="hdr">${esc(title)}</div>` : '') + items.map((x, i) => resRow(x, i, near, '', clearable, !setMode)).join('');
+  if (!setMode) markTolls($('results'), items, 5);
 }
 // toglie un solo posto dalla cronologia (tasto × nella lista Cerca o cestino nel riquadro "Navigare fino a…?")
 function removeHist(x) {
@@ -3817,14 +4113,15 @@ function savePlace(kind, x) {
   renderPrefs(); toast(`${placeName(kind)}: indirizzo salvato`);
   setTimeout(prefetchCommute, 3000);
 }
-function chooseDest(x) {
+function chooseDest(x, preview = false) {
   if (setMode) { const k = setMode; closeSheet(); savePlace(k, x); return; }
   closeSheet();
   // lo stesso posto torna in cima, conservando quante volte ci sei arrivato navigando
   const same = history.filter(r => r.name === x.name && dist(r.p, x.p) <= 30), nv = same.reduce((t, r) => t + (r.nav || 0), 0);
   if (nv) { x.nav = nv; x.navAt = Math.max(...same.map(r => r.navAt || 0)); }
   history = [x, ...history.filter(r => !same.includes(r))].slice(0, 20); store.set('history', history); drawHist();
-  planRoute(x);
+  // in guida l'anteprima non c'è: si cambia subito destinazione come prima
+  planRoute(x, false, 'normal', preview && !nav);
 }
 // un tocco: parte subito verso il preferito (Casa, Lavoro, Palestra, …)
 function goPlace(kind) {
@@ -3860,10 +4157,9 @@ function renderDock() {
   const CLOCK = '<svg class="clk" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3 3.5V8h4.5M12 7.5V12l3 2"/></svg>';
   const near = fix ? fix.p : null;
   $('drec').innerHTML = history.length
-    ? '<h4 class="hdr">Recenti</h4>' + history.map((x, i) => `<div class="resrow">${CLOCK}`
-      + `<button class="res" data-i="${i}"><b>${esc(x.name || 'Senza nome')}</b><small>${esc(x.sub || '')}${near ? ' · ' + fmtDist(dist(near, x.p)) : ''}</small></button>`
-      + `<button class="resx" data-i="${i}" aria-label="Togli dalla cronologia"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).join('')
+    ? '<h4 class="hdr">Recenti</h4>' + history.map((x, i) => resRow(x, i, near, CLOCK, true)).join('')
     : '<div class="none">Le destinazioni che cerchi compaiono qui.</div>';
+  markTolls($('drec'), history, 3);
 }
 // tre altezze in verticale: abbassato (solo ricerca), normale, alto (tutti i recenti). L'abbassato resta ricordato
 function dockMini(on) { $('dock').classList.toggle('mini', on); store.set('dockMini', on); if (on) dockBig(false); }
@@ -3875,11 +4171,13 @@ function dockBig(on) {
 }
 // altezza del pannello chiuso: serve a mettere velocità, Ricentra e tasti tondi sopra di lui
 function placeDock() {
-  const d = $('dock'), port = innerWidth <= innerHeight;
-  if (d.classList.contains('big')) return;
+  const d = previewing ? $('prev') : $('dock'), port = innerWidth <= innerHeight;
+  if (!previewing && d.classList.contains('big')) return;
   document.documentElement.style.setProperty('--dockh', port && d.offsetHeight ? d.offsetHeight + 'px' : '');
 }
-if (window.ResizeObserver) new ResizeObserver(placeDock).observe($('dock'));
+if (window.ResizeObserver) { const ro = new ResizeObserver(placeDock); ro.observe($('dock')); ro.observe($('prev')); }
+$('pvgo').addEventListener('click', previewGo);
+$('pvno').addEventListener('click', () => closePreview(false));
 addEventListener('resize', placeDock);
 // trascinare il pannello: su = allarga, giù = riduci (solo se la lista è già in cima)
 {
@@ -3910,7 +4208,8 @@ $('dfavs').addEventListener('click', e => {
 });
 $('drec').addEventListener('click', e => {
   const x = e.target.closest('.resx'); if (x) { removeHist(history[+x.dataset.i]); return; }
-  const b = e.target.closest('.res'); if (b) { dockBig(false); chooseDest(history[+b.dataset.i]); }
+  const g = e.target.closest('.rgo'); if (g) { dockBig(false); chooseDest(history[+g.dataset.i]); return; }
+  const b = e.target.closest('.res,.rprev'); if (b) { dockBig(false); chooseDest(history[+b.dataset.i], true); }
 });
 
 // ================= schermo acceso =================
@@ -3958,7 +4257,8 @@ $('q').addEventListener('input', e => { clearTimeout(searchT); const q = e.targe
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(searchT); const q = e.target.value.trim(); if (q) search(q); } });
 $('results').addEventListener('click', e => {
   const x = e.target.closest('.resx'); if (x) { removeHist(shownItems[+x.dataset.i]); return; }
-  const b = e.target.closest('.res'); if (b) chooseDest(shownItems[+b.dataset.i]); });
+  const g = e.target.closest('.rgo'); if (g) { chooseDest(shownItems[+g.dataset.i]); return; }
+  const b = e.target.closest('.res,.rprev'); if (b) chooseDest(shownItems[+b.dataset.i], true); });
 $('setting-for').addEventListener('click', e => {
   if (e.target.id !== 'usehere') return;
   if (!fix) { toast('Nessuna posizione GPS ancora'); return; }
