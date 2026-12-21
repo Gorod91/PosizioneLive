@@ -197,6 +197,17 @@ body.nav #toast{top:auto;bottom:calc(161px + env(safe-area-inset-bottom))}
 /* con l'avviso grandine aperto gli altri messaggi vanno sopra (verticale) o sotto (orizzontale) */
 body.nav.hailon #toast{bottom:calc(166px + var(--hailh,110px) + env(safe-area-inset-bottom))}
 @media (orientation:landscape){body.nav.hailon #toast{bottom:auto;top:calc(22px + var(--hailh,110px) + env(safe-area-inset-top));left:calc(50% + var(--side)/2)}}
+/* in guida: il tempo dove sei o più avanti, sempre visibile */
+#wxnow{position:fixed;right:12px;top:calc(12px + env(safe-area-inset-top));display:none;align-items:center;gap:7px;padding:6px 14px 6px 6px;border-radius:24px;
+  background:var(--panel);box-shadow:0 5px 16px rgba(0,0,0,.4);border:3px solid #00b7ff;font-size:19px;z-index:3;max-width:60vw}
+body.nav #wxnow.show{display:flex}
+body.hailon #wxnow{display:none!important}
+#wxnow img{width:38px;height:38px}
+#wxnow b{white-space:nowrap}
+#wxnow span{opacity:.8;white-space:nowrap;margin-left:3px}
+#wxnow.k-hail{border-color:#e03ad8}#wxnow.k-ice{border-color:#a6f0ff}#wxnow.k-snow{border-color:#ffffff}#wxnow.k-storm{border-color:#ffe100}#wxnow.k-fog{border-color:#9aa4b0}
+@media (orientation:portrait){#wxnow{top:auto;bottom:calc(var(--hudh,90px) + 14px + env(safe-area-inset-bottom));left:12px;right:auto;max-width:calc(100vw - 24px)}}
+@media (orientation:landscape){#wxnow{left:calc(var(--side) + env(safe-area-inset-left) + 14px);right:auto}}
 #wxleg{padding:0 16px 14px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;opacity:.85}
 #wxleg span{display:flex;align-items:center;gap:6px}
 #wxleg i{width:18px;height:6px;border-radius:3px;box-shadow:0 0 0 1.5px #1a1e24}
@@ -565,6 +576,7 @@ body.prev:not(.nav) #dock{display:none}
   <div class="ht"><b id="hailtitle">Grandine sul percorso</b><small id="hailsub"></small><small id="hailtip"></small></div>
   <div class="hb"><button id="hailgo" class="on">Evita</button><button id="hailok">Ok</button></div>
 </div>
+<div id="wxnow" aria-live="polite"><img alt=""><b></b><span></span></div>
 <div id="ask"><span id="asktext">Navigare fino a qui?</span><button id="askgo" class="on">Vai</button><button id="askno">Annulla</button><button id="askdel" aria-label="Togli dalla cronologia"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg></button></div>
 
 <div id="statsintro" role="dialog" aria-modal="true" aria-labelledby="sihead">
@@ -3069,7 +3081,8 @@ function drawWxMap() {
     maxzoom: 11.5, layout: {'icon-image': ['concat', 'wx-', ['get', 'k']], 'icon-size': .75, 'icon-padding': 6}}, 'route-casing');
 }
 let wxMoveT = 0;
-function wxOnMove() { clearTimeout(wxMoveT); wxMoveT = setTimeout(() => loadWxMap(false), 1200); }
+// al massimo un controllo ogni 1,5 s: in guida la mappa si muove di continuo e un'attesa "a mappa ferma" non arriverebbe mai
+function wxOnMove() { if (!wxMoveT) wxMoveT = setTimeout(() => { wxMoveT = 0; loadWxMap(false); }, 1500); }
 setInterval(() => { if (document.visibilityState === 'visible') loadWxMap(false); }, 60000);
 function wxKind(code, mm, snow, vis) {
   if (code === 96 || code === 99) return 'hail';
@@ -3164,10 +3177,38 @@ function drawWx() {
     if (x.s1 < nav.s) return;
     const w = WX[x.kind], line = routeSlice(Math.max(x.s0, nav.s), x.s1).map(p => [p[1], p[0]]);
     if (line.length > 1) f.push({type: 'Feature', properties: {c: w.c}, geometry: {type: 'LineString', coordinates: line}});
-    const q = pointAt(Math.max(x.s0, nav.s)).p;
-    f.push({type: 'Feature', properties: {k: x.kind, o: x.kind === 'hail' ? 999 : i}, geometry: {type: 'Point', coordinates: [q[1], q[0]]}});
+    if (x.s0 > nav.s + 150) {   // icona solo dove il brutto tempo comincia più avanti (non sotto la freccia)
+      const q = pointAt(x.s0).p;
+      f.push({type: 'Feature', properties: {k: x.kind, o: x.kind === 'hail' ? 999 : i}, geometry: {type: 'Point', coordinates: [q[1], q[0]]}});
+    }
   });
   src.setData({type: 'FeatureCollection', features: f});
+  wxChip();
+}
+// in guida, etichetta fissa col tempo che fa dove sei o quello che trovi nei prossimi 15 km (il più serio)
+const WX_RANK = {hail: 6, ice: 5, snow: 4, storm: 3, fog: 2, rain: 1};
+function wxChip() {
+  const el = $('wxnow'); if (!el) return;
+  let best = null;
+  if (nav && nav.wx && wxRouteOn) for (const x of nav.wx.spans) {
+    if (x.s1 < nav.s || x.s0 > nav.s + 15000) continue;
+    const here = x.s0 <= nav.s + 100, sc = WX_RANK[x.kind] * 2 + (here ? 1 : 0);
+    if (!best || sc > best.sc) best = {x, here, sc};
+  }
+  if (!best) { el.className = ''; return; }
+  const {x, here} = best;
+  el.className = 'show k-' + x.kind;
+  el.querySelector('img').src = map.hasImage('wx-' + x.kind) ? wxIconUrl(x.kind) : '';
+  el.querySelector('b').textContent = WX[x.kind].t;
+  el.querySelector('span').textContent = here ? 'qui' : 'fra ' + fmtDist(x.s0 - nav.s);
+}
+const wxIconCache = {};
+function wxIconUrl(k) {
+  if (wxIconCache[k]) return wxIconCache[k];
+  const im = map.style.getImage('wx-' + k); if (!im) return '';
+  const c = document.createElement('canvas'), d = im.data; c.width = d.width; c.height = d.height;
+  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(d.data), d.width, d.height), 0, 0);
+  return wxIconCache[k] = c.toDataURL();
 }
 // orario di partenza (fra 15 minuti e 3 ore) con cui il percorso non incontra la grandine
 function leaveLater() {
@@ -3204,6 +3245,19 @@ function showHail(h) {
   speak(`Attenzione: ${here ? 'grandine prevista qui intorno adesso' : `grandine prevista sul percorso fra ${sayDist(d)}, verso le ${hhmm(h.at)}`}.`
     + (later ? ` Partendo alle ${hhmm(later)} la eviti.` : !here && !nav.hailTried ? ' Tocca Evita per cercare un\'altra strada.' : ''));
   clearTimeout(hailT); if (!still) hailT = setTimeout(hideHail, 40000);
+}
+// grandine vicina mentre guidi: stesso riquadro grande (si legge a colpo d'occhio), per 20 secondi
+function showHailNear(h, d) {
+  const here = d <= 300;
+  hailShown = h; if (here) h.inside = true;
+  $('hailtitle').textContent = here ? 'Sei nella grandine' : `Grandine fra ${fmtDist(d)}`;
+  $('hailsub').textContent = 'Rallenta e, se puoi, fermati al riparo';
+  $('hailtip').textContent = here ? '' : `Per circa ${fmtDist(Math.max(h.s1 - h.s0, 100))}, verso le ${hhmm(h.at)}`;
+  $('hailgo').style.display = d > 1500 && !nav.hailTried ? '' : 'none';
+  $('hail').classList.add('show'); document.body.classList.add('hailon');
+  document.documentElement.style.setProperty('--hailh', $('hail').offsetHeight + 'px');
+  speak(here ? 'Zona di grandine: rallenta.' : `Grandine fra ${sayDist(d)}: rallenta e, se puoi, fermati al riparo.`);
+  clearTimeout(hailT); hailT = setTimeout(hideHail, 20000);
 }
 function hideHail() { clearTimeout(hailT); hailShown = null; $('hail').classList.remove('show'); document.body.classList.remove('hailon'); }
 // zone di grandine da evitare (quelle viste sul percorso, con l'ora prevista): A* paga HAIL_PEN per entrarci
@@ -3248,11 +3302,14 @@ async function avoidHail() {
 function wxOnFix(v, busyVoice) {
   if (!nav.wx || !wxRouteOn) return;
   for (const x of nav.wx.spans) {
-    const d = x.s0 - nav.s; if (x.s1 < nav.s || x.near) continue;
+    const d = x.s0 - nav.s; if (x.s1 < nav.s) continue;
+    // appena entri nella zona di grandine: di nuovo il riquadro grande
+    if (x.kind === 'hail' && !x.inside && d <= 0) { x.inside = x.near = true; showHailNear(x, 0); return true; }
+    if (x.near) continue;
     const lim = x.kind === 'hail' ? Math.max(5000, v * 300) : Math.max(2000, v * 90);
     if (d > lim) break;
     x.near = true;
-    if (x.kind === 'hail') { speak(d > 300 ? `Grandine fra ${sayDist(d)}: rallenta e, se puoi, fermati al riparo.` : 'Zona di grandine: rallenta.'); toast(`Grandine ${d > 300 ? 'fra ' + fmtDist(d) : 'qui'}`, 6000); return true; }
+    if (x.kind === 'hail') { showHailNear(x, d); return true; }
     if (busyVoice) { x.near = false; return; }
     if (x.kind !== 'rain') speak(`${d > 300 ? 'Fra ' + sayDist(d) + ', ' : ''}${WX[x.kind].say}.`);
     toast(`${WX[x.kind].t} ${d > 300 ? 'fra ' + fmtDist(d) : 'qui'}`, 5000); return true;
