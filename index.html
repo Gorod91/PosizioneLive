@@ -2203,7 +2203,7 @@ async function loadTraffic(g) {
   const cell = (la, lo) => Math.floor(la*2000) + '_' + Math.floor(lo*2000);
   const one = async ([x, y]) => {
     try {
-      const r = await fetch(`https://api.tomtom.com/traffic/map/4/tile/flow/relative/${z}/${x}/${y}.pbf?key=${encodeURIComponent(ttKey)}`);
+      const r = await fetch(`https://api.tomtom.com/traffic/map/4/tile/flow/absolute/${z}/${x}/${y}.pbf?key=${encodeURIComponent(ttKey)}`);
       if (r.status === 401 || r.status === 403) throw new Error('chiave');
       if (!r.ok) { failed++; lastStatus = r.status; return; }
       for (const L of mvtDecode(await r.arrayBuffer())) {
@@ -2213,7 +2213,10 @@ async function loadTraffic(g) {
           return [Math.atan(Math.sinh(Math.PI*(1 - 2*Y))) / D2R, X*360 - 180]; };
         for (const F of L.feats) {
           if (F.type !== 2) continue;
-          const lvl = F.props.road_closure ? 0 : Number(F.props.traffic_level ?? 1);
+          // flow "absolute": traffic_level = velocità attuale in km/h (null se TomTom non la sa)
+          const kmh = F.props.road_closure ? 0 : Number(F.props.traffic_level);
+          if (!F.props.road_closure && !(kmh > 0)) continue;
+          const lvl = kmh;
           for (const line of F.lines) for (let i = 1; i < line.length; i++) {
             const a = toLL(...line[i-1]), b = toLL(...line[i]);
             const s = {a, b, h: bearing(a, b), lvl}, k = segs.push(s) - 1;
@@ -2231,10 +2234,14 @@ async function loadTraffic(g) {
   try { for (let i = 0; i < tiles.length; i += 6) { await Promise.all(tiles.slice(i, i + 6).map(one)); prog.check(); } }
   catch (e) { if (prog.cancelled) throw e; prog.set('traffic', 'err', 'chiave non valida'); return false; }
 
-  // abbina ogni arco del grafo al segmento di traffico più vicino con la stessa direzione
+  // abbina ogni arco del grafo al segmento di traffico più vicino con la stessa direzione.
+  // Velocità del tratto = la più bassa fra la nostra stima (wayKmh) e quella attuale di TomTom.
+  // Prima si usava il flusso "relative" (attuale / a strada libera) moltiplicato per la stima: ma la stima è già
+  // una velocità media realistica, quindi il rallentamento si contava due volte (21/12/2026, Visano → Brescia:
+  // 1 h stimata contro i 47 min di Waze). Se TomTom va più veloce della stima si resta sulla stima.
   prog.set('traffic', 'run', 'applico alle strade', {frac: .7});
   await pause();
-  g.fac.fill(1); let matched = 0, tY = performance.now();
+  g.fac.fill(1); g.ttk = new Float32Array(g.efrom.length); let matched = 0, tY = performance.now();
   const E = g.efrom.length;
   for (let e = 0; e < E; e++) {
     if (!(e & 4095) && performance.now() - tY > 35) { prog.set('traffic', 'run', 'applico alle strade', {frac: .7 + .3 * e / E}); await pause(); prog.check(); tY = performance.now(); }
@@ -2248,7 +2255,7 @@ async function loadTraffic(g) {
         const s = segs[k]; if (Math.abs(angDiff(h, s.h)) > 35) continue;
         const d = segDist(m, s.a, s.b).d; if (d < bd) { bd = d; best = s; }
       }
-    if (best) { g.fac[e] = best.lvl <= 0 ? 0 : Math.max(0.08, Math.min(1, best.lvl)); matched++; }
+    if (best) { g.ttk[e] = best.lvl; g.fac[e] = best.lvl <= 0 ? 0 : Math.max(0.08, Math.min(1, best.lvl / 3.6 / g.espd[e])); matched++; }
   }
   g.trafficAt = Date.now();
   if (failed === tiles.length) { prog.set('traffic', 'err', `TomTom ha rifiutato (errore ${lastStatus})`); return false; }
@@ -4349,7 +4356,7 @@ const stats = (() => {
     if (!run || run.osm !== w.id || run.dir !== dir || run.d >= 400) {
       endRun();
       run = {osm: w.id, dir, hw: w.hw, t0: f.t, tLast: f.t, d: 0, slot: slot(), c0: trip.d, free: g.espd[e] * 3.6,
-             tt: g.trafficAt && Date.now() - g.trafficAt < 600000 && g.fac[e] !== 1 ? g.espd[e] * g.fac[e] * 3.6 : 0,
+             tt: g.trafficAt && Date.now() - g.trafficAt < 600000 && g.ttk && g.ttk[e] > 0 ? g.ttk[e] : 0,
              nav: nav && f.onRoute ? nav : null, s0: nav && f.onRoute ? nav.s : null, s1: null};
       return;
     }
