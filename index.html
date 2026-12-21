@@ -2628,15 +2628,42 @@ function buildManeuvers(g, path, cum) {
     const a = angDiff(eh(e1), eh(e2)), A = Math.abs(a), side = a > 0 ? 'destra' : 'sinistra';
     const changed = roadName(w1) !== roadName(w2);
     let text, ramp = false;
+    // bivio: un'altra strada percorribile esce dallo stesso punto con un angolo piccolo (meno di 50°), per esempio la
+    // superstrada che prosegue mentre la rampa d'uscita si stacca di pochi gradi. Il lato (destra/sinistra) si misura
+    // rispetto a quell'altra strada, non rispetto alla direzione da cui arrivi: la rampa può staccarsi a 3° e la
+    // superstrada piegare di 5° dalla stessa parte.
+    let fork = null, forkE = -1;
+    if (A < 50) {
+      const bans = g.ban.get(e1) || [];
+      for (const eo of g.adj[v]) {
+        if (eo === e2 || g.eto[eo] === g.efrom[e1] || bans.includes(eo) || W(eo).round) continue;
+        const ao = angDiff(eh(e1), eh(eo));
+        if (Math.abs(ao) < 50 && (fork === null || Math.abs(ao) < Math.abs(fork))) { fork = ao; forkE = eo; }
+      }
+    }
+    const L = laneHint(g, path, cum, i, a);
+    // se le frecce sulle corsie dicono da che parte stare, vale quello (al bivio la geometria è di pochi gradi)
+    const lside = L && L.ok[0] !== L.ok[L.n - 1] ? (L.ok[0] ? 'sinistra' : 'destra') : null;
+    const fside = lside || (fork === null ? side : angDiff(fork, a) > 0 ? 'destra' : 'sinistra');
     // uscita/rampa: in superstrada sempre, sulle altre strade solo se la rampa si stacca con un angolo piccolo
-    // (l'angolo vero è di pochi gradi, quindi l'icona è un bivio e non una freccia ruotata quasi dritta)
-    if (/_link$/.test(w2.hw) && !/_link$/.test(w1.hw) && (/motorway|trunk/.test(w1.hw) || A < 50)) { ramp = true; text = `Esci a ${side}${roadName(w2) ? ' verso ' + roadName(w2) : ''}`; }
+    // (l'angolo vero è di pochi gradi, quindi l'icona è un bivio e non una freccia ruotata quasi dritta).
+    // Va segnalata anche quando la rampa è quasi dritta e non ha nome (succede quasi sempre): prima, con meno di 25°
+    // e rampa senza nome, l'uscita veniva scartata come "si prosegue dritto" e restava solo la rotonda dopo.
+    const exit = /_link$/.test(w2.hw) && !/_link$/.test(w1.hw) && (/motorway|trunk/.test(w1.hw) || A < 50);
+    if (exit) { ramp = true; text = `Esci a ${fside}${roadName(w2) ? ' verso ' + roadName(w2) : ''}`; }
     else if (/_link$/.test(w1.hw) && /^(motorway|trunk)$/.test(w2.hw)) text = `Immettiti${onRoad(w2)}`;
-    const L = laneHint(g, path, cum, i, a), last0 = man[man.length - 1];
+    // bivio su superstrade e rampe (per esempio la rampa che si divide verso le due direzioni dell'autostrada, o
+    // l'autostrada che si divide in due): si dice da che parte tenersi anche se la strada non cambia nome.
+    // Se invece l'altro ramo è solo un'uscita che non prendi, si prosegue senza dire niente.
+    const keep = !exit && fork !== null && /motorway|trunk/.test(w1.hw) && /motorway|trunk/.test(W(forkE).hw)
+      && (/_link$/.test(w1.hw) || !/_link$/.test(W(forkE).hw));
+    const last0 = man[man.length - 1];
     // dritto (o la stessa strada che piega) senza manovra: si dice solo la corsia, se non tutte vanno dove devi andare
     const laneOnly = () => { if (L && (cum[i] - last0.s >= 12 || last0.kind === 'start'))
       man.push({i, s:cum[i], kind:'lane', ang: A < 25 ? 0 : a, text:`${A < 25 ? 'Prosegui dritto' : 'Segui la strada'}${changed && roadName(w2) ? onRoad(w2) : ''}, usa ${L.say}`, lanes: L, side: a > 0 ? 1 : -1}); };
-    if (A < 25) { if (!changed || !roadName(w2)) { laneOnly(); continue; } text = `Prosegui${onRoad(w2)}`; }
+    if (exit) {}
+    else if (keep) { ramp = true; text = `Tieni la ${fside}${roadName(w2) ? (/_link$/.test(w2.hw) ? ' verso ' + roadName(w2) : onRoad(w2)) : ''}`; }
+    else if (A < 25) { if (!changed || !roadName(w2)) { laneOnly(); continue; } text = `Prosegui${onRoad(w2)}`; }
     else if (A < 50) { if (!changed) { laneOnly(); continue; } ramp = true; text = `Tieni la ${side}${onRoad(w2)}`; }
     else if (A < 135) text = `Svolta a ${side}${onRoad(w2)}`;
     else if (A < 165) text = `Svolta stretta a ${side}${onRoad(w2)}`;
@@ -2644,7 +2671,7 @@ function buildManeuvers(g, path, cum) {
     const last = man[man.length - 1];
     if (cum[i] - last.s < 12 && last.kind !== 'start') continue;
     if (L) text += `, usa ${L.say}`;
-    man.push({i, s:cum[i], kind:'turn', ang: A < 165 ? a : 180, text, ramp, side: a > 0 ? 1 : -1, lanes: L});
+    man.push({i, s:cum[i], kind:'turn', ang: A < 165 ? a : 180, text, ramp, side: (ramp ? fside === 'destra' : a > 0) ? 1 : -1, lanes: L});
   }
   man.push({i:path.length, s:cum[cum.length-1], kind:'arrive', ang:0, text:'Sei arrivato a destinazione'});
   return man;
