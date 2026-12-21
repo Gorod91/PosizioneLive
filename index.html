@@ -3319,7 +3319,7 @@ async function loadWxMap(force) {
       let i = 0; while (i + 1 < t.length && t[i + 1] <= now) i++;
       const code = (m.weather_code || [])[i], vis = (m.visibility || [])[i];
       return {rain: ((m.precipitation || [])[i] || 0) * 4, snow: ((m.snowfall || [])[i] || 0) * 4, code,
-              hail: code === 96 || code === 99 ? 1 : 0, fog: code === 45 || code === 48 || (vis != null && vis < 1000) ? 1 : 0};
+              hail: code === 96 || code === 99 ? 1 : 0, fog: (vis != null ? vis < 1000 : code === 45 || code === 48) ? 1 : 0};   // il codice 45 da solo spesso ha visibilità di km: conta la visibilità
     });
     wxGrid = {...want, P, at: Date.now()};
     drawWxMap();
@@ -3400,7 +3400,7 @@ function wxKind(code, mm, snow, vis) {
   if ([56, 57, 66, 67].includes(code)) return 'ice';
   if ((code >= 71 && code <= 77) || code === 85 || code === 86 || snow >= .2) return 'snow';
   if (code === 95) return 'storm';
-  if (code === 45 || code === 48 || (vis != null && vis < 300)) return 'fog';
+  if (vis != null ? vis < 300 : code === 45 || code === 48) return 'fog';   // nebbia fitta = visibilità sotto 300 m (il codice 45 da solo non basta)
   if (code === 65 || code === 82 || mm >= 2) return 'rain';      // 2 mm in 15 minuti = 8 mm/h
   return null;
 }
