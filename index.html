@@ -371,6 +371,35 @@ body:not(.nav) #btns{display:none}
 #dock:not(.big) #drec .resrow:nth-of-type(n+3){display:none}
 @media (max-height:720px){#dock:not(.big) #drec .resrow:nth-of-type(n+2){display:none}}
 #drec .none{opacity:.55;font-size:15px;padding:12px 4px}
+/* risultati e recenti: Vai (parte subito) e Anteprima; Vai giallo con € se il percorso passa da un pedaggio */
+.resrow{gap:6px}
+.rgo,.rprev{flex:none;min-height:46px;height:46px;border-radius:14px;font-size:16px;padding:0 13px;display:flex;align-items:center;justify-content:center}
+.rgo{background:var(--blue)}
+.rprev{width:46px;padding:0}
+.rprev svg{width:22px;height:22px;fill:currentColor}
+.rgo .eur{display:none;font-weight:800;margin-right:4px}
+.hastoll .rgo{background:#ffb400;color:#1a1200}
+.hastoll .rgo .eur{display:inline}
+.rtoll{display:none;font-style:normal;font-size:14px;font-weight:600;color:#ffc53d}
+.hastoll .rtoll{display:block}
+body.nav .rprev{display:none}
+#prev{display:none;flex-direction:column;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:3;background:var(--panel);border-radius:23px 23px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.35);
+  padding:16px calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+body.prev:not(.nav) #prev{display:flex}
+body.prev:not(.nav) #dock{display:none}
+#pvhead .t{display:flex;flex-direction:column;min-width:0}
+#pvname{font-size:17px;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pvhead span{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+#pvtime{font-size:32px;font-weight:800;color:#2fbf71;line-height:1.1}
+#pvsub{font-size:17px;opacity:.75}
+#pvtoll{display:flex;gap:12px;align-items:center;background:#1d232d;border-radius:14px;padding:10px 12px;font-size:16px}
+#pvtoll>b{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-content:center;background:#2a313d;font-size:18px;opacity:.7}
+#pvtoll.yes>b{background:#ffb400;color:#1a1200;opacity:1}
+#pvtoll strong{color:#ffc53d}
+#pvtoll small{display:block;opacity:.6;font-size:13px;line-height:1.3}
+#pvwarn{color:#ffb4ae;font-size:15px;font-weight:600}
+#pvbtns{display:grid;grid-template-columns:1fr 2fr;gap:9px}
+#pvbtns button{min-height:56px;font-size:19px}
 @media (orientation:portrait){
   /* fuori dalla guida la barra in basso lascia posto al pannello: resta solo la velocità, tonda, sopra il pannello a sinistra */
   body:not(.nav) #hud{left:calc(14px + env(safe-area-inset-left));right:auto;bottom:calc(var(--dockh,300px) + 12px);padding:0;background:none;pointer-events:none;z-index:2}
@@ -397,6 +426,10 @@ body:not(.nav) #btns{display:none}
   #dock{overflow-y:auto;-webkit-overflow-scrolling:touch}
   #drec,#dock.big #drec{flex:none;overflow:visible}
   #dock:not(.big) #drec .resrow:nth-of-type(n){display:flex}
+  #prev{position:static;flex:1;min-height:0;border-radius:0;box-shadow:none;background:none;padding:0;overflow-y:auto;justify-content:flex-start}
+  #prev{gap:8px}
+  #pvtime{font-size:30px}
+  #pvbtns{margin-top:auto}
   body:not(.nav) #hud{flex:0 0 auto}
 }
 .maplibregl-ctrl-attrib{font-size:12px}
@@ -428,6 +461,13 @@ body:not(.nav) #btns{display:none}
     <button id="dsearch"><svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg><span>Dove andiamo?</span></button>
     <div id="dfavs"></div>
     <div id="drec"></div>
+  </div>
+  <!-- anteprima del percorso: tempo, km, pedaggio stimato; Parti avvia la guida -->
+  <div id="prev" role="dialog" aria-labelledby="pvname">
+    <div id="pvhead"><div class="t"><b id="pvname"></b><span><strong id="pvtime"></strong><small id="pvsub"></small></span></div></div>
+    <div id="pvtoll"></div>
+    <div id="pvwarn"></div>
+    <div id="pvbtns"><button id="pvno">Chiudi</button><button id="pvgo" class="on">Parti</button></div>
   </div>
 </div>
 
@@ -2213,7 +2253,8 @@ function iconSvg(m) {
 
 // ================= pianificazione =================
 let busy = false;
-async function planRoute(dest, reroute = false, mode = 'normal') {
+// preview = true: calcola il percorso e lo mostra (tempo, km, pedaggio) senza partire
+async function planRoute(dest, reroute = false, mode = 'normal', preview = false) {
   if (!fix) { toast('Aspetto il segnale GPS…'); return; }
   if (busy) return; busy = true;
   // pannello con le fasi del calcolo; durante la guida (ricalcolo) le informazioni vanno nel riquadro della svolta
@@ -2249,10 +2290,20 @@ async function planRoute(dest, reroute = false, mode = 'normal') {
       await new Promise(r => map.once('moveend', r));
       await astarAnimated(graph, starts, t, res.visited);
     }
+    if (preview) { showPreview(dest, res, from); return; }
     startNav(dest, res);
+    announceNav(reroute);
+  } catch (e) {
+    prog.close();
+    if (prog.cancelled) toast('Calcolo annullato');
+    else { toast('Errore: ' + e.message, 5000); if (!reroute) speak('Non riesco a calcolare il percorso.'); }
+  } finally { busy = false; }
+}
+// avvisi scritti e a voce appena parte la navigazione
+function announceNav(reroute) {
     // ZTL attive sul percorso (destinazione dentro una ZTL, o ZTL non evitate): avviso scritto e a voce
     const zt = ztlOnPath(graph, nav.path, nav.ct, nav.cum);
-    const ztTxt = zt.length ? `Attenzione: il percorso entra in ${zt[0].nome.startsWith('ZTL') ? 'una ' + zt[0].nome : zt[0].nome}${zt[0].sconosciuto ? ' (orari non noti)' : ' attiva'} fra ${fmtDist(zt[0].m)}` : '';
+    const ztTxt = zt.length ? `Attenzione: il percorso entra in ${zt[0].nome.startsWith('ZTL') ? 'una ' + zt[0].nome : zt[0].nome}${zt[0].sconosciuto ? ' (orari non noti)' : /attiv/.test(zt[0].nome) ? '' : ' attiva'} fra ${fmtDist(zt[0].m)}` : '';
     // chiusure e lavori sul percorso (una strada chiusa resta solo se non c'era altro modo di arrivare)
     const ic = nav.incs[0], icTxt = ic ? `${ic.txt} fra ${fmtDist(ic.m)}` + (nav.incs.length > 1 ? ` (+${nav.incs.length - 1})` : '') : '';
     const warn = [ztTxt, icTxt].filter(Boolean).join(' · ');
@@ -2260,11 +2311,6 @@ async function planRoute(dest, reroute = false, mode = 'normal') {
     speak((reroute ? 'Percorso ricalcolato.' : `Percorso calcolato: ${fmtTime(nav.ct[nav.ct.length-1]).replace('min', 'minuti').replace(' h ', ' ore e ')}. ${nav.man[0].text}.`)
       + (ztTxt && !reroute ? ' ' + ztTxt.replace(/ZTL/g, 'zeta ti elle') + '.' : '')
       + (ic && ic.closed && !reroute ? ` Attenzione: strada chiusa sul percorso fra ${sayDist(ic.m)}.` : ''));
-  } catch (e) {
-    prog.close();
-    if (prog.cancelled) toast('Calcolo annullato');
-    else { toast('Errore: ' + e.message, 5000); if (!reroute) speak('Non riesco a calcolare il percorso.'); }
-  } finally { busy = false; }
 }
 // tempo stimato cumulato a fine di ogni tratto: strada (con traffico) + costo della svolta per entrarci;
 // l'ultimo tratto conta solo fino al punto davanti alla meta
@@ -2273,8 +2319,9 @@ function routeTimes(g, path, endT = 1) {
   path.forEach((e, i) => ct.push(ct[i] + edgeTime(g, e) * (i === path.length - 1 ? endT : 1) + (i ? turnCost(g, path[i - 1], e) : 0)));
   return ct;
 }
-function startNav(dest, res) {
-  const g = graph, pts = [[g.lat[g.efrom[res.path[0]]], g.lon[g.efrom[res.path[0]]]]], cum = [0];
+// punti del percorso, metri e secondi cumulati
+function routeShape(g, res) {
+  const pts = [[g.lat[g.efrom[res.path[0]]], g.lon[g.efrom[res.path[0]]]]], cum = [0];
   const endT = res.endT ?? 1, n = res.path.length;
   res.path.forEach((e, i) => {
     const a = g.efrom[e], v = g.eto[e], f = i === n - 1 ? endT : 1;
@@ -2282,7 +2329,11 @@ function startNav(dest, res) {
     pts.push([g.lat[a] + (g.lat[v] - g.lat[a]) * f, g.lon[a] + (g.lon[v] - g.lon[a]) * f]);
     cum.push(cum[cum.length-1] + g.elen[e] * f);
   });
-  const ct = routeTimes(g, res.path, endT);
+  return {pts, cum, endT, ct: routeTimes(g, res.path, endT)};
+}
+function startNav(dest, res) {
+  const g = graph, {pts, cum, endT, ct} = routeShape(g, res);
+  if (previewing) closePreview(true);
   hideShortcut();
   nav = {dest, pts, cum, ct, incs: incOnPath(g, res.path, cum), path: res.path, endT, mode: res.mode || 'normal', total: cum[cum.length-1], man: buildManeuvers(g, res.path, cum), k: 1, seg: 0, s: 0, off: 0, lastRoute: Date.now(),
          // per ogni tratto: livello di traffico (h coda, s rallentato) e limite di velocità della strada
@@ -2328,6 +2379,131 @@ function endNav(msg) {
   if (!follow) recenter();
   if (msg) toast(msg);
 }
+// ================= pedaggi =================
+// Stima, non prezzo esatto: km a pagamento (tag OSM toll=yes) × tariffa al km per auto (classe A, IVA inclusa).
+// Autostrade per l'Italia 2024 0,07549 €/km in pianura, poi +1,8% nel 2025 e +1,5% nel 2026 ≈ 0,078.
+// Brebemi (A35) e Pedemontana (A36) costano circa tre volte tanto (≈ 0,23 €/km nel 2026).
+const TOLL_KM = 0.078, TOLL_REF = [[/\bA\s?35\b/i, 0.231], [/\bA\s?36\b/i, 0.23]];
+const tollRate = ref => { for (const [re, r] of TOLL_REF) if (re.test(ref || '')) return r; return TOLL_KM; };
+const fmtEur = v => (Math.round(v * 10) / 10).toFixed(2).replace('.', ',') + ' €';
+// pedaggio del percorso calcolato dall'app (stesse strade di A*)
+function routeToll(g, path, endT = 1) {
+  let m = 0, eur = 0;
+  path.forEach((e, i) => {
+    const w = g.ways[g.eway[e]]; if (!w.toll) return;
+    const d = g.elen[e] * (i === path.length - 1 ? endT : 1);
+    m += d; eur += d / 1000 * tollRate(w.ref);
+  });
+  return {m, eur};
+}
+// Controllo veloce sui risultati della ricerca, prima di calcolare il percorso: chiede un percorso al volo
+// a TomTom (se c'è la chiave) o al server pubblico di OSRM e somma i tratti a pagamento. Solo un avviso.
+const tollCache = new Map();
+function quickToll(from, to) {
+  if (avoidTolls || !from || dist(from, to) < 2000) return Promise.resolve(null);
+  const k = from.map(v => v.toFixed(2)).join() + '|' + to.map(v => v.toFixed(4)).join();
+  const c = tollCache.get(k);
+  if (c && Date.now() - c.t < 30 * 60000) return c.v;
+  const v = (ttKey ? tollTomTom(from, to) : tollOsrm(from, to)).catch(() => null);
+  tollCache.set(k, {t: Date.now(), v});
+  v.then(r => { if (!r) tollCache.delete(k); });
+  return v;
+}
+async function tollTomTom(a, b) {
+  const r = await fetch(`https://api.tomtom.com/routing/1/calculateRoute/${a[0]},${a[1]}:${b[0]},${b[1]}/json?key=${encodeURIComponent(ttKey)}&sectionType=tollRoad&traffic=false&travelMode=car`);
+  if (!r.ok) throw new Error('tomtom');
+  const rt = (await r.json()).routes?.[0]; if (!rt) throw new Error('tomtom');
+  const pts = rt.legs.flatMap(l => l.points.map(q => [q.latitude, q.longitude]));
+  let m = 0;
+  for (const s of rt.sections || []) if (s.sectionType === 'TOLL_ROAD')
+    for (let i = s.startPointIndex; i < s.endPointIndex && i + 1 < pts.length; i++) m += dist(pts[i], pts[i + 1]);
+  return {m, eur: m / 1000 * TOLL_KM};
+}
+// il server dimostrativo di OSRM chiede al massimo una richiesta al secondo: si va in fila
+let osrmQ = Promise.resolve();
+function tollOsrm(a, b) {
+  const run = osrmQ.then(async () => {
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=false&steps=true`);
+    if (!r.ok) throw new Error('osrm');
+    const rt = (await r.json()).routes?.[0]; if (!rt) throw new Error('osrm');
+    let m = 0, eur = 0;
+    for (const s of rt.legs.flatMap(l => l.steps))
+      if ((s.intersections?.[0]?.classes || []).includes('toll')) { m += s.distance; eur += s.distance / 1000 * tollRate(s.ref); }
+    return {m, eur};
+  });
+  osrmQ = run.catch(() => {}).then(() => new Promise(r => setTimeout(r, 1000)));
+  return run;
+}
+// segna i risultati (ricerca o recenti) che passano da un pedaggio: tasto Vai giallo con € e importo stimato
+function markTolls(box, items, n) {
+  if (!fix || nav || avoidTolls) return;
+  const from = fix.p.slice();
+  items.slice(0, n).forEach((x, i) => {
+    if (!x || !x.p) return;
+    quickToll(from, x.p).then(t => {
+      if (!t || t.m < 300) return;
+      const row = box.querySelector(`.resrow[data-i="${i}"]`);
+      if (!row || row.dataset.k !== x.p.join()) return;          // nel frattempo la lista è cambiata
+      row.classList.add('hastoll');
+      row.querySelector('.rtoll').textContent = 'pedaggio ≈ ' + fmtEur(t.eur);
+    });
+  });
+}
+
+// ================= anteprima del percorso =================
+// Percorso disegnato, tempo, km, arrivo e pedaggio stimato; Parti avvia la guida con lo stesso percorso.
+let previewing = null;
+function showPreview(dest, res, from) {
+  const g = graph, {pts, cum, ct, endT} = routeShape(g, res), T = ct[ct.length - 1], total = cum[cum.length - 1];
+  previewing = {dest, res, from, g, at: Date.now()};
+  const cls = res.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : '');
+  const feats = []; let cur = null, c = null;
+  for (let i = 0; i < pts.length - 1; i++) {
+    if (!cur || cls[i] !== c) { cur = [[pts[i][1], pts[i][0]]]; c = cls[i]; feats.push({type:'Feature', properties:{c}, geometry:{type:'LineString', coordinates: cur}}); }
+    cur.push([pts[i+1][1], pts[i+1][0]]);
+  }
+  map.getSource('route')?.setData({type:'FeatureCollection', features: feats});
+  if (destMarker) destMarker.remove();
+  destMarker = new maplibregl.Marker({color:'#e6261f'}).setLngLat([dest.p[1], dest.p[0]]).addTo(map);
+  const arr = new Date(Date.now() + T * 1000);
+  $('pvname').textContent = dest.name || 'Destinazione';
+  $('pvtime').textContent = fmtTime(T);
+  $('pvsub').textContent = `${fmtDist(total)} · arrivo ${String(arr.getHours()).padStart(2, '0')}:${String(arr.getMinutes()).padStart(2, '0')}`;
+  const toll = routeToll(g, res.path, endT);
+  $('pvtoll').className = toll.m >= 300 ? 'yes' : '';
+  $('pvtoll').innerHTML = toll.m >= 300
+    ? `<b>€</b><span>Pedaggio stimato <strong>≈ ${fmtEur(toll.eur)}</strong><small>${fmtDist(toll.m)} a pagamento · stima per auto</small></span>`
+    : `<b>€</b><span>Nessun pedaggio${avoidTolls ? ' (pedaggi evitati)' : ''}</span>`;
+  const zt = ztlOnPath(g, res.path, ct, cum), ic = incOnPath(g, res.path, cum)[0];
+  const warn = [zt.length ? `Entra in ${zt[0].nome.startsWith('ZTL') ? 'una ' + zt[0].nome : zt[0].nome}${zt[0].sconosciuto ? ' (orari non noti)' : /attiv/.test(zt[0].nome) ? '' : ' attiva'} fra ${fmtDist(zt[0].m)}` : '',
+                ic ? `${ic.txt} fra ${fmtDist(ic.m)}` : ''].filter(Boolean).join(' · ');
+  $('pvwarn').textContent = warn; $('pvwarn').style.display = warn ? '' : 'none';
+  document.body.classList.add('prev'); dockBig(false); placeDock();
+  // inquadra tutto il percorso nello spazio libero sopra il pannello (o a destra della colonna)
+  follow = false; $('recenter').classList.add('show');
+  requestAnimationFrame(() => {
+    const land = innerWidth > innerHeight, b = new maplibregl.LngLatBounds();
+    for (const q of pts) b.extend([q[1], q[0]]);
+    b.extend([from[1], from[0]]);
+    map.setPadding({top: 0, bottom: 0, left: 0, right: 0});
+    map.fitBounds(b, {padding: {top: 70, bottom: (land ? 0 : $('prev').offsetHeight) + 40, left: (land ? $('side').getBoundingClientRect().width : 0) + 50, right: 80},
+                      bearing: 0, pitch: 0, duration: 700, maxZoom: 16});
+  });
+}
+function closePreview(keep) {
+  previewing = null; document.body.classList.remove('prev'); placeDock();
+  if (keep) return;
+  map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
+  if (destMarker) { destMarker.remove(); destMarker = null; }
+  recenter();
+}
+// Parti dall'anteprima: stesso percorso se è fresco e sei ancora lì, altrimenti lo ricalcola
+function previewGo() {
+  const p = previewing; if (!p) return;
+  if (!fix || p.g !== graph || Date.now() - p.at > 120000 || dist(fix.p, p.from) > 150) { closePreview(true); planRoute(p.dest); return; }
+  startNav(p.dest, p.res); announceNav(false);
+}
+
 // ---- traffico aggiornato durante la guida ----
 // Ogni 3 minuti: riscarica il traffico, aggiorna colori e orario d'arrivo del percorso attuale, rifà A*
 // dalla posizione attuale e, se trova una strada più veloce di almeno 2 minuti, avvisa e cambia percorso.
@@ -3305,13 +3481,21 @@ async function search(q) {
   } catch (e) { if (e.name !== 'AbortError') $('results').innerHTML = '<div class="hdr">Ricerca non riuscita</div>'; }
 }
 let shownItems = [];
+// una riga di risultato: testo (tocco = anteprima), Vai (parte subito), Anteprima, e × per la cronologia
+const PREV_ICON = '<svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zm0 2.2 6 2v11.6l-6-2V6.2z"/></svg>';
+function resRow(x, i, near, lead = '', clearable = false, buttons = true) {
+  return `<div class="resrow" data-i="${i}" data-k="${x.p ? x.p.join() : ''}">${lead}`
+    + `<button class="res" data-i="${i}"><b>${esc(x.name || 'Senza nome')}</b><small>${esc(x.sub || '')}${near ? ' · ' + fmtDist(dist(near, x.p)) : ''}</small><em class="rtoll"></em></button>`
+    + (buttons ? `<button class="rgo" data-i="${i}" aria-label="Parti subito"><span class="eur">€</span>Vai</button>`
+      + `<button class="rprev" data-i="${i}" aria-label="Anteprima del percorso">${PREV_ICON}</button>` : '')
+    + (clearable ? `<button class="resx" data-i="${i}" aria-label="Togli dalla cronologia"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>` : '')
+    + '</div>';
+}
 function renderResults(items, title, clearable = false) {
   shownItems = items;
   const near = fix ? fix.p : null;
-  $('results').innerHTML = (items.length ? `<div class="hdr">${esc(title)}</div>` : '') + items.map((x, i) =>
-    (clearable ? '<div class="resrow">' : '') +
-    `<button class="res" data-i="${i}"><b>${esc(x.name || 'Senza nome')}</b><small>${esc(x.sub || '')}${near ? ' · ' + fmtDist(dist(near, x.p)) : ''}</small></button>` +
-    (clearable ? `<button class="resx" data-i="${i}" aria-label="Togli dalla cronologia"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>` : '')).join('');
+  $('results').innerHTML = (items.length ? `<div class="hdr">${esc(title)}</div>` : '') + items.map((x, i) => resRow(x, i, near, '', clearable, !setMode)).join('');
+  if (!setMode) markTolls($('results'), items, 5);
 }
 // toglie un solo posto dalla cronologia (tasto × nella lista Cerca o cestino nel riquadro "Navigare fino a…?")
 function removeHist(x) {
@@ -3457,14 +3641,15 @@ function savePlace(kind, x) {
   renderPrefs(); toast(`${placeName(kind)}: indirizzo salvato`);
   setTimeout(prefetchCommute, 3000);
 }
-function chooseDest(x) {
+function chooseDest(x, preview = false) {
   if (setMode) { const k = setMode; closeSheet(); savePlace(k, x); return; }
   closeSheet();
   // lo stesso posto torna in cima, conservando quante volte ci sei arrivato navigando
   const same = history.filter(r => r.name === x.name && dist(r.p, x.p) <= 30), nv = same.reduce((t, r) => t + (r.nav || 0), 0);
   if (nv) { x.nav = nv; x.navAt = Math.max(...same.map(r => r.navAt || 0)); }
   history = [x, ...history.filter(r => !same.includes(r))].slice(0, 20); store.set('history', history); drawHist();
-  planRoute(x);
+  // in guida l'anteprima non c'è: si cambia subito destinazione come prima
+  planRoute(x, false, 'normal', preview && !nav);
 }
 // un tocco: parte subito verso il preferito (Casa, Lavoro, Palestra, …)
 function goPlace(kind) {
@@ -3500,10 +3685,9 @@ function renderDock() {
   const CLOCK = '<svg class="clk" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3 3.5V8h4.5M12 7.5V12l3 2"/></svg>';
   const near = fix ? fix.p : null;
   $('drec').innerHTML = history.length
-    ? '<h4 class="hdr">Recenti</h4>' + history.map((x, i) => `<div class="resrow">${CLOCK}`
-      + `<button class="res" data-i="${i}"><b>${esc(x.name || 'Senza nome')}</b><small>${esc(x.sub || '')}${near ? ' · ' + fmtDist(dist(near, x.p)) : ''}</small></button>`
-      + `<button class="resx" data-i="${i}" aria-label="Togli dalla cronologia"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).join('')
+    ? '<h4 class="hdr">Recenti</h4>' + history.map((x, i) => resRow(x, i, near, CLOCK, true)).join('')
     : '<div class="none">Le destinazioni che cerchi compaiono qui.</div>';
+  markTolls($('drec'), history, 3);
 }
 // tre altezze in verticale: abbassato (solo ricerca), normale, alto (tutti i recenti). L'abbassato resta ricordato
 function dockMini(on) { $('dock').classList.toggle('mini', on); store.set('dockMini', on); if (on) dockBig(false); }
@@ -3515,11 +3699,13 @@ function dockBig(on) {
 }
 // altezza del pannello chiuso: serve a mettere velocità, Ricentra e tasti tondi sopra di lui
 function placeDock() {
-  const d = $('dock'), port = innerWidth <= innerHeight;
-  if (d.classList.contains('big')) return;
+  const d = previewing ? $('prev') : $('dock'), port = innerWidth <= innerHeight;
+  if (!previewing && d.classList.contains('big')) return;
   document.documentElement.style.setProperty('--dockh', port && d.offsetHeight ? d.offsetHeight + 'px' : '');
 }
-if (window.ResizeObserver) new ResizeObserver(placeDock).observe($('dock'));
+if (window.ResizeObserver) { const ro = new ResizeObserver(placeDock); ro.observe($('dock')); ro.observe($('prev')); }
+$('pvgo').addEventListener('click', previewGo);
+$('pvno').addEventListener('click', () => closePreview(false));
 addEventListener('resize', placeDock);
 // trascinare il pannello: su = allarga, giù = riduci (solo se la lista è già in cima)
 {
@@ -3550,7 +3736,8 @@ $('dfavs').addEventListener('click', e => {
 });
 $('drec').addEventListener('click', e => {
   const x = e.target.closest('.resx'); if (x) { removeHist(history[+x.dataset.i]); return; }
-  const b = e.target.closest('.res'); if (b) { dockBig(false); chooseDest(history[+b.dataset.i]); }
+  const g = e.target.closest('.rgo'); if (g) { dockBig(false); chooseDest(history[+g.dataset.i]); return; }
+  const b = e.target.closest('.res,.rprev'); if (b) { dockBig(false); chooseDest(history[+b.dataset.i], true); }
 });
 
 // ================= schermo acceso =================
@@ -3598,7 +3785,8 @@ $('q').addEventListener('input', e => { clearTimeout(searchT); const q = e.targe
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(searchT); const q = e.target.value.trim(); if (q) search(q); } });
 $('results').addEventListener('click', e => {
   const x = e.target.closest('.resx'); if (x) { removeHist(shownItems[+x.dataset.i]); return; }
-  const b = e.target.closest('.res'); if (b) chooseDest(shownItems[+b.dataset.i]); });
+  const g = e.target.closest('.rgo'); if (g) { chooseDest(shownItems[+g.dataset.i]); return; }
+  const b = e.target.closest('.res,.rprev'); if (b) chooseDest(shownItems[+b.dataset.i], true); });
 $('setting-for').addEventListener('click', e => {
   if (e.target.id !== 'usehere') return;
   if (!fix) { toast('Nessuna posizione GPS ancora'); return; }
