@@ -383,8 +383,11 @@ body:not(.nav) #btns{display:none}
 @media (orientation:portrait){body.dockbig #fab,body.dockbig #recenter,body.dockbig #hud{visibility:hidden}}
 #dgrip{display:block;width:100%;min-height:26px;padding:0;background:none;flex:none}
 #dgrip i{display:block;width:44px;height:5px;border-radius:3px;background:#ffffff40;margin:0 auto}
-#dsearch{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;border-radius:28px;background:#1d232d;font-weight:500;font-size:19px;padding:0 18px;flex:none;text-align:left}
-#dsearch span{opacity:.6}
+#drow{display:flex;gap:9px;flex:none}
+#dtrips{flex:none;display:grid;place-items:center;width:56px;height:56px;min-height:56px;padding:0;border-radius:50%;background:#1d232d}
+#dtrips svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.8}
+#dsearch{display:flex;align-items:center;gap:12px;flex:1;min-width:0;min-height:56px;border-radius:28px;background:#1d232d;font-weight:500;font-size:19px;padding:0 18px;text-align:left}
+#dsearch span{opacity:.6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #dsearch svg{width:24px;height:24px;fill:currentColor;opacity:.7;flex:none}
 #dfavs{display:flex;gap:9px;margin:12px -14px 0;padding:0 14px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;flex:none}
 #dfavs::-webkit-scrollbar{display:none}
@@ -453,7 +456,9 @@ body.prev:not(.nav) #dock{display:none}
   #dock{position:static;flex:1;min-height:0;border-radius:0;box-shadow:none;background:none;padding:0;touch-action:auto}
   #dock.big{height:auto}
   #dgrip{display:none}
-  #dsearch{min-height:52px;font-size:18px;padding:0 14px;position:sticky;top:0;z-index:1;box-shadow:0 0 0 6px var(--panel)}
+  #drow{position:sticky;top:0;z-index:1;background:var(--panel);box-shadow:0 0 0 6px var(--panel)}
+  #dsearch{min-height:52px;font-size:18px;padding:0 14px}
+  #dtrips{width:52px;height:52px;min-height:52px}
   #dfavs{flex-wrap:wrap;overflow:visible;margin:10px 0 0;padding:0;gap:7px}
   #dfavs button{min-height:46px;font-size:16px;padding:0 12px;border-radius:14px;max-width:100%}
   /* sotto la ricerca, preferiti e recenti scorrono insieme */
@@ -492,7 +497,8 @@ body.prev:not(.nav) #dock{display:none}
   <!-- pannello in basso come Waze: ricerca, preferiti, recenti (fuori dalla guida) -->
   <div id="dock">
     <button id="dgrip" aria-label="Allarga o riduci il pannello"><i></i></button>
-    <button id="dsearch"><svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg><span>Dove andiamo?</span></button>
+    <div id="drow"><button id="dsearch"><svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg><span>Dove andiamo?</span></button>
+    <button id="dtrips" title="Storico navigazioni" aria-label="Storico navigazioni"><svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 1 2.5 6"/><path d="M1.5 9.5 3.5 12l2.6-2.2"/><path d="M12 7.5V12l3 2"/></svg></button></div>
     <div id="dfavs"></div>
     <div id="drec"></div>
   </div>
@@ -3988,6 +3994,7 @@ addEventListener('resize', placeDock);
 $('dgrip').addEventListener('click', () => { const d = $('dock');
   if (d.classList.contains('big')) dockBig(false); else dockMini(!d.classList.contains('mini')); });
 $('dsearch').addEventListener('click', () => { dockBig(false); openSheet(); });
+$('dtrips').addEventListener('click', openTrips);
 $('dfavs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.add) { favAdding = true; favEdit = null; openPrefs(); try { $('newfav').focus(); } catch (_) {} return; }
