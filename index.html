@@ -201,6 +201,11 @@ body.nav.hailon #toast{bottom:calc(166px + var(--hailh,110px) + env(safe-area-in
 #wxleg span{display:flex;align-items:center;gap:6px}
 #wxleg i{width:18px;height:6px;border-radius:3px;box-shadow:0 0 0 1.5px #1a1e24}
 #wxinfo{display:block;margin-top:3px}
+#wxmapleg{padding:0 16px 12px;font-size:13px}
+#wxmapleg i{display:block;height:9px;border-radius:5px;background:linear-gradient(90deg,#a8e6a1,#4cbf4c 17%,#1e8f2e 33%,#ffe600 50%,#ff9900 67%,#e8231e 83%,#b0189b)}
+#wxmapleg span{display:flex;justify-content:space-between;margin-top:4px;opacity:.7}
+#wxmapleg span.k{justify-content:flex-start;align-items:center;gap:6px;opacity:.85}
+#wxmapleg em{width:16px;height:9px;border-radius:3px;margin-left:8px;box-shadow:0 0 0 1px #0006}#wxmapleg em:first-child{margin-left:0}
 .pin{width:39px;height:53px;pointer-events:none}
 /* preferiti sulla mappa: tondo blu con l'icona scelta e il nome sotto */
 .favmk{width:38px;height:38px;cursor:pointer}
@@ -532,7 +537,8 @@ body:not(.nav) #btns{display:none}
         <div id="themeseg"><button data-theme="auto">Automatico</button><button data-theme="light">Chiaro</button><button data-theme="dark">Scuro</button></div>
         <label class="row"><span class="t"><b>Colori per velocità</b><small>Dal rosso (lente) al verde (veloci), anche in guida</small></span><input id="spdmap" class="sw" type="checkbox"></label>
         <div id="spdleg"><i class="live"></i><small>Con bordo: traffico in tempo reale (serve la chiave TomTom)</small><i></i><small>Tenue: stima da limiti e tipo di strada</small><span><b>lenta</b><b>veloce</b></span></div>
-        <label class="row"><span class="t"><b>Radar pioggia e neve</b><small id="wxinfo">Ultimi 10 minuti (RainViewer)</small></span><input id="wxmap" class="sw" type="checkbox"></label>
+        <label class="row"><span class="t"><b>Pioggia e neve sulla mappa</b><small id="wxinfo">Adesso, da Open-Meteo</small></span><input id="wxmap" class="sw" type="checkbox"></label>
+        <div id="wxmapleg"><i></i><span><b>debole</b><b>forte</b></span><span class="k"><em style="background:#cfe0ff"></em>neve<em style="background:#8c939c"></em>nebbia<em style="background:#e03ad8"></em>grandine</span></div>
         <label class="row"><span class="t"><b>Meteo sul percorso</b><small>Avviso grandine, neve e nebbia</small></span><input id="wxroute" class="sw" type="checkbox"></label>
         <div id="wxleg"><span><i style="background:#e03ad8"></i>grandine</span><span><i style="background:#a6f0ff"></i>gelicidio</span><span><i style="background:#ffffff"></i>neve</span><span><i style="background:#ffe100"></i>temporale</span><span><i style="background:#9aa4b0"></i>nebbia</span><span><i style="background:#00b7ff"></i>pioggia forte</span></div>
       </div>
@@ -794,8 +800,10 @@ function initMap() {
     addIncLayers();
     addSignLayers();
     addHistLayers();
-    setRadarLayer();
     addWxLayers();
+    if (map.getSource('wxmap')) map.removeSource('wxmap');
+    if (map.getSource('wxpts')) map.removeSource('wxpts');
+    drawWxMap();
     drawFavs();
     map.on('zoom', sizeFavs);
     if (nav) { nav.drawnSeg = -1; nav.arrowK = -1; drawRoute(true); }
@@ -849,7 +857,8 @@ function initMap() {
   map.on('mouseenter', 'hist-hit', () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', 'hist-hit', () => { map.getCanvas().style.cursor = ''; });
   map.on('contextmenu', e => askDest({p:[e.lngLat.lat, e.lngLat.lng], name:'Punto sulla mappa'}));
-  loadRadar();
+  map.on('moveend', wxOnMove);
+  map.once('idle', () => loadWxMap(true));
 }
 
 // ================= decodifica vector tile (MVT) minimale =================
@@ -2499,16 +2508,13 @@ async function takeShortcut() {
 }
 setInterval(checkShortcut, 15000);
 
-// ================= meteo: radar sulla mappa e tempo lungo il percorso =================
-// Radar: RainViewer (gratis per uso personale, ultima immagine degli ultimi 10 minuti; neve con colori a parte).
-// I riquadri arrivano solo fino a zoom 7 e la mappa li ingrandisce: va bene per vedere dove piove, non la singola via.
+// ================= meteo: tempo sulla mappa e lungo il percorso =================
 // Percorso: previsioni ogni 15 minuti di Open-Meteo (gratis, senza chiave) in punti ogni ~2,5 km del percorso, ognuno
 // all'ora in cui ci passerai. In Italia del nord e centro Europa usa ICON-D2 del servizio meteo tedesco, l'unico che
 // prevede la GRANDINE (codici 96/99; altrove si vede solo "temporale"). Grandine: avviso grande e a voce prima di partire
 // e in guida (anche a 5 km), tasto Evita (A* la paga come una ZTL) e, da fermo, l'orario di partenza che la evita.
 // Gelicidio, neve, temporale, nebbia e pioggia forte: tratti colorati sul percorso, a voce a ~2 km (non la pioggia).
 let wxMapOn = store.get('wxMap', true), wxRouteOn = store.get('wxRoute', true);
-let radarUrl = null, radarAt = 0;
 const WX_EVERY = 10 * 60000, HAIL_PEN = 1800, HAIL_R = 3500;
 const WX = {
   hail:  {c: '#e03ad8', t: 'Grandine', say: 'grandine'},
@@ -2519,31 +2525,108 @@ const WX = {
   rain:  {c: '#00b7ff', t: 'Pioggia forte', say: 'pioggia forte'},
 };
 const hhmm = t => new Date(t).toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'});
-async function loadRadar() {
-  if (!wxMapOn || !map) return;
+// ---- mappa del tempo di adesso ----
+// Come nelle mappe meteo: precipitazione a fasce di colore (verde debole → giallo → arancione → rosso → viola forte),
+// neve in bianco-azzurro-lilla, nebbia velo grigio, grandine magenta con l'icona. Dati: Open-Meteo (gli stessi del
+// percorso), quarto d'ora attuale, su una griglia di 11×11 punti attorno a quello che vedi (almeno ~30 km), passo da
+// 0,03° (~3 km, il modello ICON-D2 ha 2 km) in su. Disegnata come immagine sfumata sotto traffico e percorso.
+// Si riscarica se la vista esce dalla griglia o dopo 15 minuti.
+const RAIN_STEPS = [[.2, [168, 230, 161], .5], [1, [76, 191, 76], .58], [3, [30, 143, 46], .62], [6, [255, 230, 0], .68],
+                    [12, [255, 153, 0], .72], [25, [232, 35, 30], .75], [50, [176, 24, 155], .78]];          // mm/h
+const SNOW_STEPS = [[.1, [244, 247, 255], .6], [.5, [207, 224, 255], .65], [1.5, [169, 184, 255], .7], [3, [138, 125, 255], .75]];   // cm/h
+let wxGrid = null, wxGridBusy = false, wxGridT = 0, wxGridNo = 0;
+function wxGridSpec() {
+  const b = map.getBounds(), c = map.getCenter();
+  const w = Math.max((b.getEast() - b.getWest()) * 1.3, (b.getNorth() - b.getSouth()) * 1.3, .3);
+  const sp = [.03, .05, .1, .2, .5, 1, 2].find(s => w / s <= 10);
+  if (!sp) return null;
+  const n = Math.ceil(w / sp / 2), x0 = Math.round(c.lng / sp) * sp - n * sp, y0 = Math.max(-80, Math.round(c.lat / sp) * sp - n * sp);
+  return {sp, x0, y0, x1: x0 + 2 * n * sp, y1: Math.min(80, y0 + 2 * n * sp), n: 2 * n + 1};
+}
+function wxGridCovers(g) {
+  if (!g) return false;
+  const b = map.getBounds(), m = g.sp / 2;
+  return b.getWest() >= g.x0 + m && b.getEast() <= g.x1 - m && b.getSouth() >= g.y0 + m && b.getNorth() <= g.y1 - m;
+}
+async function loadWxMap(force) {
+  if (!wxMapOn || !map || wxGridBusy || Date.now() < wxGridNo) return;
+  const want = wxGridSpec(); if (!want) return;
+  const fresh = wxGrid && Date.now() - wxGrid.at < 15 * 60000;
+  if (!force && fresh && wxGridCovers(wxGrid) && want.sp >= wxGrid.sp / 2.5) return;
+  wxGridBusy = true;
   try {
-    const j = await (await fetch('https://api.rainviewer.com/public/weather-maps.json', {cache: 'no-store'})).json();
-    const past = j.radar && j.radar.past, fr = past && past[past.length - 1];
-    if (!fr) return;
-    const url = `${j.host}${fr.path}/256/{z}/{x}/{y}/2/1_1.png`;   // 2 = Universal Blue (l'unico rimasto), 1_1 = sfumato, neve a parte
-    radarAt = fr.time * 1000;
-    if (url !== radarUrl) { radarUrl = url; setRadarLayer(); }
-    $('wxinfo').textContent = `Immagine delle ${hhmm(radarAt)} (RainViewer)`;
-  } catch (_) {}
+    const la = [], lo = [];
+    for (let j = 0; j < want.n; j++) for (let i = 0; i < want.n; i++) { la.push((want.y1 - j * want.sp).toFixed(3)); lo.push((want.x0 + i * want.sp).toFixed(3)); }
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la.join(',')}&longitude=${lo.join(',')}`
+      + `&minutely_15=weather_code,precipitation,snowfall,visibility&forecast_minutely_15=2&timeformat=unixtime&timezone=GMT`);
+    if (r.status === 429) { wxGridNo = Date.now() + 10 * 60000; return; }      // troppe richieste: pausa
+    if (!r.ok) throw new Error('meteo ' + r.status);
+    let j = await r.json(); if (!Array.isArray(j)) j = [j];
+    const now = Date.now() / 1000, P = j.map(x => {
+      const m = x.minutely_15 || {}, t = m.time || [];
+      let i = 0; while (i + 1 < t.length && t[i + 1] <= now) i++;
+      const code = (m.weather_code || [])[i], vis = (m.visibility || [])[i];
+      return {rain: ((m.precipitation || [])[i] || 0) * 4, snow: ((m.snowfall || [])[i] || 0) * 4, code,
+              hail: code === 96 || code === 99 ? 1 : 0, fog: code === 45 || code === 48 || (vis != null && vis < 1000) ? 1 : 0};
+    });
+    wxGrid = {...want, P, at: Date.now()};
+    drawWxMap();
+    $('wxinfo').textContent = `Previsione per le ${hhmm(Date.now())} (Open-Meteo)`;
+  } catch (_) { /* senza rete: si riprova */ }
+  finally { wxGridBusy = false; }
 }
-setInterval(() => { if (document.visibilityState === 'visible') loadRadar(); }, 5 * 60000);
-function setRadarLayer() {
+// fasce come nelle mappe meteo, ma col bordo sfumato (ultimo 15% prima della soglia) per non vedere i gradini dei pixel
+function wxColor(steps, v) {
+  let k = -1; for (let i = 0; i < steps.length; i++) if (v >= steps[i][0]) k = i;
+  const nx = steps[k + 1], f = nx ? (v - nx[0] * .85) / (nx[0] * .15) : -1;
+  if (k < 0) return f > 0 ? [0, nx[1], nx[2] * f] : null;
+  const s = steps[k]; if (f <= 0) return s;
+  return [0, s[1].map((c, i) => c + (nx[1][i] - c) * f), s[2] + (nx[2] - s[2]) * f];
+}
+function drawWxMap() {
   if (!map || !map.getLayer('route-casing')) return;
-  if (map.getLayer('radar')) map.removeLayer('radar');
-  if (map.getSource('radar')) map.removeSource('radar');
-  if (!wxMapOn || !radarUrl) return;
-  // sotto colori per velocità, traffico e percorso
   const below = ['speed', 'trafspeed-case', 'trafspeed', 'traffic', 'route-casing'].find(id => map.getLayer(id));
-  map.addSource('radar', {type: 'raster', tiles: [radarUrl], tileSize: 256, maxzoom: 7,
-    attribution: '<a href="https://www.rainviewer.com/" target="_blank">Radar RainViewer</a>'});
-  map.addLayer({id: 'radar', type: 'raster', source: 'radar',
-    paint: {'raster-opacity': ['interpolate', ['linear'], ['zoom'], 6, .75, 12, .55, 16, .45], 'raster-fade-duration': 0}}, below);
+  if (!wxMapOn || !wxGrid) {
+    for (const id of ['wxmap', 'wxmap-icon']) if (map.getLayer(id)) map.removeLayer(id);
+    return;
+  }
+  const g = wxGrid, n = g.n, U = 20, W = (n - 1) * U + 1;
+  const c = document.createElement('canvas'); c.width = c.height = W;
+  const x = c.getContext('2d'), img = x.createImageData(W, W), d = img.data;
+  const val = (k, fx, fy) => {    // valore sfumato fra i 4 punti della griglia
+    const i = Math.min(n - 2, Math.floor(fx)), j = Math.min(n - 2, Math.floor(fy)), u = fx - i, v = fy - j, P = g.P;
+    const a = P[j * n + i][k], b = P[j * n + i + 1][k], cc = P[(j + 1) * n + i][k], dd = P[(j + 1) * n + i + 1][k];
+    return (a * (1 - u) + b * u) * (1 - v) + (cc * (1 - u) + dd * u) * v;
+  };
+  for (let py = 0; py < W; py++) for (let px = 0; px < W; px++) {
+    const fx = px / U, fy = py / U, o = (py * W + px) * 4;
+    let col = null, a = 0;
+    if (val('hail', fx, fy) > .45) { col = [224, 58, 216]; a = .8; }
+    else { const sn = val('snow', fx, fy), s = sn >= .1 && wxColor(SNOW_STEPS, sn);
+      if (s) { col = s[1]; a = s[2]; }
+      else { const rr = wxColor(RAIN_STEPS, val('rain', fx, fy)); if (rr) { col = rr[1]; a = rr[2]; }
+        else { const fg = val('fog', fx, fy); if (fg > .3) { col = [140, 147, 156]; a = .38 * Math.min(1, (fg - .3) / .4); } } } }
+    if (col) { d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; d[o + 3] = a * 255; }
+  }
+  x.putImageData(img, 0, 0);
+  const coords = [[g.x0, g.y1], [g.x1, g.y1], [g.x1, g.y0], [g.x0, g.y0]], url = c.toDataURL();
+  const src = map.getSource('wxmap');
+  if (src) src.updateImage({url, coordinates: coords});
+  else map.addSource('wxmap', {type: 'image', url, coordinates: coords});
+  if (!map.getLayer('wxmap')) map.addLayer({id: 'wxmap', type: 'raster', source: 'wxmap',
+    paint: {'raster-opacity': ['interpolate', ['linear'], ['zoom'], 8, 1, 13, .8, 17, .55], 'raster-fade-duration': 0, 'raster-resampling': 'linear'}}, below);
+  // icone di grandine e temporale nei punti della griglia
+  const f = [];
+  g.P.forEach((p, k) => { const t = p.hail ? 'hail' : p.code === 95 ? 'storm' : null;
+    if (t) f.push({type: 'Feature', properties: {k: t}, geometry: {type: 'Point', coordinates: [g.x0 + (k % n) * g.sp, g.y1 - Math.floor(k / n) * g.sp]}}); });
+  const ps = map.getSource('wxpts'), fc = {type: 'FeatureCollection', features: f};
+  if (ps) ps.setData(fc); else map.addSource('wxpts', {type: 'geojson', data: fc});
+  if (!map.getLayer('wxmap-icon')) map.addLayer({id: 'wxmap-icon', type: 'symbol', source: 'wxpts',
+    layout: {'icon-image': ['concat', 'wx-', ['get', 'k']], 'icon-size': .75, 'icon-padding': 6}}, 'route-casing');
 }
+let wxMoveT = 0;
+function wxOnMove() { clearTimeout(wxMoveT); wxMoveT = setTimeout(() => loadWxMap(false), 1200); }
+setInterval(() => { if (document.visibilityState === 'visible') loadWxMap(false); }, 60000);
 function wxKind(code, mm, snow, vis) {
   if (code === 96 || code === 99) return 'hail';
   if ([56, 57, 66, 67].includes(code)) return 'ice';
@@ -3701,7 +3784,7 @@ function sizeFavs() {
 }
 function renderPrefs() {
   $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn;
-  $('wxmap').checked = wxMapOn; $('wxroute').checked = wxRouteOn; $('wxleg').style.display = wxRouteOn ? '' : 'none';
+  $('wxmap').checked = wxMapOn; $('wxmapleg').style.display = wxMapOn ? '' : 'none'; $('wxroute').checked = wxRouteOn; $('wxleg').style.display = wxRouteOn ? '' : 'none';
   for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
   if (document.activeElement !== $('key')) $('key').value = ttKey;
   $('keyst').textContent = ttKey ? '✓ Chiave salvata: traffico sempre attivo sulla mappa e nel percorso' : 'Senza chiave: niente traffico, ricerca indirizzi con Photon';
@@ -3952,7 +4035,7 @@ $('chips').addEventListener('click', e => { const b = e.target.closest('button')
 $('spdmap').addEventListener('change', e => { speedOn = e.target.checked; store.set('speedMap', speedOn); speedKeys = null; updateSpeed(); setTrafficLayer(); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
 $('shorttake').addEventListener('click', takeShortcut);
-$('wxmap').addEventListener('change', e => { wxMapOn = e.target.checked; store.set('wxMap', wxMapOn); if (wxMapOn) loadRadar(); setRadarLayer(); });
+$('wxmap').addEventListener('change', e => { wxMapOn = e.target.checked; store.set('wxMap', wxMapOn); $('wxmapleg').style.display = wxMapOn ? '' : 'none'; drawWxMap(); if (wxMapOn) loadWxMap(true); });
 $('wxroute').addEventListener('change', e => { wxRouteOn = e.target.checked; store.set('wxRoute', wxRouteOn); $('wxleg').style.display = wxRouteOn ? '' : 'none';
   if (!wxRouteOn) hideHail(); drawWx(); if (wxRouteOn && nav) { wxNext = 0; routeWeather(false); } });
 $('hailgo').addEventListener('click', avoidHail);
