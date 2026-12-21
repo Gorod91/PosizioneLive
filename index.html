@@ -3453,8 +3453,167 @@ function wxIcons() {
     map.addImage(id, x.getImageData(0, 0, 30 * S, 30 * S), {pixelRatio: S});
   }
 }
+// ── Fronte del brutto tempo in 3D (solo in guida) ──
+// Una "tenda" verticale lungo il bordo della zona prevista, dove il percorso ci entra: colore e animazione per tipo
+// (pioggia a righe oblique, temporale con base scura e lampi, chicchi di grandine, fiocchi di neve, gelicidio, nebbia che ondeggia).
+// Disegnata sotto il percorso, così la strada su cui vai resta sempre visibile (più un varco trasparente dove la attraversa).
+const WX3D_KIND = {rain: 0, storm: 1, hail: 2, snow: 3, ice: 4, fog: 5};
+const WX3D_FIELD = {hail: ['hail', .45], snow: ['snow', .8], ice: ['rain', 1], storm: ['rain', 4], rain: ['rain', 8], fog: ['fog', .5]};   // soglie come wxKind (per ora)
+const WX3D_R = 2200;                 // metri di fronte disegnati attorno al punto in cui entri
+const wx3dCache = new Map();
+function wxGridVal(g, k, lat, lon) {    // valore bicubico della griglia meteo in un punto (come drawWxMap)
+  const n = g.n, fx = (lon - g.x0) / g.sp, fy = (g.y1 - lat) / g.sp;
+  if (fx < 0 || fy < 0 || fx > n - 1 || fy > n - 1) return null;
+  const cr = (p0, p1, p2, p3, t) => p1 + .5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+  const at = (i, j) => g.P[Math.max(0, Math.min(n - 1, j)) * n + Math.max(0, Math.min(n - 1, i))][k];
+  const i = Math.min(n - 2, Math.floor(fx)), j = Math.min(n - 2, Math.floor(fy)), u = fx - i, v = fy - j, r = [];
+  for (let q = -1; q <= 2; q++) r.push(cr(at(i - 1, j + q), at(i, j + q), at(i + 1, j + q), at(i + 2, j + q), u));
+  return cr(r[0], r[1], r[2], r[3], v);
+}
+// linee del fronte (lat/lon) attorno al punto Q in cui il percorso entra: dal contorno della griglia se c'è, altrimenti un arco di traverso
+function wxFrontLines(x) {
+  const g = wxGrid, Q = pointAt(x.s0), key = x.kind + '|' + Math.round(x.s0 / 50) + '|' + (g ? g.at : 0) + '|' + nav.total;
+  if (wx3dCache.has(key)) return wx3dCache.get(key);
+  const p = Q.p, mLat = 110540, mLon = 111320 * Math.cos(p[0] * Math.PI / 180);
+  let lines = null;
+  if (g) {
+    const [k, thr] = WX3D_FIELD[x.kind], st = 80, N = Math.round(2 * (WX3D_R + 400) / st);
+    const la0 = p[0] - (WX3D_R + 400) / mLat, lo0 = p[1] - (WX3D_R + 400) / mLon, dLa = st / mLat, dLo = st / mLon;
+    const V = []; let ok = true;
+    for (let j = 0; j <= N && ok; j++) for (let i = 0; i <= N; i++) { const v = wxGridVal(g, k, la0 + j * dLa, lo0 + i * dLo); if (v == null) { ok = false; break; } V.push(v - thr); }
+    if (ok) {
+      const at = (i, j) => V[j * (N + 1) + i], P = (i, j, i2, j2) => { const a = at(i, j), b = at(i2, j2), t = a / (a - b);
+        return [la0 + (j + (j2 - j) * t) * dLa, lo0 + (i + (i2 - i) * t) * dLo]; };
+      const segs = [];
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const c = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]], pts = [];
+        for (let e = 0; e < 4; e++) { const [ai, aj] = c[e], [bi, bj] = c[(e + 1) % 4], A = e < 2 ? [ai, aj, bi, bj] : [bi, bj, ai, aj];
+          if ((at(ai, aj) >= 0) !== (at(bi, bj) >= 0)) pts.push(P(...A)); }
+        if (pts.length === 2) segs.push(pts); else if (pts.length === 4) segs.push([pts[0], pts[1]], [pts[2], pts[3]]);
+      }
+      // segmenti → linee continue
+      const K = q => q[0].toFixed(6) + ',' + q[1].toFixed(6), ends = new Map(), used = new Set();
+      segs.forEach((s, i) => { for (const q of s) { const kk = K(q); (ends.get(kk) || ends.set(kk, []).get(kk)).push(i); } });
+      const out = [];
+      for (let i0 = 0; i0 < segs.length; i0++) { if (used.has(i0)) continue; used.add(i0);
+        const line = [...segs[i0]];
+        for (const dir of [1, -1]) { for (;;) { const tip = dir > 0 ? line[line.length - 1] : line[0];
+          const nx = (ends.get(K(tip)) || []).find(m => !used.has(m)); if (nx == null) break; used.add(nx);
+          const s = segs[nx], q = K(s[0]) === K(tip) ? s[1] : s[0]; if (dir > 0) line.push(q); else line.unshift(q); } }
+        if (line.length > 2) out.push(line);
+      }
+      // il fronte della griglia passa a poche centinaia di metri da dove lo dice il percorso (ore diverse): lo si sposta sul punto giusto
+      let best = null;
+      for (const l of out) for (const q of l) { const d = Math.hypot((q[0] - p[0]) * mLat, (q[1] - p[1]) * mLon); if (!best || d < best.d) best = {d, q}; }
+      if (best && best.d < 1500) { const dy = p[0] - best.q[0], dx = p[1] - best.q[1]; lines = out.map(l => l.map(q => [q[0] + dy, q[1] + dx])); }
+    }
+  }
+  if (!lines) {   // arco di traverso alla strada, con le punte un po' più lontane
+    const h = Q.h * Math.PI / 180, fe = Math.sin(h), fn = Math.cos(h), l = [];
+    for (let d = -WX3D_R; d <= WX3D_R; d += 100) { const a = d * d / 9000, e = fn * d + fe * a, nn = -fe * d + fn * a; l.push([p[0] + nn / mLat, p[1] + e / mLon]); }
+    lines = [l];
+  }
+  const res = {p, lines: lines.map(l => { const cum = [0]; for (let i = 1; i < l.length; i++) cum.push(cum[i - 1] + Math.hypot((l[i][0] - l[i - 1][0]) * mLat, (l[i][1] - l[i - 1][1]) * mLon));
+    let bi = 0, bd = 1e9; l.forEach((q, i) => { const d = Math.hypot((q[0] - p[0]) * mLat, (q[1] - p[1]) * mLon); if (d < bd) { bd = d; bi = i; } });
+    return {l, cum, cross: bd < 30 ? cum[bi] : null, dist: l.map(q => Math.hypot((q[0] - p[0]) * mLat, (q[1] - p[1]) * mLon))}; })};
+  if (wx3dCache.size > 20) wx3dCache.clear();
+  wx3dCache.set(key, res);
+  return res;
+}
+function wx3dLayer() {
+  const vs = `attribute vec3 p;attribute vec4 a;uniform mat4 M;varying vec4 va;void main(){va=a;gl_Position=M*vec4(p,1.);}`;
+  // va: x = posizione lungo la tenda (px), y = altezza 0..1, z = sfumatura ai lati, w = distanza dalla strada (px)
+  const fs = `precision highp float;varying vec4 va;uniform float T;uniform float H;uniform float K;
+    float h1(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+    float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1.,0.)),f.x),mix(h1(i+vec2(0.,1.)),h1(i+vec2(1.,1.)),f.x),f.y);}
+    float streaks(float x,float y,float slant,float gap,float len,float speed,float dens){
+      float s=x+y*slant, c=floor(s/gap), r=h1(vec2(c,7.)); if(r>dens) return 0.;
+      float w=smoothstep(.22,.0,abs(fract(s/gap)-.5));
+      float ph=fract((y+T*speed*(.8+r*.5))/len+r);
+      return w*smoothstep(0.,.08,ph)*smoothstep(.5,.12,ph);}
+    float balls(float x,float y,float cw,float ch,float rad,float speed,float drift,float dens){
+      float cx=floor(x/cw), yy=y+T*speed*(.85+.3*h1(vec2(cx,1.)))+h1(vec2(cx,9.))*ch*7., cy=floor(yy/ch), r=h1(vec2(cx,cy)); if(r>dens) return 0.;
+      rad*=.7+.6*h1(vec2(cy,cx+3.));
+      vec2 c=vec2((cx+.5+.6*(h1(vec2(cy,cx))-.5))*cw+drift*sin(T*1.3+r*20.), (cy+.5)*ch);
+      return smoothstep(rad,rad*.45,length(vec2(x,yy)-c));}
+    void main(){
+      float x=va.x, v=va.y, k=K, side=va.z, y=v*H;
+      float top=1.-.22*nz(vec2(x/70.,T*.15));                       // bordo in alto morbido e mosso
+      float body=smoothstep(top,top-.18,v)*smoothstep(0.,.015,v);
+      float gap=smoothstep(16.,46.,abs(va.w));                       // varco sulla strada
+      vec3 c; float a; float lip=smoothstep(.045,0.,v);
+      if(k<.5){        // pioggia: blu, righe oblique che cadono
+        float s=streaks(x,y,.22,6.,95.,520.,.55);
+        c=mix(vec3(.16,.45,1.),vec3(.85,.93,1.),s*.8); a=.48*pow(1.-v,1.3)+.07+s*.45;
+      } else if(k<1.5){ // temporale: più scuro, base della nuvola in alto, pioggia fitta e lampi
+        float s=streaks(x,y,.3,5.,80.,700.,.7), cloud=smoothstep(.45,.8,v)*(.6+.4*nz(vec2(x/40.,v*4.+T*.2)));
+        float fl=step(.93,h1(vec2(floor(T*4.),3.)))*step(.5,h1(vec2(floor(x/180.),floor(T*4.))));
+        c=mix(vec3(.25,.3,.85),vec3(.85,.9,1.),s*.8); c=mix(c,vec3(.17,.18,.3),cloud); c=mix(c,vec3(1.,.97,.8),fl*.7);
+        a=.5*pow(1.-v,1.1)+.1+s*.4+cloud*.45+fl*.25;
+      } else if(k<2.5){ // grandine: magenta, chicchi bianchi che cadono veloci
+        float b=balls(x,y,11.,13.,3.,430.,0.,.5), s=streaks(x,y,.12,9.,70.,600.,.35);
+        c=mix(vec3(.86,.22,.82),vec3(1.),max(b,s*.6)); a=.5*pow(1.-v,1.3)+.08+b*.85+s*.25;
+      } else if(k<3.5){ // neve: velo bianco-lilla con fiocchi che scendono ondeggiando
+        float b=balls(x,y,14.,15.,2.6,55.,5.,.55)+balls(x+7.,y+5.,9.,11.,1.6,40.,3.,.4)*.7;
+        c=mix(vec3(.8,.83,1.),vec3(1.),b); a=.36*pow(1.-v,1.2)+.08+b*.9;
+      } else if(k<4.5){ // gelicidio: azzurro ghiaccio, righe corte dritte, base lucida
+        float s=streaks(x,y,0.,5.,40.,650.,.6);
+        c=mix(vec3(.35,.85,1.),vec3(1.),s*.9+lip*.6); a=.45*pow(1.-v,1.4)+.08+s*.5;
+      } else {          // nebbia: banco grigio chiaro che ondeggia, niente gocce
+        float m=nz(vec2(x/90.+T*.08,y/30.))*.6+nz(vec2(x/35.-T*.12,y/14.))*.4;
+        float ft=.62+.3*nz(vec2(x/110.+T*.05,2.));                   // cima a sbuffi, che si muove piano
+        c=mix(vec3(.74,.77,.82),vec3(.98),m*.8+v*.3); a=(.5+.4*m)*(1.-.35*v);
+        body=smoothstep(ft,ft-.32,v)*smoothstep(0.,.03,v); lip=0.;
+      }
+      a=clamp(a*body+lip*.8,0.,1.)*side*gap;
+      c=mix(c,vec3(1.),lip*.35);
+      gl_FragColor=vec4(c*a,a);}`;
+  let prog, buf, loc = {}, U = {};
+  const t0 = performance.now();
+  return {id: 'wx3d', type: 'custom', renderingMode: '3d',
+    onAdd(m, gl) {
+      const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
+      prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(prog);
+      buf = gl.createBuffer(); loc.p = gl.getAttribLocation(prog, 'p'); loc.a = gl.getAttribLocation(prog, 'a');
+      for (const u of ['M', 'T', 'H', 'K']) U[u] = gl.getUniformLocation(prog, u);
+    },
+    render(gl, matrix) {
+      if (!nav || !nav.wx || !wxRouteOn || map.getPitch() < 8) return;
+      const spans = nav.wx.spans.filter(x => WX3D_KIND[x.kind] != null && x.s0 > nav.s + 60 && x.s0 < nav.s + 4000).slice(0, 3);
+      if (!spans.length) return;
+      const c0 = map.getCenter(), O = maplibregl.MercatorCoordinate.fromLngLat(c0), um = O.meterInMercatorCoordinateUnits();
+      const mpp = 40075016 * Math.cos(c0.lat * Math.PI / 180) / (512 * Math.pow(2, map.getZoom()));   // metri per pixel
+      // matrice spostata sul centro della mappa: coordinate piccole, niente tremolio da precisione float
+      const M = Array.from(matrix);
+      for (let r = 0; r < 4; r++) M[12 + r] = matrix[r] * O.x + matrix[4 + r] * O.y + matrix[12 + r];
+      gl.useProgram(prog); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.uniformMatrix4fv(U.M, false, new Float32Array(M)); gl.uniform1f(U.T, (performance.now() - t0) / 1000 % 1000);
+      gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      for (const x of spans) {
+        const F = wxFrontLines(x), Hpx = x.kind === 'fog' ? 110 : x.kind === 'storm' ? 140 : 125, Hm = Hpx * mpp * um, D = [];
+        for (const L of F.lines) {
+          const P = L.l.map(q => { const c = maplibregl.MercatorCoordinate.fromLngLat([q[1], q[0]]); return [c.x - O.x, c.y - O.y]; });
+          for (let i = 0; i < P.length - 1; i++) {
+            const f0 = Math.max(0, 1 - L.dist[i] / WX3D_R) ** .6, f1 = Math.max(0, 1 - L.dist[i + 1] / WX3D_R) ** .6; if (!f0 && !f1) continue;
+            const u0 = L.cum[i] / mpp, u1 = L.cum[i + 1] / mpp, g0 = L.cross == null ? 999 : (L.cum[i] - L.cross) / mpp, g1 = L.cross == null ? 999 : (L.cum[i + 1] - L.cross) / mpp;
+            const A = [P[i][0], P[i][1], 0, u0, 0, f0, g0], B = [P[i + 1][0], P[i + 1][1], 0, u1, 0, f1, g1];
+            const At = [P[i][0], P[i][1], Hm, u0, 1, f0, g0], Bt = [P[i + 1][0], P[i + 1][1], Hm, u1, 1, f1, g1];
+            D.push(...A, ...B, ...Bt, ...A, ...Bt, ...At);
+          }
+        }
+        if (!D.length) continue;
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(D), gl.DYNAMIC_DRAW);
+        gl.enableVertexAttribArray(loc.p); gl.vertexAttribPointer(loc.p, 3, gl.FLOAT, false, 28, 0);
+        gl.enableVertexAttribArray(loc.a); gl.vertexAttribPointer(loc.a, 4, gl.FLOAT, false, 28, 12);
+        gl.uniform1f(U.H, Hpx); gl.uniform1f(U.K, WX3D_KIND[x.kind]);
+        gl.drawArrays(gl.TRIANGLES, 0, D.length / 7);
+      }
+      map.triggerRepaint();   // animazione continua finché la tenda è in vista
+    }};
+}
 function addWxLayers() {
   wxIcons();
+  if (!map.getLayer('wx3d')) map.addLayer(wx3dLayer(), 'route-casing');   // sotto il percorso: la tua strada resta sopra la tenda
   map.addSource('wx', {type: 'geojson', data: {type: 'FeatureCollection', features: []},
     attribution: '<a href="https://open-meteo.com/" target="_blank">Meteo Open-Meteo</a>'});
   // striscia colorata al centro del percorso (col bordo scuro) dove è previsto brutto tempo, e l'icona all'inizio
