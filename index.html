@@ -820,16 +820,14 @@ function setTrafficLayer() {
   for (const id of ['traffic', 'trafspeed']) if (map.getSource(id)) map.removeSource(id);
   if (!ttKey) return;
   if (speedOn) {
-    // colori per velocità accesi: il traffico diventa la velocità vera (TomTom "absolute", traffic_level in km/h)
-    // su tutte le strade che TomTom copre: colori vivi dentro la strada originale (stessa larghezza, sotto i nomi),
-    // mentre dove mancano dati la strada resta coi colori tenui della stima
+    // colori per velocità accesi: il traffico diventa la velocità vera (TomTom "absolute", traffic_level in km/h).
+    // Le linee di TomTom hanno un disegno loro, spostato rispetto alle strade della mappa (si vedeva da vicino): non si
+    // disegnano (livello invisibile, serve solo a far scaricare i riquadri), le loro velocità si agganciano alle strade
+    // OSM del livello 'speed' (speedTraffic), che le mostra in colori vivi dentro la strada originale.
     map.addSource('trafspeed', {type: 'vector', tiles: trafficTiles('absolute'), minzoom: 0, maxzoom: 22});
-    const cls = ['match', ['get', 'road_type'], 'Motorway', 'motorway', 'International road', 'trunk', 'Major road', 'primary',
-      'Secondary road', 'secondary', 'Connecting road', 'tertiary', 'Major local road', 'tertiary', 'minor'];
     map.addLayer({id: 'trafspeed', type: 'line', source: 'trafspeed', 'source-layer': 'Traffic flow',
-      layout: {'line-join': 'round', 'line-cap': 'round'},
-      paint: {'line-width': roadWidthExpr(cls), 'line-color': ['case', ['to-boolean', ['get', 'road_closure']], '#4a0a0a', SPEED_COLOR(['to-number', ['get', 'traffic_level'], 50])]}},
-      speedBefore && map.getLayer(speedBefore) ? speedBefore : 'route-casing');
+      paint: {'line-width': 1, 'line-opacity': 0}}, speedBefore && map.getLayer(speedBefore) ? speedBefore : 'route-casing');
+    trafDirty = true;
     return;
   }
   map.addSource('traffic', {type:'vector', tiles: trafficTiles(), minzoom: 0, maxzoom: 22});
@@ -868,6 +866,8 @@ function initMap() {
   map.on('moveend', updateSigns);
   setInterval(updateSigns, 2000);   // inizio/fine guida e nuovi percorsi anche a mappa ferma
   map.on('moveend', updateSpeed);
+  map.on('sourcedata', e => { if (e.sourceId === 'trafspeed' && e.tile) trafDirty = true; });
+  setInterval(() => { if (trafDirty && speedOn) { trafDirty = false; speedRedraw(); } }, 1500);
   setInterval(updateSpeed, 2000);   // colori per velocità: spenti all'inizio della guida, riaccesi alla fine
 
   // a ogni cambio di stile (tema) si rimettono i livelli dell'app: precisione GPS, percorso, traffico
@@ -1601,7 +1601,7 @@ async function updateSigns() {
 // Con la chiave TomTom sopra c'è la velocità vera del traffico (setTrafficLayer), stessa scala ma in colori vivi.
 // Dati dagli stessi riquadri dei percorsi, scegliendo il livello secondo lo zoom (L da vicino, poi M, P, T);
 // anche in guida (richiesta di Francesco, 21/12/2026).
-let speedOn = store.get('speedMap', false), speedKeys = null, speedBusy = false, speedAgain = false, speedBefore = null;
+let trafDirty = false, speedOn = store.get('speedMap', false), speedKeys = null, speedBusy = false, speedAgain = false, speedBefore = null;
 const speedTiles = new Map();   // riquadro → [[id way, kmh, classe, [[lon, lat]…]]], gli ultimi usati
 const baseRoadColor = new Map();   // colori originali delle strade dello stile, per rimetterli
 // tipo di strada OSM → classe delle strade della mappa (per la larghezza)
@@ -1624,7 +1624,8 @@ function addSpeedLayer() {
   baseRoadColor.clear(); applySpeedBase();
   map.addSource('speed', {type: 'geojson', data: speedGeo(), tolerance: .5});
   map.addLayer({id: 'speed', type: 'line', source: 'speed', layout: {'line-join': 'round', 'line-cap': 'round'},
-    paint: {'line-color': SPEED_COLOR(['get', 'v'], styleNow === 'dark' ? 'dark' : 'light'), 'line-width': roadWidthExpr(['get', 'c'])}}, speedBefore);
+    paint: {'line-color': ['case', ['==', ['get', 't'], 2], '#4a0a0a', ['==', ['get', 't'], 1], SPEED_COLOR(['get', 'v']), SPEED_COLOR(['get', 'v'], styleNow === 'dark' ? 'dark' : 'light')],
+            'line-width': roadWidthExpr(['get', 'c'])}}, speedBefore);
   speedKeys = null; updateSpeed();
 }
 // riquadri sullo schermo per lo zoom attuale; se sono troppi si passa al livello con strade più grandi
@@ -1653,14 +1654,59 @@ async function speedTile(k) {
   speedTiles.set(k, out);
   while (speedTiles.size > 16) speedTiles.delete(speedTiles.keys().next().value);
 }
+// segmenti del traffico TomTom già scaricati per lo schermo, in una griglia di ~55 m: [[a, b, rotta, km/h o -1 se chiusa]]
+function speedTraffic() {
+  if (!ttKey || !map.getSource('trafspeed')) return null;
+  let fs; try { fs = map.querySourceFeatures('trafspeed', {sourceLayer: 'Traffic flow'}); } catch (_) { return null; }
+  if (!fs.length) return null;
+  const grid = new Map(), add = (k, s) => { let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(s); };
+  for (const F of fs) {
+    const g = F.geometry, p = F.properties || {};
+    const kmh = p.road_closure ? -1 : Number(p.traffic_level);
+    if (!(kmh === -1 || kmh >= 0)) continue;
+    for (const line of g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [])
+      for (let i = 1; i < line.length; i++) {
+        const a = [line[i-1][1], line[i-1][0]], b = [line[i][1], line[i][0]], s = [a, b, bearing(a, b), kmh];
+        for (let la = Math.floor(Math.min(a[0], b[0]) * 2000); la <= Math.floor(Math.max(a[0], b[0]) * 2000); la++)
+          for (let lo = Math.floor(Math.min(a[1], b[1]) * 2000); lo <= Math.floor(Math.max(a[1], b[1]) * 2000); lo++) add(la + '_' + lo, s);
+      }
+  }
+  return grid;
+}
 function speedGeo() {
   const f = [], seen = new Set();   // una strada che tocca più riquadri sta in ognuno: si disegna una volta
+  const tg = map && speedOn ? speedTraffic() : null, maxD = map && map.getZoom() >= 13 ? 20 : 35;
+  // velocità del traffico per un tratto di strada OSM: la linea TomTom più vicina con la stessa direzione (nei due
+  // sensi: le due carreggiate di TomTom stanno ai lati della strada; vince la più lenta, cioè chi è in coda)
+  const live = (p, q) => {
+    const m = [(p[1] + q[1]) / 2, (p[0] + q[0]) / 2], h = bearing([p[1], p[0]], [q[1], q[0]]);
+    const ci = Math.floor(m[0] * 2000), cj = Math.floor(m[1] * 2000);
+    let best = null, bd = maxD;
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const s of tg.get(i + '_' + j) || []) {
+      const ad = Math.abs(angDiff(h, s[2])); if (Math.min(ad, 180 - ad) > 35) continue;
+      const d = segDist(m, s[0], s[1]).d;
+      if (d < bd - 3 || (d < bd + 3 && best && s[3] < best[3])) { bd = Math.min(bd, d); best = s; }
+    }
+    return best ? best[3] : null;
+  };
   for (const k of speedKeys ? speedKeys.split(',') : []) for (const [id, v, cl, c] of speedTiles.get(k) || []) {
     if (seen.has(id)) continue; seen.add(id);
-    f.push({type: 'Feature', properties: {v, c: cl}, geometry: {type: 'LineString', coordinates: c}});
+    if (!tg) { f.push({type: 'Feature', properties: {v, c: cl, t: 0}, geometry: {type: 'LineString', coordinates: c}}); continue; }
+    // la strada si spezza dove cambia la velocità del traffico (o dove TomTom non ha dati: lì resta la stima)
+    let run = [c[0]], cur;
+    for (let i = 1; i < c.length; i++) {
+      const x = live(c[i-1], c[i]), key = x == null ? 'e' : x < 0 ? 'x' : String(Math.round(x));
+      if (cur !== undefined && key !== cur) {
+        f.push({type: 'Feature', properties: {v: cur === 'e' ? v : cur === 'x' ? 0 : +cur, c: cl, t: cur === 'e' ? 0 : cur === 'x' ? 2 : 1}, geometry: {type: 'LineString', coordinates: run}});
+        run = [c[i-1]];
+      }
+      cur = key; run.push(c[i]);
+    }
+    f.push({type: 'Feature', properties: {v: cur === 'e' ? v : cur === 'x' ? 0 : +cur, c: cl, t: cur === 'e' ? 0 : cur === 'x' ? 2 : 1}, geometry: {type: 'LineString', coordinates: run}});
   }
   return {type: 'FeatureCollection', features: f};
 }
+function speedRedraw() { if (map && map.getSource('speed') && speedKeys) map.getSource('speed').setData(speedGeo()); }
 async function updateSpeed() {
   if (speedBusy) { speedAgain = true; return; }
   const keys = speedKeysNow(), id = keys.join(',');
