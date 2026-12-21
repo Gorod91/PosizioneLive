@@ -1461,7 +1461,7 @@ setInterval(drawZtl, 60000);
 // sul telefono, altrimenti quelli pronti sul sito, in un attimo). Overpass non si interroga solo per guardare la mappa:
 // fuori dai riquadri del sito si vedono solo se il riquadro è già stato usato per un percorso.
 // In guida: solo quelli sul percorso, presi dalla rete stradale del percorso stesso (niente download).
-const SIGN_MINZ = 15, SIGN_HW = {traffic_signals: 'sig', stop: 'stop', give_way: 'gw'};
+const SIGN_MINZ = 15, SIGN_MINZ_NAV = 13.5, SIGN_HW = {traffic_signals: 'sig', stop: 'stop', give_way: 'gw'};
 const signType = t => t && (t.railway === 'level_crossing' ? 'lc' : SIGN_HW[t.highway]);
 const signTiles = new Map();   // riquadro → [[lon, lat, tipo]], gli ultimi usati
 let signKeys = '', signBusy = false, signAgain = false, signPath = null;
@@ -1579,13 +1579,19 @@ function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat]
       prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,vs));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(prog);
       for(const [k,arr,sz] of [['p',V,3],['c',C,3],['n',N,3],['e',E,1]]){buf[k]=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf[k]);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.STATIC_DRAW);aLoc[k]=[gl.getAttribLocation(prog,k),sz];}
     },
-    render(gl,matrix){ const map=this.map; if(!sema3dNear.size||map.getZoom()<SIGN_MINZ) return; const z=map.getZoom(), br=map.getBearing()*Math.PI/180;
+    render(gl,matrix){ const map=this.map; if(!sema3dNear.size||map.getZoom()<SIGN_MINZ_NAV) return; const z=map.getZoom(), br=map.getBearing()*Math.PI/180;
       const k=Math.pow(2,17-z);                                   // metri per pixel relativi a zoom 17
       // lanterna ~PX_HEAD px a zoom 17 e oltre; allontanando la mappa si rimpicciolisce (non resta enorme rispetto alle strade)
-      const fz=z<17?Math.pow(2,(z-17)*.8):1, E=PX_HEAD*fz*0.845*k/(3*MH);
+      const fz=z<17?Math.max(.55,Math.pow(2,(z-17)*.5)):1,   // mai sotto ~21 px: a velocità alta la mappa è lontana
+            E=PX_HEAD*fz*0.845*k/(3*MH);
       gl.useProgram(prog);
       for(const k2 in buf){gl.bindBuffer(gl.ARRAY_BUFFER,buf[k2]);gl.enableVertexAttribArray(aLoc[k2][0]);gl.vertexAttribPointer(aLoc[k2][0],aLoc[k2][1],gl.FLOAT,false,0,0);}
-      gl.uniformMatrix4fv(gl.getUniformLocation(prog,'M'),false,matrix);
+      // M·W si moltiplica qui in doppia precisione: in float32 dentro lo shader la posizione in coordinate mercatore
+      // (~0,5 con passi di 1e-7) perde centimetri che a zoom 17 diventano pixel → il semaforo tremava
+      const I4=new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+      const mul=(a,b)=>{const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++){let v=0;for(let k=0;k<4;k++)v+=a[k*4+r]*b[c*4+k];o[c*4+r]=v;}return o;};
+      const mulW=W=>mul(matrix,W);
+      gl.uniformMatrix4fv(gl.getUniformLocation(prog,'W'),false,I4);
       const L=[-.35,-.55,.76],ln=Math.hypot(...L);gl.uniform3f(gl.getUniformLocation(prog,'L'),L[0]/ln,L[1]/ln,L[2]/ln);
       gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
       // assi nel mondo (E, N, Su), in metri. h = orizzontale verso la telecamera
@@ -1598,7 +1604,7 @@ function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat]
       const sx=P=>{const m=matrix,x=m[0]*P[0]+m[4]*P[1]+m[8]*P[2]+m[12],w=m[3]*P[0]+m[7]*P[1]+m[11]*P[2]+m[15];return x/w;};
       const basis=phi=>{const c=Math.cos(phi),sn=Math.sin(phi);return {u:add(u0,r0,c,sn),r:add(r0,u0,c,-sn),f:f0};};
       const mat=(mc,s,B)=>{ const cy=Math.cos(YAW),sy=Math.sin(YAW), r=add(B.r,B.f,cy,sy), f=add(B.f,B.r,cy,-sy), u=B.u;
-        return {W:new Float32Array([s*r[0],-s*r[1],s*r[2],0, s*f[0],-s*f[1],s*f[2],0, s*u[0],-s*u[1],s*u[2],0, mc.x,mc.y,0,1]),
+        return {W:([s*r[0],-s*r[1],s*r[2],0, s*f[0],-s*f[1],s*f[2],0, s*u[0],-s*u[1],s*u[2],0, mc.x,mc.y,0,1]),
                 N:new Float32Array([...r,...f,...u])}; };
       // disegno dal più lontano al più vicino
       const cw=map.getCanvas().clientWidth, ch=map.getCanvas().clientHeight, list=[];
@@ -1612,11 +1618,11 @@ function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat]
         for(let i=0;i<4&&Math.abs(g1-g0)>1e-9;i++){const p2=p1-g1*(p1-p0)/(g1-g0);p0=p1;g0=g1;p1=Math.max(-.8,Math.min(.8,p2));g1=g(p1);}
         const A=mat(mc,s,basis(p1));
         // ombra: sempre piatta a terra
-        const S0=new Float32Array([s,0,0,0, 0,-s,0,0, 0,0,s,0, mc.x,mc.y,0,1]);
+        const S0=[s,0,0,0, 0,-s,0,0, 0,0,s,0, mc.x,mc.y,0,1];
         gl.clear(gl.DEPTH_BUFFER_BIT);
-        gl.uniformMatrix4fv(gl.getUniformLocation(prog,'W'),false,S0);gl.uniformMatrix3fv(gl.getUniformLocation(prog,'Nm'),false,A.N);
+        gl.uniformMatrix4fv(gl.getUniformLocation(prog,'M'),false,mulW(S0));gl.uniformMatrix3fv(gl.getUniformLocation(prog,'Nm'),false,A.N);
         gl.drawArrays(gl.TRIANGLES,SH,COUNT-SH);
-        gl.uniformMatrix4fv(gl.getUniformLocation(prog,'W'),false,A.W);
+        gl.uniformMatrix4fv(gl.getUniformLocation(prog,'M'),false,mulW(A.W));
         gl.drawArrays(gl.TRIANGLES,0,SH); }
     }};
 }
@@ -1684,6 +1690,7 @@ async function updateSigns() {
   try {
     for (const k of keys) await signTile(k);
     signKeys = id; signPath = p; map.getSource('signs')?.setData(signGeo()); sema3dNear = new Set([-2]); updateNear3d();
+    map.setLayerZoomRange('signs', p ? SIGN_MINZ_NAV : SIGN_MINZ, 24);   // in guida (solo quelli del percorso) anche con la mappa più lontana
   } finally { signBusy = false; if (signAgain) { signAgain = false; updateSigns(); } }
 }
 // ---- colori per velocità (si accende nelle Impostazioni) ----
