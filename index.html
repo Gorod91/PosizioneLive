@@ -206,7 +206,7 @@ body.hailon #wxnow{display:none!important}
 #wxnow b{white-space:nowrap}
 #wxnow span{opacity:.8;white-space:nowrap;margin-left:3px}
 #wxnow.k-hail{border-color:#e03ad8}#wxnow.k-ice{border-color:#a6f0ff}#wxnow.k-snow{border-color:#ffffff}#wxnow.k-storm{border-color:#ffe100}#wxnow.k-fog{border-color:#9aa4b0}
-@media (orientation:portrait){#wxnow{top:auto;bottom:calc(var(--hudh,90px) + 14px + env(safe-area-inset-bottom));left:12px;right:auto;max-width:calc(100vw - 24px)}}
+@media (orientation:portrait){#wxnow{top:auto;bottom:calc(var(--hudh,90px) + 44px + env(safe-area-inset-bottom));left:12px;right:auto;max-width:calc(100vw - 24px)}}
 @media (orientation:landscape){#wxnow{left:calc(var(--side) + env(safe-area-inset-left) + 14px);right:auto}}
 #wxleg{padding:0 16px 14px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;opacity:.85}
 #wxleg span{display:flex;align-items:center;gap:6px}
@@ -2625,7 +2625,7 @@ function startNav(dest, res) {
   if (follow || !overview) recenter();
   updateTurn();
   // meteo sul nuovo percorso (al primo calcolo anche l'avviso prima di partire)
-  hideHail(); drawWx(); wxNext = 0; routeWeather(!was);
+  hideHail(); drawWx(); wxMapVis(); wxNext = 0; routeWeather(!was);
 }
 // misure reali di barra in basso e riquadro velocità: la striscia del traffico si mette accanto senza sovrapporsi
 function placeStrip() {
@@ -2649,7 +2649,7 @@ function endNav(msg) {
   tripClose(false);
   hideShortcut();
   nav = null; document.body.classList.remove('nav', 'ctl'); clearTimeout(ctlT); overview = false; applyView();
-  hideHail(); drawWx();
+  hideHail(); drawWx(); wxMapVis();
   map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('route-head')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]});
@@ -3133,7 +3133,8 @@ function drawWxMap() {
   const src = map.getSource('wxmap');
   if (src) src.updateImage({url, coordinates: coords});
   else map.addSource('wxmap', {type: 'image', url, coordinates: coords});
-  if (!map.getLayer('wxmap')) map.addLayer({id: 'wxmap', type: 'raster', source: 'wxmap',
+  if (map.getLayer('wxmap')) wxMapVis();
+  else map.addLayer({id: 'wxmap', type: 'raster', source: 'wxmap',
     paint: {'raster-opacity': ['interpolate', ['linear'], ['zoom'], 8, 1, 10, .85, 12, .55, 15, .38, 17, .32], 'raster-fade-duration': 0, 'raster-resampling': 'linear'}}, below);
   // icone di grandine e temporale nei punti della griglia
   const f = [];
@@ -3146,6 +3147,12 @@ function drawWxMap() {
   if (ps) ps.setData(fc); else map.addSource('wxpts', {type: 'geojson', data: fc});
   if (!map.getLayer('wxmap-icon')) map.addLayer({id: 'wxmap-icon', type: 'symbol', source: 'wxpts',
     maxzoom: 11.5, layout: {'icon-image': ['concat', 'wx-', ['get', 'k']], 'icon-size': .75, 'icon-padding': 6}}, 'route-casing');
+  wxMapVis();
+}
+// i colori del meteo solo sulla mappa libera e nell'anteprima del percorso: in guida ricoprirebbero tutta la mappa
+function wxMapVis() {
+  const v = nav ? 'none' : 'visible';
+  for (const id of ['wxmap', 'wxmap-icon']) if (map && map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== v) map.setLayoutProperty(id, 'visibility', v);
 }
 let wxMoveT = 0;
 // al massimo un controllo ogni 1,5 s: in guida la mappa si muove di continuo e un'attesa "a mappa ferma" non arriverebbe mai
@@ -3252,22 +3259,22 @@ function drawWx() {
   src.setData({type: 'FeatureCollection', features: f});
   wxChip();
 }
-// in guida, etichetta fissa col tempo che fa dove sei o quello che trovi nei prossimi 15 km (il più serio)
+// in guida, etichetta fissa col brutto tempo previsto nei prossimi 15 km (il più serio; non quello in cui sei già)
 const WX_RANK = {hail: 6, ice: 5, snow: 4, storm: 3, fog: 2, rain: 1};
 function wxChip() {
   const el = $('wxnow'); if (!el) return;
   let best = null;
   if (nav && nav.wx && wxRouteOn) for (const x of nav.wx.spans) {
-    if (x.s1 < nav.s || x.s0 > nav.s + 15000) continue;
-    const here = x.s0 <= nav.s + 100, sc = WX_RANK[x.kind] * 2 + (here ? 1 : 0);
-    if (!best || sc > best.sc) best = {x, here, sc};
+    if (x.s0 < nav.s + 300 || x.s0 > nav.s + 15000) continue;      // solo previsioni più avanti, non dove sei già
+    const sc = WX_RANK[x.kind] * 1e5 - (x.s0 - nav.s);
+    if (!best || sc > best.sc) best = {x, sc};
   }
   if (!best) { el.className = ''; return; }
-  const {x, here} = best;
+  const {x} = best;
   el.className = 'show k-' + x.kind;
   el.querySelector('img').src = map.hasImage('wx-' + x.kind) ? wxIconUrl(x.kind) : '';
   el.querySelector('b').textContent = WX[x.kind].t;
-  el.querySelector('span').textContent = here ? 'qui' : 'fra ' + fmtDist(x.s0 - nav.s);
+  el.querySelector('span').textContent = 'fra ' + fmtDist(x.s0 - nav.s);
 }
 const wxIconCache = {};
 function wxIconUrl(k) {
@@ -3284,7 +3291,7 @@ function leaveLater() {
   return null;
 }
 function wxAlerts(first) {
-  const sp = nav.wx.spans.filter(x => x.s1 > nav.s);
+  const sp = nav.wx.spans.filter(x => x.s0 > nav.s + 300);   // solo quello che arriva, non quello in cui sei già
   const hail = sp.find(x => x.kind === 'hail');
   if (hail && !hail.pts.every(x => wasSaid(wxKey('hail', x)))) showHail(hail);
   const other = sp.filter(x => x.kind !== 'hail' && !wasSaid(wxKey(x.kind, x)));
@@ -3312,19 +3319,6 @@ function showHail(h) {
   speak(`Attenzione: ${here ? 'grandine prevista qui intorno adesso' : `grandine prevista sul percorso fra ${sayDist(d)}, verso le ${hhmm(h.at)}`}.`
     + (later ? ` Partendo alle ${hhmm(later)} la eviti.` : !here && !nav.hailTried ? ' Tocca Evita per cercare un\'altra strada.' : ''));
   clearTimeout(hailT); if (!still) hailT = setTimeout(hideHail, 40000);
-}
-// grandine vicina mentre guidi: stesso riquadro grande (si legge a colpo d'occhio), per 20 secondi
-function showHailNear(h, d) {
-  const here = d <= 300;
-  hailShown = h; if (here) h.inside = true;
-  $('hailtitle').textContent = here ? 'Sei nella grandine' : `Grandine fra ${fmtDist(d)}`;
-  $('hailsub').textContent = 'Rallenta e, se puoi, fermati al riparo';
-  $('hailtip').textContent = here ? '' : `Per circa ${fmtDist(Math.max(h.s1 - h.s0, 100))}, verso le ${hhmm(h.at)}`;
-  $('hailgo').style.display = d > 1500 && !nav.hailTried ? '' : 'none';
-  $('hail').classList.add('show'); document.body.classList.add('hailon');
-  document.documentElement.style.setProperty('--hailh', $('hail').offsetHeight + 'px');
-  speak(here ? 'Zona di grandine: rallenta.' : `Grandine fra ${sayDist(d)}: rallenta e, se puoi, fermati al riparo.`);
-  clearTimeout(hailT); hailT = setTimeout(hideHail, 20000);
 }
 function hideHail() { clearTimeout(hailT); hailShown = null; $('hail').classList.remove('show'); document.body.classList.remove('hailon'); }
 // zone di grandine da evitare (quelle viste sul percorso, con l'ora prevista): A* paga HAIL_PEN per entrarci
@@ -3366,20 +3360,20 @@ async function avoidHail() {
   updateTurn();
 }
 // in guida: brutto tempo che si avvicina. Grandine a 5 km (o 5 minuti), il resto a ~2 km (la pioggia solo scritta)
+// in guida: solo il brutto tempo che arriva (non quello in cui sei già), a voce e senza riquadri che distraggono.
+// Grandine a ~5 km (o 5 minuti), il resto a ~2 km; la pioggia forte solo nell'etichetta in alto.
 function wxOnFix(v, busyVoice) {
   if (!nav.wx || !wxRouteOn) return;
   for (const x of nav.wx.spans) {
-    const d = x.s0 - nav.s; if (x.s1 < nav.s) continue;
-    // appena entri nella zona di grandine: di nuovo il riquadro grande
-    if (x.kind === 'hail' && !x.inside && d <= 0) { x.inside = x.near = true; showHailNear(x, 0); return true; }
-    if (x.near) continue;
+    const d = x.s0 - nav.s; if (x.s1 < nav.s || x.near) continue;
+    if (d < 300) { x.near = true; continue; }          // già dentro: niente avviso
     const lim = x.kind === 'hail' ? Math.max(5000, v * 300) : Math.max(2000, v * 90);
     if (d > lim) break;
+    if (busyVoice && x.kind !== 'hail') return;
     x.near = true;
-    if (x.kind === 'hail') { showHailNear(x, d); return true; }
-    if (busyVoice) { x.near = false; return; }
-    if (x.kind !== 'rain') speak(`${d > 300 ? 'Fra ' + sayDist(d) + ', ' : ''}${WX[x.kind].say}.`);
-    toast(`${WX[x.kind].t} ${d > 300 ? 'fra ' + fmtDist(d) : 'qui'}`, 5000); return true;
+    if (x.kind === 'rain') continue;
+    speak(x.kind === 'hail' ? `Grandine prevista fra ${sayDist(d)}.` : `Fra ${sayDist(d)}, ${WX[x.kind].say}.`);
+    return true;
   }
 }
 
