@@ -179,6 +179,28 @@ body.nav #toast{top:auto;bottom:calc(161px + env(safe-area-inset-bottom))}
 @keyframes shortcd{to{transform:scaleX(0)}}
 @media (orientation:landscape){#short{left:calc(50% + var(--side)/2);bottom:auto;top:calc(16px + env(safe-area-inset-top))}}
 @media (prefers-reduced-motion:reduce){#short{transition:none}}
+/* avviso grandine sul percorso: resta finché non lo chiudi (in guida sparisce da solo dopo 40 s) */
+#hail{position:fixed;left:50%;bottom:calc(154px + env(safe-area-inset-bottom));transform:translate(-50%,18px);width:min(552px,94vw);box-sizing:border-box;background:var(--panel);
+  padding:14px 14px 14px 16px;border-radius:21px;display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;z-index:5;box-shadow:0 9px 30px rgba(0,0,0,.5);border:3px solid #e03ad8;
+  opacity:0;pointer-events:none;transition:opacity .25s,transform .25s}
+#hail.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#hail .hi{width:44px;height:44px;flex:none}
+#hail .ht{flex:1;display:grid;min-width:0;gap:2px}
+#hail b{font-size:21px}
+#hail small{font-size:15px;opacity:.8}
+#hail small#hailtip{opacity:1;color:#ffb3fb}
+#hail .hb{display:flex;gap:10px;width:100%}
+#hail .hb button{flex:1;min-height:54px;font-size:18px}
+#hailgo{background:#b0189b}
+@media (orientation:landscape){#hail{left:calc(50% + var(--side)/2);width:min(552px,calc(94vw - var(--side)));bottom:auto;top:calc(12px + env(safe-area-inset-top));flex-wrap:nowrap}
+  #hail .hb{width:auto;flex-direction:column}#hail .hb button{min-height:44px;padding:0 16px}}
+/* con l'avviso grandine aperto gli altri messaggi vanno sopra (verticale) o sotto (orizzontale) */
+body.nav.hailon #toast{bottom:calc(166px + var(--hailh,110px) + env(safe-area-inset-bottom))}
+@media (orientation:landscape){body.nav.hailon #toast{bottom:auto;top:calc(22px + var(--hailh,110px) + env(safe-area-inset-top));left:calc(50% + var(--side)/2)}}
+#wxleg{padding:0 16px 14px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;opacity:.85}
+#wxleg span{display:flex;align-items:center;gap:6px}
+#wxleg i{width:18px;height:6px;border-radius:3px;box-shadow:0 0 0 1.5px #1a1e24}
+#wxinfo{display:block;margin-top:3px}
 .pin{width:39px;height:53px;pointer-events:none}
 /* preferiti sulla mappa: tondo blu con l'icona scelta e il nome sotto */
 .favmk{width:38px;height:38px;cursor:pointer}
@@ -459,6 +481,11 @@ body:not(.nav) #btns{display:none}
   <button id="shorttake" class="on">Prendi</button><button id="shortno">No</button>
   <i id="shortbar"></i>
 </div>
+<div id="hail" role="alert">
+  <svg class="hi" viewBox="0 0 48 48"><path d="M14 30a9 9 0 0 1-1-18 12 12 0 0 1 23 3 7.5 7.5 0 0 1-1 15z" fill="#cfd6e0"/><circle cx="16" cy="38" r="3.6" fill="#e03ad8"/><circle cx="25" cy="42" r="3.6" fill="#e03ad8"/><circle cx="33" cy="36" r="3.6" fill="#e03ad8"/></svg>
+  <div class="ht"><b id="hailtitle">Grandine sul percorso</b><small id="hailsub"></small><small id="hailtip"></small></div>
+  <div class="hb"><button id="hailgo" class="on">Evita</button><button id="hailok">Ok</button></div>
+</div>
 <div id="ask"><span id="asktext">Navigare fino a qui?</span><button id="askgo" class="on">Vai</button><button id="askno">Annulla</button><button id="askdel" aria-label="Togli dalla cronologia"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg></button></div>
 
 <div id="statsintro" role="dialog" aria-modal="true" aria-labelledby="sihead">
@@ -505,6 +532,9 @@ body:not(.nav) #btns{display:none}
         <div id="themeseg"><button data-theme="auto">Automatico</button><button data-theme="light">Chiaro</button><button data-theme="dark">Scuro</button></div>
         <label class="row"><span class="t"><b>Colori per velocità</b><small>Dal rosso (lente) al verde (veloci), anche in guida</small></span><input id="spdmap" class="sw" type="checkbox"></label>
         <div id="spdleg"><i class="live"></i><small>Con bordo: traffico in tempo reale (serve la chiave TomTom)</small><i></i><small>Tenue: stima da limiti e tipo di strada</small><span><b>lenta</b><b>veloce</b></span></div>
+        <label class="row"><span class="t"><b>Radar pioggia e neve</b><small id="wxinfo">Ultimi 10 minuti (RainViewer)</small></span><input id="wxmap" class="sw" type="checkbox"></label>
+        <label class="row"><span class="t"><b>Meteo sul percorso</b><small>Avviso grandine, neve e nebbia</small></span><input id="wxroute" class="sw" type="checkbox"></label>
+        <div id="wxleg"><span><i style="background:#e03ad8"></i>grandine</span><span><i style="background:#a6f0ff"></i>gelicidio</span><span><i style="background:#ffffff"></i>neve</span><span><i style="background:#ffe100"></i>temporale</span><span><i style="background:#9aa4b0"></i>nebbia</span><span><i style="background:#00b7ff"></i>pioggia forte</span></div>
       </div>
       <h3>Traffico TomTom</h3>
       <div class="card"><div class="keyrow">
@@ -764,6 +794,8 @@ function initMap() {
     addIncLayers();
     addSignLayers();
     addHistLayers();
+    setRadarLayer();
+    addWxLayers();
     drawFavs();
     map.on('zoom', sizeFavs);
     if (nav) { nav.drawnSeg = -1; nav.arrowK = -1; drawRoute(true); }
@@ -817,6 +849,7 @@ function initMap() {
   map.on('mouseenter', 'hist-hit', () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', 'hist-hit', () => { map.getCanvas().style.cursor = ''; });
   map.on('contextmenu', e => askDest({p:[e.lngLat.lat, e.lngLat.lng], name:'Punto sulla mappa'}));
+  loadRadar();
 }
 
 // ================= decodifica vector tile (MVT) minimale =================
@@ -1944,6 +1977,8 @@ function astarSearch(g, starts, target, mode = 'normal') {
   const E = g.efrom.length, G = new Float64Array(E).fill(Infinity), P = new Int32Array(E).fill(-1), closed = new Uint8Array(E);
   const t0 = Date.now(), RT = new Float64Array(E), Z = new Uint8Array(E);   // RT: secondi veri fino alla fine dell'arco; Z: arco in ZTL attiva
   const CL = g.eclosed, C = new Uint8Array(E);   // C: arco in una strada chiusa (TomTom)
+  const HZ = hailEdges(g), HH = new Uint8Array(E);   // HH: arco in una zona di grandine nell'ora prevista
+  const hailOn = (e, sec) => { const c = HZ && HZ[e] && hailCells[HZ[e] - 1]; return c ? Math.abs(t0 + sec * 1000 - c.at) < 45 * 60000 : false; };
   const ztlOn = (e, sec) => { const w = g.ways[g.eway[e]]; return avoidZtl && w.ztl ? ztlActive(w.ztl, new Date(t0 + sec * 1000)) : false; };
   const tl = T.p[0], tlo = T.p[1], kx = Math.cos(tl*D2R)*D2R*R, ky = D2R*R, vmax = 140/3.6;
   const h = v => Math.hypot((g.lon[v]-tlo)*kx, (g.lat[v]-tl)*ky) / vmax * 0.98;
@@ -1972,9 +2007,9 @@ function astarSearch(g, starts, target, mode = 'normal') {
         const v = g.eto[e];
         for (const e2 of g.adj[v]) {
           if (closed[e2] || !ok(e2) || !canTurn(g, e, e2)) continue;
-          const tc = turnCost(g, e, e2), z = ztlOn(e2, RT[e] + tc) ? 1 : 0, cl = CL ? CL[e2] : 0;
-          const nd = G[e] + tc + cost(e2) + (z && !Z[e] ? ZTL_PEN : 0) + (cl && !C[e] ? CLOSE_PEN : 0);
-          if (nd < G[e2]) { G[e2] = nd; P[e2] = e; RT[e2] = RT[e] + tc + edgeTime(g, e2); Z[e2] = z; C[e2] = cl; push(e2, nd + h(g.eto[e2])); finish(e2, e, nd); }
+          const tc = turnCost(g, e, e2), z = ztlOn(e2, RT[e] + tc) ? 1 : 0, cl = CL ? CL[e2] : 0, hz = HZ && hailOn(e2, RT[e] + tc) ? 1 : 0;
+          const nd = G[e] + tc + cost(e2) + (z && !Z[e] ? ZTL_PEN : 0) + (cl && !C[e] ? CLOSE_PEN : 0) + (hz && !HH[e] ? HAIL_PEN : 0);
+          if (nd < G[e2]) { G[e2] = nd; P[e2] = e; RT[e2] = RT[e] + tc + edgeTime(g, e2); Z[e2] = z; C[e2] = cl; HH[e2] = hz; push(e2, nd + h(g.eto[e2])); finish(e2, e, nd); }
         }
       }
       if (!hv.length) S.done = true;
@@ -2274,7 +2309,7 @@ function routeTimes(g, path, endT = 1) {
   return ct;
 }
 function startNav(dest, res) {
-  const g = graph, pts = [[g.lat[g.efrom[res.path[0]]], g.lon[g.efrom[res.path[0]]]]], cum = [0];
+  const was = nav, g = graph, pts = [[g.lat[g.efrom[res.path[0]]], g.lon[g.efrom[res.path[0]]]]], cum = [0];
   const endT = res.endT ?? 1, n = res.path.length;
   res.path.forEach((e, i) => {
     const a = g.efrom[e], v = g.eto[e], f = i === n - 1 ? endT : 1;
@@ -2297,6 +2332,8 @@ function startNav(dest, res) {
   $('turn').classList.remove('reroute');
   if (follow || !overview) recenter();
   updateTurn();
+  // meteo sul nuovo percorso (al primo calcolo anche l'avviso prima di partire)
+  hideHail(); drawWx(); wxNext = 0; routeWeather(!was);
 }
 // misure reali di barra in basso e riquadro velocità: la striscia del traffico si mette accanto senza sovrapporsi
 function placeStrip() {
@@ -2319,6 +2356,7 @@ function showCtl() {
 function endNav(msg) {
   hideShortcut();
   nav = null; document.body.classList.remove('nav', 'ctl'); clearTimeout(ctlT); overview = false; applyView();
+  hideHail(); drawWx();
   map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('route-head')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]});
@@ -2347,6 +2385,7 @@ async function refreshTrafficNav() {
     drawRoute(true);
     const remaining = remainingTime();
     // percorso alternativo dalla posizione attuale
+    const moving = (fix.speed || 0) > 2 && fix.hdg != null;
     const starts = startEdges(g, fix.p, moving ? fix.hdg : null), t = destGoals(g, nav.dest.p);
     if (!starts.length || !t.edges.size) return;
     const res = await astarAsync(g, starts, t);
@@ -2459,6 +2498,240 @@ async function takeShortcut() {
   toast(`Scorciatoia: −${gain} min`, 3500);
 }
 setInterval(checkShortcut, 15000);
+
+// ================= meteo: radar sulla mappa e tempo lungo il percorso =================
+// Radar: RainViewer (gratis per uso personale, ultima immagine degli ultimi 10 minuti; neve con colori a parte).
+// I riquadri arrivano solo fino a zoom 7 e la mappa li ingrandisce: va bene per vedere dove piove, non la singola via.
+// Percorso: previsioni ogni 15 minuti di Open-Meteo (gratis, senza chiave) in punti ogni ~2,5 km del percorso, ognuno
+// all'ora in cui ci passerai. In Italia del nord e centro Europa usa ICON-D2 del servizio meteo tedesco, l'unico che
+// prevede la GRANDINE (codici 96/99; altrove si vede solo "temporale"). Grandine: avviso grande e a voce prima di partire
+// e in guida (anche a 5 km), tasto Evita (A* la paga come una ZTL) e, da fermo, l'orario di partenza che la evita.
+// Gelicidio, neve, temporale, nebbia e pioggia forte: tratti colorati sul percorso, a voce a ~2 km (non la pioggia).
+let wxMapOn = store.get('wxMap', true), wxRouteOn = store.get('wxRoute', true);
+let radarUrl = null, radarAt = 0;
+const WX_EVERY = 10 * 60000, HAIL_PEN = 1800, HAIL_R = 3500;
+const WX = {
+  hail:  {c: '#e03ad8', t: 'Grandine', say: 'grandine'},
+  ice:   {c: '#a6f0ff', t: 'Gelicidio', say: 'pioggia che gela, strada ghiacciata'},
+  snow:  {c: '#ffffff', t: 'Neve', say: 'neve'},
+  storm: {c: '#ffe100', t: 'Temporale', say: 'temporale'},
+  fog:   {c: '#9aa4b0', t: 'Nebbia fitta', say: 'nebbia fitta'},
+  rain:  {c: '#00b7ff', t: 'Pioggia forte', say: 'pioggia forte'},
+};
+const hhmm = t => new Date(t).toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'});
+async function loadRadar() {
+  if (!wxMapOn || !map) return;
+  try {
+    const j = await (await fetch('https://api.rainviewer.com/public/weather-maps.json', {cache: 'no-store'})).json();
+    const past = j.radar && j.radar.past, fr = past && past[past.length - 1];
+    if (!fr) return;
+    const url = `${j.host}${fr.path}/256/{z}/{x}/{y}/2/1_1.png`;   // 2 = Universal Blue (l'unico rimasto), 1_1 = sfumato, neve a parte
+    radarAt = fr.time * 1000;
+    if (url !== radarUrl) { radarUrl = url; setRadarLayer(); }
+    $('wxinfo').textContent = `Immagine delle ${hhmm(radarAt)} (RainViewer)`;
+  } catch (_) {}
+}
+setInterval(() => { if (document.visibilityState === 'visible') loadRadar(); }, 5 * 60000);
+function setRadarLayer() {
+  if (!map || !map.getLayer('route-casing')) return;
+  if (map.getLayer('radar')) map.removeLayer('radar');
+  if (map.getSource('radar')) map.removeSource('radar');
+  if (!wxMapOn || !radarUrl) return;
+  // sotto colori per velocità, traffico e percorso
+  const below = ['speed', 'trafspeed-case', 'trafspeed', 'traffic', 'route-casing'].find(id => map.getLayer(id));
+  map.addSource('radar', {type: 'raster', tiles: [radarUrl], tileSize: 256, maxzoom: 7,
+    attribution: '<a href="https://www.rainviewer.com/" target="_blank">Radar RainViewer</a>'});
+  map.addLayer({id: 'radar', type: 'raster', source: 'radar',
+    paint: {'raster-opacity': ['interpolate', ['linear'], ['zoom'], 6, .75, 12, .55, 16, .45], 'raster-fade-duration': 0}}, below);
+}
+function wxKind(code, mm, snow, vis) {
+  if (code === 96 || code === 99) return 'hail';
+  if ([56, 57, 66, 67].includes(code)) return 'ice';
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86 || snow >= .2) return 'snow';
+  if (code === 95) return 'storm';
+  if (code === 45 || code === 48 || (vis != null && vis < 300)) return 'fog';
+  if (code === 65 || code === 82 || mm >= 2) return 'rain';      // 2 mm in 15 minuti = 8 mm/h
+  return null;
+}
+// tempo che fa in un punto a un'ora: la grandine si cerca anche nei 15 minuti prima e dopo (l'ora esatta è incerta)
+function kindAt(m, at) {
+  if (!m || !m.time || !m.time.length) return null;
+  const n = m.time.length, i = Math.max(0, Math.min(n - 1, Math.floor((at / 1000 - m.time[0]) / 900)));
+  const c = m.weather_code || [];
+  for (const k of [i - 1, i + 1]) if (k >= 0 && k < n && (c[k] === 96 || c[k] === 99)) return 'hail';
+  return wxKind(c[i], (m.precipitation || [])[i] || 0, (m.snowfall || [])[i] || 0, (m.visibility || [])[i]);
+}
+// secondi dalla partenza del percorso fino al punto s
+function etaAt(s) { const q = pointAt(s), ct = nav.ct; return ct[q.i] + ((ct[q.i + 1] ?? ct[q.i]) - ct[q.i]) * q.t; }
+let wxBusy = false, wxNext = 0;
+const wxSaid = new Map();     // avvisi già dati: tipo + zona + ora → quando (valgono 2 ore, anche dopo un ricalcolo)
+const wxKey = (k, x) => `${k}:${x.p[0].toFixed(2)}:${x.p[1].toFixed(2)}:${Math.round(x.at / 3600e3)}`;
+const wasSaid = key => { const t = wxSaid.get(key); return t && Date.now() - t < 2 * 3600e3; };
+async function routeWeather(first = false) {
+  if (!wxRouteOn || !nav || wxBusy) return;
+  const old = nav; wxBusy = true; wxNext = Date.now() + WX_EVERY;
+  try {
+    const s0 = nav.s, step = Math.max(2500, (nav.total - s0) / 45), samples = [];
+    for (let s = s0; ; s += step) { const ss = Math.min(s, nav.total); samples.push({s: ss, p: pointAt(ss).p}); if (ss >= nav.total) break; }
+    const now = Date.now(), e0 = etaAt(s0);
+    for (const x of samples) x.at = now + (etaAt(x.s) - e0) * 1000;
+    // 3 ore in più dell'arrivo: servono a dire a che ora partire per evitare la grandine
+    const steps = Math.min(384, Math.ceil((samples[samples.length - 1].at + 3 * 3600e3 - now) / 900e3) + 2);
+    const f = k => samples.map(x => x.p[k].toFixed(3)).join(',');
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${f(0)}&longitude=${f(1)}`
+      + `&minutely_15=weather_code,precipitation,snowfall,visibility&past_minutely_15=1&forecast_minutely_15=${steps}&timeformat=unixtime&timezone=GMT`);
+    if (!r.ok) throw new Error('meteo ' + r.status);
+    let j = await r.json(); if (!Array.isArray(j)) j = [j];
+    if (nav !== old) { wxNext = 0; return; }
+    samples.forEach((x, i) => { x.m = j[i] && j[i].minutely_15; x.kind = kindAt(x.m, x.at); });
+    // tratti: punti vicini con lo stesso tempo, ognuno largo mezzo passo prima e dopo il punto
+    const spans = [];
+    for (const x of samples) {
+      if (!x.kind) continue;
+      const last = spans[spans.length - 1], a = Math.max(s0, x.s - step / 2), b = Math.min(nav.total, x.s + step / 2);
+      if (last && last.kind === x.kind && a <= last.s1 + 1) { last.s1 = b; last.pts.push(x); }
+      else spans.push({kind: x.kind, s0: a, s1: b, at: x.at, p: x.p, pts: [x]});
+    }
+    nav.wx = {samples, spans, at: now};
+    drawWx(); wxAlerts(first);
+  } catch (_) { /* senza rete o servizio giù: si riprova al giro dopo */ }
+  finally { wxBusy = false; }
+}
+setInterval(() => { if (nav && !nav.rerouting && Date.now() > wxNext) routeWeather(false); }, 30000);
+function wxIcons() {
+  const S = 2;
+  for (const [k, w] of Object.entries(WX)) {
+    const id = 'wx-' + k; if (map.hasImage(id)) continue;
+    const c = document.createElement('canvas'); c.width = c.height = 30 * S; const x = c.getContext('2d'); x.scale(S, S);
+    x.beginPath(); x.arc(15, 15, 13.5, 0, 7); x.fillStyle = '#1a1e24'; x.fill(); x.lineWidth = 2.5; x.strokeStyle = w.c; x.stroke();
+    // nuvola
+    x.fillStyle = '#e8edf3'; x.beginPath(); x.arc(11, 13, 4.2, 0, 7); x.arc(16, 10.5, 5.2, 0, 7); x.arc(20.5, 13.5, 3.8, 0, 7); x.fill(); x.fillRect(11, 12.5, 9.5, 4.8);
+    x.fillStyle = x.strokeStyle = w.c; x.lineCap = 'round'; x.lineWidth = 1.8;
+    if (k === 'hail') for (const [a, b] of [[10.5, 21.5], [15.5, 24], [20.5, 21.5]]) { x.beginPath(); x.arc(a, b, 2.1, 0, 7); x.fill(); }
+    else if (k === 'snow' || k === 'ice') for (const a of [11, 19]) for (let i = 0; i < 3; i++) { const t = i * Math.PI / 3; x.beginPath(); x.moveTo(a + 2.6 * Math.cos(t), 22 + 2.6 * Math.sin(t)); x.lineTo(a - 2.6 * Math.cos(t), 22 - 2.6 * Math.sin(t)); x.stroke(); }
+    else if (k === 'rain') for (const a of [11, 15.5, 20]) { x.beginPath(); x.moveTo(a, 19.5); x.lineTo(a - 1.6, 24.5); x.stroke(); }
+    else if (k === 'storm') { x.beginPath(); x.moveTo(16.5, 17); x.lineTo(12.5, 22.5); x.lineTo(15.5, 22.5); x.lineTo(13.5, 27); x.lineTo(19, 20.5); x.lineTo(16, 20.5); x.lineTo(18, 17); x.closePath(); x.fill(); }
+    else if (k === 'fog') for (const [a, b] of [[8, 20.5], [10, 23.5]]) { x.beginPath(); x.moveTo(a, b); x.lineTo(30 - a, b); x.stroke(); }
+    if (k === 'ice') { x.beginPath(); x.moveTo(15, 18.5); x.lineTo(15, 25.5); x.stroke(); }
+    map.addImage(id, x.getImageData(0, 0, 30 * S, 30 * S), {pixelRatio: S});
+  }
+}
+function addWxLayers() {
+  wxIcons();
+  map.addSource('wx', {type: 'geojson', data: {type: 'FeatureCollection', features: []},
+    attribution: '<a href="https://open-meteo.com/" target="_blank">Meteo Open-Meteo</a>'});
+  // striscia colorata al centro del percorso (col bordo scuro) dove è previsto brutto tempo, e l'icona all'inizio
+  map.addLayer({id: 'wx-case', type: 'line', source: 'wx', filter: ['==', ['geometry-type'], 'LineString'], layout: {'line-cap': 'round', 'line-join': 'round'},
+    paint: {'line-color': '#1a1e24', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 17, 8]}}, 'arrow-casing');
+  map.addLayer({id: 'wx-line', type: 'line', source: 'wx', filter: ['==', ['geometry-type'], 'LineString'], layout: {'line-cap': 'round', 'line-join': 'round'},
+    paint: {'line-color': ['get', 'c'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.6, 17, 5]}}, 'arrow-casing');
+  map.addLayer({id: 'wx-icon', type: 'symbol', source: 'wx', filter: ['==', ['geometry-type'], 'Point'],
+    layout: {'icon-image': ['concat', 'wx-', ['get', 'k']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 8, .8, 15, 1.1], 'icon-allow-overlap': true,
+             'symbol-sort-key': ['get', 'o']}});
+  drawWx();
+}
+function drawWx() {
+  const src = map && map.getSource('wx'); if (!src) return;
+  const f = [];
+  if (nav && nav.wx && wxRouteOn) nav.wx.spans.forEach((x, i) => {
+    if (x.s1 < nav.s) return;
+    const w = WX[x.kind], line = routeSlice(Math.max(x.s0, nav.s), x.s1).map(p => [p[1], p[0]]);
+    if (line.length > 1) f.push({type: 'Feature', properties: {c: w.c}, geometry: {type: 'LineString', coordinates: line}});
+    const q = pointAt(Math.max(x.s0, nav.s)).p;
+    f.push({type: 'Feature', properties: {k: x.kind, o: x.kind === 'hail' ? 999 : i}, geometry: {type: 'Point', coordinates: [q[1], q[0]]}});
+  });
+  src.setData({type: 'FeatureCollection', features: f});
+}
+// orario di partenza (fra 15 minuti e 3 ore) con cui il percorso non incontra la grandine
+function leaveLater() {
+  const sm = nav.wx.samples;
+  for (let k = 1; k <= 12; k++) if (!sm.some(x => kindAt(x.m, x.at + k * 900e3) === 'hail')) return Date.now() + k * 900e3;
+  return null;
+}
+function wxAlerts(first) {
+  const sp = nav.wx.spans.filter(x => x.s1 > nav.s);
+  const hail = sp.find(x => x.kind === 'hail');
+  if (hail && !hail.pts.every(x => wasSaid(wxKey('hail', x)))) showHail(hail);
+  const other = sp.filter(x => x.kind !== 'hail' && !wasSaid(wxKey(x.kind, x)));
+  if (first && other.length && !hail) {
+    const txt = other.slice(0, 2).map(x => `${WX[x.kind].t.toLowerCase()} ${x.s0 - nav.s < 300 ? 'già qui' : 'fra ' + fmtDist(x.s0 - nav.s)}`).join(', ');
+    toast('Meteo sul percorso: ' + txt, 6000);
+    const bad = other.find(x => x.kind !== 'rain');
+    if (bad) speak(`Sul percorso ${WX[bad.kind].say} ${bad.s0 - nav.s < 300 ? 'già da qui' : 'fra ' + sayDist(bad.s0 - nav.s)}.`);
+  }
+  // quelli già vicini sono stati appena detti: niente secondo avviso fra un attimo
+  if (first) for (const x of other) if (x.s0 - nav.s < 2500) x.near = true;
+}
+let hailShown = null, hailT = 0;
+function showHail(h) {
+  hailShown = h; h.pts.forEach(x => wxSaid.set(wxKey('hail', x), Date.now()));
+  const d = h.s0 - nav.s, here = d < 300, still = !fix || (fix.speed || 0) < 2;
+  if (d < Math.max(5000, (fix && fix.speed || 0) * 300)) h.near = true;   // già vicina: niente secondo avviso subito dopo
+  const later = still ? leaveLater() : null;
+  $('hailtitle').textContent = here ? 'Grandine qui intorno' : 'Grandine sul percorso';
+  $('hailsub').textContent = `${here ? 'Adesso' : 'Fra ' + fmtDist(d) + ', verso le ' + hhmm(h.at)} · per circa ${fmtDist(Math.max(h.s1 - Math.max(h.s0, nav.s), 100))}`;
+  $('hailtip').textContent = later ? `Partendo alle ${hhmm(later)} la eviti` : '';
+  $('hailgo').style.display = here || nav.hailTried ? 'none' : '';
+  $('hail').classList.add('show'); document.body.classList.add('hailon');
+  document.documentElement.style.setProperty('--hailh', $('hail').offsetHeight + 'px');
+  speak(`Attenzione: ${here ? 'grandine prevista qui intorno adesso' : `grandine prevista sul percorso fra ${sayDist(d)}, verso le ${hhmm(h.at)}`}.`
+    + (later ? ` Partendo alle ${hhmm(later)} la eviti.` : !here && !nav.hailTried ? ' Tocca Evita per cercare un\'altra strada.' : ''));
+  clearTimeout(hailT); if (!still) hailT = setTimeout(hideHail, 40000);
+}
+function hideHail() { clearTimeout(hailT); hailShown = null; $('hail').classList.remove('show'); document.body.classList.remove('hailon'); }
+// zone di grandine da evitare (quelle viste sul percorso, con l'ora prevista): A* paga HAIL_PEN per entrarci
+// se ci arriverebbe entro 45 minuti da quell'ora. Scadono un'ora dopo.
+let hailCells = [];
+function hailEdges(g) {
+  hailCells = hailCells.filter(c => c.at > Date.now() - 3600e3);
+  if (!hailCells.length) return null;
+  if (g.hailFor === hailCells) return g.ehail;
+  const E = g.efrom.length, H = new Int16Array(E), ky = D2R * R;
+  for (let e = 0; e < E; e++) {
+    const v = g.eto[e], la = g.lat[v], lo = g.lon[v];
+    for (let i = 0; i < hailCells.length; i++) {
+      const c = hailCells[i], dy = (la - c.p[0]) * ky; if (Math.abs(dy) > HAIL_R) continue;
+      if (Math.hypot(dy, (lo - c.p[1]) * ky * Math.cos(la * D2R)) < HAIL_R) { H[e] = i + 1; break; }
+    }
+  }
+  g.hailFor = hailCells; g.ehail = H; return H;
+}
+async function avoidHail() {
+  const h = hailShown; hideHail();
+  if (!nav || !nav.wx || !h) return;
+  const old = nav;
+  hailCells = [...hailCells, ...nav.wx.samples.filter(x => x.kind === 'hail').map(x => ({p: x.p, at: x.at}))];
+  const before = nav.total;
+  toast('Cerco una strada senza grandine…', 0);
+  for (let i = 0; busy && i < 50; i++) await new Promise(r => setTimeout(r, 100));
+  if (nav !== old) return;
+  nav.rerouting = true; updateTurn();
+  await planRoute(nav.dest, true, nav.mode);
+  if (old.rerouting) { old.rerouting = false; }
+  if (nav === old) { toast('Non trovo un\'altra strada'); return; }
+  nav.hailTried = true;
+  // il nuovo percorso passa ancora dove c'è grandine?
+  const H = hailEdges(graph), still = H && nav.path.some(e => H[e]);
+  const more = Math.round((nav.total - before) / 1000);
+  toast(still ? 'Nessuna strada evita del tutto la grandine' : `Strada senza grandine${more > 0 ? ` (+${more} km)` : ''}`, 5000);
+  if (still) speak('Non c\'è una strada che eviti del tutto la grandine.');
+  updateTurn();
+}
+// in guida: brutto tempo che si avvicina. Grandine a 5 km (o 5 minuti), il resto a ~2 km (la pioggia solo scritta)
+function wxOnFix(v, busyVoice) {
+  if (!nav.wx || !wxRouteOn) return;
+  for (const x of nav.wx.spans) {
+    const d = x.s0 - nav.s; if (x.s1 < nav.s || x.near) continue;
+    const lim = x.kind === 'hail' ? Math.max(5000, v * 300) : Math.max(2000, v * 90);
+    if (d > lim) break;
+    x.near = true;
+    if (x.kind === 'hail') { speak(d > 300 ? `Grandine fra ${sayDist(d)}: rallenta e, se puoi, fermati al riparo.` : 'Zona di grandine: rallenta.'); toast(`Grandine ${d > 300 ? 'fra ' + fmtDist(d) : 'qui'}`, 6000); return true; }
+    if (busyVoice) { x.near = false; return; }
+    if (x.kind !== 'rain') speak(`${d > 300 ? 'Fra ' + sayDist(d) + ', ' : ''}${WX[x.kind].say}.`);
+    toast(`${WX[x.kind].t} ${d > 300 ? 'fra ' + fmtDist(d) : 'qui'}`, 5000); return true;
+  }
+}
+
 // disegna solo la parte di percorso ancora da fare, a tratti colorati secondo il traffico
 function drawRoute(force) {
   const src = map.getSource('route');
@@ -2473,6 +2746,7 @@ function drawRoute(force) {
     cur.push([b[1], b[0]]);
   }
   src.setData({type:'FeatureCollection', features: feats});
+  drawWx();
 }
 // striscia del traffico: finestra dei prossimi 50 km (o fino all'arrivo), a tratti colorati, e la prossima coda
 function drawStrip(sNow) {
@@ -2700,6 +2974,8 @@ function navOnFix(f) {
     if (dd <= (v > 22 ? 1500 : 600)) { x.said = true; speak(`Fra ${sayDist(Math.max(dd, 50))}, ${x.txt.split(':')[0].toLowerCase()}.`); toast(x.txt, 5000); return updateTurn(); }
     break;
   }
+  // brutto tempo più avanti (la grandine sempre; il resto non sopra l'avviso di una svolta vicina)
+  if (wxOnFix(v, d <= far)) return updateTurn();
   if (!m.warned && d <= far && d > near * 2) { m.warned = true; speak(`Tra ${sayDist(d)}, ${m.text.charAt(0).toLowerCase() + m.text.slice(1)}.`); }
   if (!m.said && d <= near) {
     m.said = m.warned = true;
@@ -3425,6 +3701,7 @@ function sizeFavs() {
 }
 function renderPrefs() {
   $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn;
+  $('wxmap').checked = wxMapOn; $('wxroute').checked = wxRouteOn; $('wxleg').style.display = wxRouteOn ? '' : 'none';
   for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
   if (document.activeElement !== $('key')) $('key').value = ttKey;
   $('keyst').textContent = ttKey ? '✓ Chiave salvata: traffico sempre attivo sulla mappa e nel percorso' : 'Senza chiave: niente traffico, ricerca indirizzi con Photon';
@@ -3675,6 +3952,11 @@ $('chips').addEventListener('click', e => { const b = e.target.closest('button')
 $('spdmap').addEventListener('change', e => { speedOn = e.target.checked; store.set('speedMap', speedOn); speedKeys = null; updateSpeed(); setTrafficLayer(); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
 $('shorttake').addEventListener('click', takeShortcut);
+$('wxmap').addEventListener('change', e => { wxMapOn = e.target.checked; store.set('wxMap', wxMapOn); if (wxMapOn) loadRadar(); setRadarLayer(); });
+$('wxroute').addEventListener('change', e => { wxRouteOn = e.target.checked; store.set('wxRoute', wxRouteOn); $('wxleg').style.display = wxRouteOn ? '' : 'none';
+  if (!wxRouteOn) hideHail(); drawWx(); if (wxRouteOn && nav) { wxNext = 0; routeWeather(false); } });
+$('hailgo').addEventListener('click', avoidHail);
+$('hailok').addEventListener('click', hideHail);
 $('shortno').addEventListener('click', () => hideShortcut(true));
 $('showsearch').addEventListener('change', e => { showSearch = e.target.checked; store.set('showSearch', showSearch); });
 $('askgo').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); if (pending && pending.fav) goPlace(pending.fav); else if (pending) chooseDest(pending); pending = null; });
