@@ -111,6 +111,7 @@ body.nav #overview{display:grid!important}
 #recenter svg{width:21px;height:21px;fill:#fff}
 #gps{position:fixed;left:14px;bottom:calc(106px + env(safe-area-inset-bottom));background:#b3261e;color:#fff;font-weight:700;font-size:16px;padding:9px 14px;border-radius:14px;z-index:3;display:none}
 #gps.show{display:block}
+#gps.dr{background:#a15c00}
 #arrive{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.95);background:var(--panel);border-radius:23px;padding:21px 23px;display:flex;gap:16px;align-items:center;z-index:5;
   box-shadow:0 14px 46px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;width:min(483px,90vw)}
 #arrive.show{opacity:1;transform:translate(-50%,-50%);pointer-events:auto}
@@ -2805,14 +2806,42 @@ function updateTurn() {
   // valori calcolati dall'app (numeri), nessun testo esterno
   $('eta').innerHTML = `<b>${clock(rem)}</b><span>${fmtTime(rem)} · ${fmtDist(nav.total - nav.s)}</span>`;
 }
+// la direzione dell'auto (giroscopio) è compatibile col percorso poco prima o poco dopo dove ti crediamo?
+function hdgOnRoute(h, v) {
+  for (let x = -20; x <= Math.max(40, v * 3); x += 5) if (Math.abs(angDiff(pointAt(nav.s + x).h, h)) < 40) return true;
+  return false;
+}
+// in rotonda (in Italia si gira a sinistra) una curva decisa a destra prima dell'uscita giusta = sei uscito prima
+function earlyExit(v) {
+  const r = motion.turnRate(1000);
+  if (r == null || r < 10) return false;
+  for (const m of [nav.man[nav.k - 1], nav.man[nav.k]]) {
+    if (!m || m.kind !== 'round' || nav.s < m.s + 8) continue;
+    if (nav.s + v * 1.2 < arrowEnd(m) - 20 - 15) return true;
+  }
+  return false;
+}
 function navOnFix(f) {
-  const sn = snapRoute(f.p);
-  const tol = Math.max(35, Math.min(f.acc, 60));
-  if (sn.d <= tol) { nav.off = 0; if (sn.s >= nav.s - 30) { nav.s = sn.s; nav.seg = sn.seg; } f.onRoute = true; }
+  const sn = snapRoute(f.p), v = f.speed || 0, h = motion.hdg;
+  const tol = Math.max(35, Math.min(f.acc, 60)), dtN = Math.min(2, (f.t - (nav.lastT || f.t)) / 1000); nav.lastT = f.t;
+  // giroscopio: svolta o uscita di rotonda diversa dal percorso, la si vede prima che il GPS si allontani
+  if (!f.dr && h != null && v > 3 && !nav.rerouting) {
+    if (!hdgOnRoute(h, v) || earlyExit(v)) { if (!nav.hdgOff) nav.hdgOff = f.t; } else nav.hdgOff = 0;
+  } else nav.hdgOff = 0;
+  const quick = nav.hdgOff && f.t - nav.hdgOff >= 1500 && sn.d > 12;
+  // GPS debole fra i palazzi: se la direzione torna col percorso non si ricalcola per un punto sballato, si avanza a stima
+  const weakOk = !quick && sn.d > tol && f.acc > 40 && !f.dr && h != null && v > 2 && f.t - (nav.weakFrom || f.t) < 20000 && hdgOnRoute(h, v);
+  if (weakOk) { if (!nav.weakFrom) nav.weakFrom = f.t; } else if (!f.dr) nav.weakFrom = 0;
+  if (weakOk) { nav.s = Math.min(nav.total, nav.s + v * dtN); nav.seg = pointAt(nav.s).i; nav.off = 0; f.onRoute = true; }
+  else if (sn.d <= tol && !quick) {
+    nav.off = 0; if (sn.s >= nav.s - (nav.drBack ? 300 : 30)) { nav.s = sn.s; nav.seg = sn.seg; } f.onRoute = true;
+    if (!f.dr) nav.drBack = false;
+  }
   else {
     f.onRoute = false;
     if (!nav.off) nav.off = f.t;
-    if (f.t - nav.off > 4000 && Date.now() - nav.lastRoute > 8000 && !busy) {
+    if ((f.t - nav.off > 4000 || quick) && Date.now() - nav.lastRoute > 8000 && !busy) {
+      nav.hdgOff = 0;
       nav.lastRoute = Date.now(); nav.rerouting = true; updateTurn();
       speak('Ricalcolo il percorso.');
       const old = nav;
@@ -2822,7 +2851,7 @@ function navOnFix(f) {
   }
   // avanza alla manovra successiva
   while (nav.k < nav.man.length - 1 && nav.man[nav.k].s <= nav.s + 4) nav.k++;
-  const m = nav.man[nav.k], d = m.s - nav.s, v = f.speed || 0;
+  const m = nav.man[nav.k], d = m.s - nav.s;
   if (m.kind === 'arrive' && (d < 25 || dist(f.p, nav.dest.p) < 25)) {
     const name = nav.dest.name; speak('Sei arrivato a destinazione.'); stats.arrived(); markNavigated(nav.dest); endNav(); showArrived(name); return;
   }
@@ -3002,6 +3031,11 @@ const stats = (() => {
     if (k < 0) return;                                   // non abbiamo i 100 m prima (GPS appena partito)
     const t0 = buf[k].t; let fermo = 0;
     for (let x = k + 1; x < buf.length; x++) if (buf[x].v < 1.4) fermo += (buf[x].t - buf[x - 1].t) / 1000;
+    // con l'accelerometro si sa al secondo quando l'auto si ferma e riparte (il GPS ci mette 2-4 s)
+    // (un tratto in cui il GPS dice che vai oltre 15 km/h non conta mai come fermo)
+    let fs = 0;
+    for (let x = k + 1; x < buf.length && fs != null; x++) { const q = motion.stillSec(buf[x - 1].t, buf[x].t); fs = q == null ? null : fs + (buf[x].v > 4 && buf[x - 1].v > 4 ? 0 : q); }
+    if (fs != null) fermo = fs;
     const dur = (f.t - t0) / 1000;
     if (dur > 600) return;
     const key = `${j.nid}:${j.win}>${j.wout}:${j.slot.gs}:${j.slot.ora}`;
@@ -3021,7 +3055,7 @@ const stats = (() => {
     const gap = (f.t - trip.tLast) / 1000;
     if (gap > 120) { endTrip(); if (v > 4) startTrip(f); return; }
     const last = buf[buf.length - 1];
-    if (last) { const d = dist(last.p, f.p); if (d < 300) trip.d += d; if (v < 1) trip.fermo += gap; }
+    if (last) { const d = dist(last.p, f.p), fs = motion.stillSec(last.t, f.t); if (d < 300) trip.d += d; trip.fermo += fs != null ? (v > 4 && last.v > 4 ? 0 : fs) : v < 1 ? gap : 0; }
     if (gap > 10) { endRun(); prevE = -1; juncs = []; }
     trip.tLast = f.t;
     buf.push({t: f.t, p: f.p, v}); while (buf.length > 2 && f.t - buf[0].t > 240000) buf.shift();
@@ -3152,18 +3186,137 @@ const stats = (() => {
           get asked() { return on !== null; }, get on() { return !!on; }};
 })();
 
+// ================= sensori del telefono (accelerometro e giroscopio) =================
+// Con l'app aperta e il permesso dato al primo tocco (su iPhone lo stesso di bussola e movimento), DeviceMotion dice:
+//  - fermo / in movimento: in auto ferma (semaforo, coda) le vibrazioni calano subito, il GPS se ne accorge 2-4 s dopo.
+//    Le soglie si tarano da sole su auto e supporto: rumore da fermo e in marcia misurati quando il GPS è sicuro.
+//  - direzione dell'auto: il giroscopio misura quanto giri (rotazione attorno alla verticale, comunque sia montato il
+//    telefono); la direzione assoluta viene dal GPS quando vai dritto, il giroscopio la segue nelle curve senza ritardo.
+//    Serve a riconoscere subito un'uscita di rotonda o una svolta diversa dal percorso, e a stimare dove sei senza GPS.
+// Niente viene salvato: sono solo stati in memoria per la guida e per le statistiche già esistenti.
+const motion = (() => {
+  let on = false, lastEv = 0, lastT = 0;
+  let gx = 0, gy = 0, gz = 0, gOk = false;           // gravità filtrata (verticale del telefono)
+  let rms = 0, win = [], wsum = 0;                    // vibrazione: media quadratica sull'ultimo mezzo secondo (m/s²)
+  let quietFrom = 0, busyFrom = 0, still = null;      // stato fermo/in marcia del sensore
+  const changes = [];                                 // [{t, still}] ultimi 5 minuti
+  let idleN = 0, idle = 0, runN = 0, runV = 0;        // rumore da fermo e in marcia, imparati col GPS
+  let yaw = 0, off = 0, anchored = false;             // direzione: giroscopio integrato + correzione dal GPS
+  // iPhone dà la gravità col segno opposto alle specifiche: si parte da lì e si verifica con le curve del GPS
+  let sign = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? -1 : 1;
+  let corr = 0, rate = 0, handledUntil = 0, rateHist = [], tilt = 0;
+  let lastGps = null;
+  const norm = h => ((h % 360) + 360) % 360, WIN = 500;
+  function thr() {
+    // soglia fra "fermo" e "in marcia": a metà (in scala logaritmica) fra i due rumori misurati, se li abbiamo
+    if (idleN >= 20 && runN >= 20) return Math.max(0.03, Math.min(0.5, Math.sqrt(idle * runV)));
+    if (idleN >= 20) return Math.max(0.05, Math.min(0.5, idle * 2.5));
+    return 0.09;
+  }
+  function setStill(v, t) {
+    if (still === v) return;
+    still = v; changes.push({t, still: v});
+    while (changes.length > 2 && t - changes[1].t > 300000) changes.shift();
+  }
+  function onMotion(e) {
+    const now = performance.now(), dt = lastT ? Math.min((now - lastT) / 1000, 0.2) : 0; lastT = now; lastEv = now;
+    const a = e.accelerationIncludingGravity, r = e.rotationRate;
+    if (!a || a.x == null) return;
+    const k = 1 - Math.exp(-dt / 0.8);
+    if (!gOk) { gx = a.x; gy = a.y; gz = a.z; gOk = true; } else { gx += (a.x - gx) * k; gy += (a.y - gy) * k; gz += (a.z - gz) * k; }
+    // vibrazione: accelerazione senza gravità (se il telefono la dà) o scarto dalla gravità filtrata
+    const l = e.acceleration && e.acceleration.x != null ? e.acceleration : {x: a.x - gx, y: a.y - gy, z: a.z - gz};
+    const m2 = l.x * l.x + l.y * l.y + l.z * l.z;
+    win.push([now, m2]); wsum += m2;
+    while (win.length > 1 && now - win[0][0] > WIN) wsum -= win.shift()[1];
+    rms = Math.sqrt(Math.max(0, wsum / win.length));
+    const gn = Math.hypot(gx, gy, gz) || 9.81;
+    if (r && r.alpha != null && dt > 0) {
+      // rotazione attorno alla verticale (gradi al secondo, positivo = verso destra come la bussola)
+      const w = (r.alpha * gz + r.beta * gx + r.gamma * gy) / gn;
+      const tot = Math.hypot(r.alpha, r.beta, r.gamma);
+      // telefono preso in mano o spostato sul supporto: gira molto attorno ad assi non verticali
+      // (media su ~0,3 s, così una buca da sola non basta)
+      tilt += (Math.sqrt(Math.max(0, tot * tot - w * w)) - tilt) * (1 - Math.exp(-dt / 0.3));
+      if (tilt > 40) { handledUntil = now + 2000; anchored = false; }
+      rate = -sign * w; yaw = norm(yaw + rate * dt);
+      rateHist.push([now, rate]); while (rateHist.length && now - rateHist[0][0] > 3000) rateHist.shift();
+    }
+    if (now < handledUntil) return;
+    const T = thr();
+    // la finestra di mezzo secondo ritarda il cambio: l'istante vero si riporta indietro
+    if (rms < T * 0.85) { busyFrom = 0; if (!quietFrom) quietFrom = now; if (now - quietFrom > 800) setStill(true, quietFrom - WIN * 0.8); }
+    else if (rms > T * 1.15) { quietFrom = 0; if (!busyFrom) busyFrom = now; if (now - busyFrom > 300) setStill(false, busyFrom - WIN * 0.3); }
+  }
+  // a ogni posizione GPS vera: impara le soglie e ancora la direzione
+  function onGps(f, rawHdg) {
+    if (!active()) return;
+    const v = f.speed;
+    if (v != null && performance.now() >= handledUntil) {
+      if (v < 0.2 && f.acc < 30) { idleN++; idle += (rms - idle) / Math.min(idleN, 60); }
+      else if (v > 8) { runN++; runV += (rms - runV) / Math.min(runN, 60); }
+    }
+    if (rawHdg != null && v != null && v > 5) {
+      // il segno del giroscopio dipende dal telefono: si verifica confrontando le curve col GPS
+      if (lastGps && f.t - lastGps.t < 2500) {
+        const dg = angDiff(lastGps.h, rawHdg), dy = angDiff(lastGps.yaw, yaw);
+        if (Math.abs(dg) > 12 && Math.abs(dy) > 6) {
+          corr = Math.max(-4, Math.min(3, corr + Math.sign(dg * dy) * Math.min(1, Math.abs(dg) / 30)));
+          if (corr <= -3) { sign = -sign; anchored = false; corr = 0; }
+        }
+      }
+      lastGps = {t: f.t, h: rawHdg, yaw};
+      const straight = Math.abs(rate) < 6;
+      if (!anchored) { if (straight) { off = angDiff(yaw, rawHdg); anchored = true; } }
+      else off = off + angDiff(norm(yaw + off), rawHdg) * (straight ? 0.3 : 0.08);
+    } else lastGps = null;
+  }
+  function active() { return on && performance.now() - lastEv < 2000; }
+  return {
+    start() { if (on) return; on = true; addEventListener('devicemotion', onMotion, true); },
+    onGps,
+    get on() { return active(); },
+    // fermo secondo il sensore (null = non lo sappiamo)
+    get still() { return active() && performance.now() >= handledUntil ? still : null; },
+    // direzione dell'auto (gradi dal nord) se il giroscopio è ancorato al GPS
+    get hdg() { return active() && anchored && performance.now() >= handledUntil ? norm(yaw + off) : null; },
+    // velocità di rotazione media degli ultimi ms millisecondi (gradi/s, + = verso destra)
+    turnRate(msWin = 1000) { if (!active()) return null; const t = performance.now() - msWin, x = rateHist.filter(h => h[0] >= t); return x.length ? x.reduce((s, h) => s + h[1], 0) / x.length : null; },
+    // secondi da fermo fra t0 e t1 secondo il sensore; null se il sensore non copre tutto l'intervallo
+    stillSec(t0, t1) {
+      if (!changes.length || changes[0].t > t0 || t1 - lastEv > 2000) return null;
+      let s = 0;
+      for (let i = 0; i < changes.length; i++) {
+        if (!changes[i].still) continue;
+        const a = Math.max(t0, changes[i].t), b = Math.min(t1, i + 1 < changes.length ? changes[i + 1].t : t1);
+        if (b > a) s += b - a;
+      }
+      return s / 1000;
+    },
+    debug() { return {rms: +rms.toFixed(3), thr: +thr().toFixed(3), still, idle: +idle.toFixed(3), idleN, runV: +runV.toFixed(3), runN, sign, anchored, hdg: this.hdg, rate: +rate.toFixed(1)}; },
+  };
+})();
+
 // ================= GPS =================
+let gpsFix = null;   // ultima posizione GPS vera (fix può essere una posizione stimata coi sensori)
 function onPos(p) {
   const c = p.coords, now = performance.now();
   const f = {p:[c.latitude, c.longitude], t:now, acc:c.accuracy,
              speed: (c.speed != null && c.speed >= 0) ? c.speed : null,
              hdg: (c.heading != null && !isNaN(c.heading) && c.heading >= 0) ? c.heading : null};
-  if (fix) {
-    const d = dist(fix.p, f.p), dt = (now - fix.t)/1000;
-    if (f.speed == null && dt > 0.3) { const v = d/dt; f.speed = v < 70 ? (fix.speed != null ? fix.speed*0.5 + v*0.5 : v) : fix.speed; }
-    if (f.hdg == null && d > 3) f.hdg = bearing(fix.p, f.p);
+  const prev = gpsFix;
+  if (prev) {
+    const d = dist(prev.p, f.p), dt = (now - prev.t)/1000;
+    if (f.speed == null && dt > 0.3) { const v = d/dt; f.speed = v < 70 ? (prev.speed != null ? prev.speed*0.5 + v*0.5 : v) : prev.speed; }
+    if (f.hdg == null && d > 3) f.hdg = bearing(prev.p, f.p);
   }
-  fix = f;
+  motion.onGps(f, f.hdg);
+  // fermo secondo l'accelerometro: niente velocità fantasma e il segnaposto non balla col GPS
+  if (motion.still && (f.speed || 0) < 2.5) { f.speed = 0; if (fix && dist(fix.p, f.p) < Math.max(15, f.acc)) f.p = fix.p.slice(); }
+  // in marcia: la direzione del giroscopio (già ancorata al GPS) è senza ritardo nelle curve
+  else if (motion.hdg != null && (f.speed || 0) > 2) f.hdg = motion.hdg;
+  if (nav && fix && fix.dr) nav.drBack = true;      // dopo una stima il GPS vero può riportarti un po' indietro
+  gpsFix = f; fix = f;
   if (!shown) { setTimeout(prefetchCommute, 8000); setTimeout(renderDock, 0); }
   if (!shown) { shown = f.p.slice(); map.jumpTo({center:[f.p[1], f.p[0]], zoom:16}); camZoom = 16; }
   const kmh = (f.speed || 0) * 3.6;
@@ -3182,6 +3335,23 @@ function onOrient(e) {
   if (e.webkitCompassHeading != null) compass = e.webkitCompassHeading;
   else if (e.absolute && e.alpha != null) compass = (360 - e.alpha) % 360;
 }
+// GPS perso (galleria, sottopasso): ogni secondo si stima dove sei con l'ultima velocità GPS, il giroscopio per le curve
+// e l'accelerometro per sapere se ti sei fermato. In navigazione si avanza lungo il percorso. Al massimo 60 s
+// (10 s senza sensori). Le posizioni stimate non vanno nelle statistiche.
+const DR_MAX = 60, DR_MAX_NOSENS = 10;
+function drTick() {
+  if (!gpsFix || !fix || document.visibilityState !== 'visible') return;
+  const now = performance.now(), age = (now - gpsFix.t) / 1000;
+  if (age < 2.5 || age > (motion.on ? DR_MAX : DR_MAX_NOSENS) || (gpsFix.speed || 0) < 3) return;
+  const v = motion.still ? 0 : gpsFix.speed, dt = (now - fix.t) / 1000;
+  let p, h;
+  if (nav && fix.onRoute && !nav.rerouting) { const q = pointAt(nav.s + v * dt); p = q.p; h = q.h; }
+  else { h = motion.hdg ?? fix.hdg; if (h == null) return; p = move(fix.p, v * dt, h); }
+  fix = {p, t: now, acc: gpsFix.acc, speed: v, hdg: h, dr: true};
+  $('spd').textContent = v * 3.6 < 1 ? '0' : Math.round(v * 3.6);
+  if (nav) navOnFix(fix);
+}
+setInterval(drTick, 1000);
 
 // ================= animazione =================
 // zoom in guida come Waze: sui rettilinei si allontana quanto basta per vedere fino alla prossima svolta,
@@ -3206,13 +3376,14 @@ function frame(now) {
   const dt = Math.min((now - lastFrame)/1000, .1); lastFrame = now;
   if (fix && shown) {
     const moving = fix.speed != null && fix.speed > 1.2, ahead = Math.min((now - fix.t)/1000, 1.6);
-    let target = fix.p, want = moving && fix.hdg != null ? fix.hdg : (compass ?? shownHdg);
+    const mh = moving ? (motion.hdg ?? fix.hdg) : null;
+    let target = fix.p, want = mh != null ? mh : (compass ?? shownHdg);
     if (nav && fix.onRoute) {
       // aggancio alla strada: avanza lungo il percorso, curve comprese
       const sA = nav.s + (moving ? fix.speed * ahead : 0), q = pointAt(sA);
       target = q.p; if (moving) want = q.h;
       const lo = laneOffAt(sA); if (lo) target = move(q.p, lo, q.h + 90);   // davanti alle corsie la freccia sta sulla linea del percorso, nella corsia
-    } else if (moving && fix.hdg != null) target = move(fix.p, fix.speed * ahead, fix.hdg);
+    } else if (mh != null) target = move(fix.p, fix.speed * ahead, mh);
     if (dist(shown, target) > 300) shown = target.slice();
     else { const k = 1 - Math.exp(-dt/0.22); shown[0] += (target[0]-shown[0])*k; shown[1] += (target[1]-shown[1])*k; }
     shownHdg = (shownHdg + angDiff(shownHdg, want)*(1 - Math.exp(-dt/0.3)) + 360) % 360;
@@ -3267,14 +3438,15 @@ function recenter() {
 // GPS assente o impreciso
 let gpsState = '';
 function updateGpsState(now) {
-  if (!fix) return;
+  if (!gpsFix) return;
   // da fermo l'iPhone può aggiornare il GPS di rado: "perso" solo se gli aggiornamenti si fermano mentre ti muovi
-  const st = now - fix.t > 10000 && (fix.speed || 0) > 1.5 ? 'lost' : fix.acc > 60 ? 'weak' : '';
+  const dr = fix.dr && now - fix.t < 2000;
+  const st = dr && now - gpsFix.t > 4000 ? 'dr' : now - gpsFix.t > 10000 && (gpsFix.speed || 0) > 1.5 ? 'lost' : gpsFix.acc > 60 ? 'weak' : '';
   if (st === gpsState) return;
   gpsState = st;
   const el = $('gps');
-  el.textContent = st === 'lost' ? 'Segnale GPS perso' : st === 'weak' ? 'GPS impreciso' : '';
-  el.classList.toggle('show', !!st);
+  el.textContent = st === 'dr' ? 'Posizione stimata' : st === 'lost' ? 'Segnale GPS perso' : st === 'weak' ? 'GPS impreciso' : '';
+  el.classList.toggle('show', !!st); el.classList.toggle('dr', st === 'dr');
 }
 
 // ================= ricerca destinazione =================
@@ -3559,8 +3731,11 @@ async function askOrient() {
   if (orientOn) return;
   try {
     if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
+      // su iPhone bussola e accelerometro/giroscopio sono un solo permesso: si chiedono insieme, nello stesso tocco
+      const pm = typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission ? DeviceMotionEvent.requestPermission().catch(() => '') : null;
       if (await DeviceOrientationEvent.requestPermission() === 'granted') { addEventListener('deviceorientation', onOrient, true); orientOn = true; }
-    } else { addEventListener('deviceorientationabsolute', onOrient, true); orientOn = true; }
+      if (pm ? await pm === 'granted' : orientOn) motion.start();
+    } else { addEventListener('deviceorientationabsolute', onOrient, true); orientOn = true; motion.start(); }
   } catch (_) {}
 }
 function unlockByTouch() {
@@ -3751,7 +3926,7 @@ addEventListener('resize', () => setTimeout(fixViewport, 120));
 initMap();
 boot();
 // esposto solo per i test
-window.__nav = {stats, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
+window.__nav = {stats, motion, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
 }
 </script>
 </body>
