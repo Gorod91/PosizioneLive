@@ -261,13 +261,45 @@ body.nav .favmk{display:none}
 #setting-for button{background:#fff;color:var(--blue);min-height:46px}
 .hdr{display:flex;justify-content:space-between;align-items:center}
 .hdr button{background:none;font-size:15px;min-height:37px;opacity:.9;color:#7fb0ff}
-#chips{display:flex;gap:9px;margin-top:12px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;flex:none}
-#chips::-webkit-scrollbar{display:none}
-#chips button{display:flex;align-items:center;gap:7px;min-height:46px;font-size:17px;padding:0 16px;border-radius:23px;flex:none;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis}
-#chips svg{width:21px;height:21px;fill:currentColor}
-#chips button.unset{opacity:.55;font-weight:500}
+/* preferiti in Cerca: griglia di 2 righe (icona tonda + nome), l'ultimo posto è "Altri" (pagina con tutti i preferiti) */
+#chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:12px 6px;margin-top:16px;flex:none}
+#chips button{display:flex;flex-direction:column;align-items:center;gap:6px;min-height:0;padding:4px 2px;background:none;border-radius:14px;font-size:14px;font-weight:600;min-width:0}
+#chips button i{display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:var(--blue)}
+#chips svg{width:26px;height:26px;fill:#fff}
+#chips button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chips button.unset i{background:#2a313d}
+#chips button.unset span{opacity:.6}
+#chips button.hid{display:none}
+#chips button.more i{background:#1d232d;border:1.5px solid #ffffff2e}
+#chips button.more svg{fill:#7fb0ff}
+#chips button.more span{color:#7fb0ff}
+/* tutti i preferiti */
+#fbody .row{cursor:pointer}
+#fbody .row .ic{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;flex:none;background:var(--blue)}
+#fbody .row .ic svg{width:25px;height:25px;fill:#fff}
+#fbody .row.unset .ic{background:#2a313d}
+#fbody .row.unset .t small{color:#7fb0ff;opacity:1}
+#fbody .row .rgo{margin-left:4px}
+#fbody .card .row:first-child{border-top:0}
+#allfavs #fbody{display:block}
+#fbody .foot{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}
+#fbody .foot button{flex:1;min-height:52px}
+@media (orientation:landscape){
+  /* in orizzontale: preferiti a sinistra, cronologia a destra */
+  #sheet{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);grid-template-rows:auto auto minmax(0,1fr) auto;column-gap:21px}
+  #sbar,#setting-for,#shint{grid-column:1/-1}
+  #setting-for{grid-row:2}
+  #shint{grid-row:4}
+  #chips{grid-column:1;grid-row:3;align-self:start}
+  #results{grid-column:2;grid-row:3;min-height:0}
+  #sheet.setting #results{grid-column:1/-1}
+  #fbody .card{display:grid;grid-template-columns:1fr 1fr}
+  #fbody .card .row:nth-child(2){border-top:0}
+  #fbody .card .row:nth-child(even){border-left:1px solid #232a35}
+  #fbody .foot{max-width:520px;margin:16px auto 0}
+}
 #shint{margin:0;opacity:.55;font-size:14px;text-align:center}
-@media (prefers-reduced-motion:reduce){#sheet,#sheet.open,#prefs,#prefs.open,#trips,#trips.open{transition:none}}
+@media (prefers-reduced-motion:reduce){#sheet,#sheet.open,#prefs,#prefs.open,#trips,#trips.open,#allfavs,#allfavs.open{transition:none}}
 #sbar{display:flex;gap:9px}
 #q{flex:1;font:18px Figtree,system-ui,sans-serif;background:#1d232d;color:#fff;border:0;border-radius:16px;padding:0 16px;min-height:55px;-webkit-user-select:text;user-select:text}
 #results{flex:1;overflow-y:auto;margin:12px 0;-webkit-overflow-scrolling:touch}
@@ -302,16 +334,17 @@ body.nav .favmk{display:none}
 #spdleg span{display:flex;justify-content:space-between;margin-top:5px;opacity:.6}
 .row button+button{margin-left:-4px}
 /* ---- impostazioni ---- */
-#prefs,#trips{position:fixed;inset:0;background:var(--bg);z-index:6;display:flex;flex-direction:column;transform:translateX(100%);visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s .28s;
+#prefs,#trips,#allfavs{position:fixed;inset:0;background:var(--bg);z-index:6;display:flex;flex-direction:column;transform:translateX(100%);visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s .28s;
        padding:calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
-#prefs.open,#trips.open{transform:none;visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+#prefs.open,#trips.open,#allfavs.open{transform:none;visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
 #sheet{z-index:7}
 #trips{z-index:7}
-#phead,#thead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px}
-#phead h2,#thead h2{margin:0;font-size:28px;font-weight:800}
-#pdone,#tdone{background:var(--blue);padding:0 25px}
-#pbody,#tbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;gap:16px;align-content:start;padding-bottom:7px}
-@media (orientation:landscape){#pbody,#tbody{grid-template-columns:1fr 1fr;gap:16px 21px}}
+#allfavs{z-index:8}
+#phead,#thead,#fhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px}
+#phead h2,#thead h2,#fhead h2{margin:0;font-size:28px;font-weight:800}
+#pdone,#tdone,#fdone{background:var(--blue);padding:0 25px}
+#pbody,#tbody,#fbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;gap:16px;align-content:start;padding-bottom:7px}
+@media (orientation:landscape){#pbody,#tbody,#fbody{grid-template-columns:1fr 1fr;gap:16px 21px}}
 /* ---- storico navigazioni ---- */
 #tbody .row{min-height:56px}
 #tbody .row .v{font-weight:800;font-size:19px;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -609,6 +642,11 @@ body.prev:not(.nav) #dock{display:none}
   </div>
 </div>
 
+
+<div id="allfavs" role="dialog" aria-label="Preferiti">
+  <div id="fhead"><h2>Preferiti</h2><button id="fdone">Fine</button></div>
+  <div id="fbody"></div>
+</div>
 
 <div id="trips" role="dialog" aria-label="Storico navigazioni">
   <div id="thead"><h2>Storico</h2><button id="tdone">Fine</button></div>
@@ -3912,7 +3950,10 @@ function renderFavs() {
       : `<div class="row fadd"><button class="addbtn" data-add="1">+ Aggiungi preferito</button></div>`);
   // chip rapidi in Cerca: Casa e Lavoro sempre (se mancano li imposti da lì), gli altri solo se ci sono
   $('chips').innerHTML = ['home','work', ...extraKeys()].map(k =>
-    `<button data-go="${k}"${places[k] ? '' : ' class="unset"'}>${placeIcon(k)}${esc(placeName(k))}</button>`).join('');
+    `<button data-go="${k}"${places[k] ? '' : ' class="unset"'}><i>${placeIcon(k)}</i><span>${esc(placeName(k))}</span></button>`).join('')
+    + '<button class="more" data-more="1"><i><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></i><span>Altri</span></button>';
+  fitChips();
+  if ($('allfavs').classList.contains('open')) renderAllFavs();
   // pannello in basso: Casa e Lavoro sempre, poi gli altri preferiti, poi + per aggiungerne uno
   $('dfavs').innerHTML = ['home','work', ...extraKeys()].map(k =>
     `<button data-go="${k}"${places[k] ? '' : ' class="unset"'}>${placeIcon(k)}${esc(placeName(k))}</button>`).join('')
@@ -3946,6 +3987,27 @@ function sizeFavs() {
     el.classList.toggle('mid', !far && d >= 44 && d < 110);
   });
 }
+// Cerca: tiene i preferiti che stanno in 2 righe, con "Altri" come ultimo tasto della seconda
+function fitChips() {
+  const c = $('chips'); if (!c.offsetParent) return;
+  const bs = [...c.querySelectorAll('button[data-go]')];
+  const cols = getComputedStyle(c).gridTemplateColumns.split(' ').length, room = cols * 2 - 1;
+  bs.forEach((b, i) => b.classList.toggle('hid', i >= room));
+}
+addEventListener('resize', () => { if ($('sheet').classList.contains('open')) fitChips(); });
+// pagina con tutti i preferiti: tocco sulla riga = parte; i non impostati aprono la ricerca dell'indirizzo
+function renderAllFavs() {
+  const near = fix ? fix.p : null;
+  const row = k => { const x = places[k];
+    return `<div class="row${x ? '' : ' unset'}" data-go="${k}"><span class="ic">${placeIcon(k)}</span>`
+      + `<span class="t"><b>${esc(placeName(k))}</b><small>${x ? (near ? fmtDist(dist(near, x.p)) + ' · ' : '') + esc(x.sub || x.name) : 'Tocca per impostare'}</small></span>`
+      + (x ? '<button class="rgo">Vai</button>' : '') + '</div>'; };
+  const keys = ['home','work', ...extraKeys()];
+  $('fbody').innerHTML = `<div class="card">${keys.map(row).join('')}</div>`
+    + '<div class="foot"><button data-add="1">+ Aggiungi</button><button data-edit="1">Modifica</button></div>';
+}
+function openAllFavs() { renderAllFavs(); $('allfavs').classList.add('open'); }
+function closeAllFavs() { $('allfavs').classList.remove('open'); }
 function renderPrefs() {
   $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn;
   for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
@@ -3964,14 +4026,14 @@ function closePrefs() { for (const id of ['key', 'sburl', 'sbkey']) $(id).blur()
 function openSheet(mode = null) {
   setMode = mode;
   $('sheet').classList.add('open'); $('q').value = '';
-  $('chips').style.display = mode ? 'none' : '';
+  $('chips').style.display = mode ? 'none' : ''; $('sheet').classList.toggle('setting', !!mode);
   $('setting-for').classList.toggle('on', !!mode);
   $('setting-for').innerHTML = mode ? `<span>Cerca l'indirizzo di ${esc(placeName(mode))}</span><button id="usehere">Posizione attuale</button>` : '';
   $('q').placeholder = mode ? `Indirizzo di ${placeName(mode)}` : 'Dove andiamo?';
   renderFavs(); showHistory();
   // su iPhone la tastiera si apre solo se il campo prende il focus nello stesso istante del tocco:
   // quindi subito, non dopo l'animazione (prima il pannello va reso visibile, da qui la lettura di offsetHeight)
-  void $('sheet').offsetHeight;
+  void $('sheet').offsetHeight; fitChips();
   try { $('q').focus({preventScroll: true}); } catch (_) { $('q').focus(); }
 }
 function closeSheet() { $('sheet').classList.remove('open'); $('q').blur(); setMode = null; }
@@ -4188,6 +4250,14 @@ $('zoomlv').addEventListener('click', () => {
 renderZoomBtn();
 $('pdone').addEventListener('click', closePrefs);
 $('tripsopen').addEventListener('click', openTrips);
+$('fdone').addEventListener('click', closeAllFavs);
+$('fbody').addEventListener('click', e => {
+  if (e.target.closest('[data-add]')) { closeAllFavs(); closeSheet(); favAdding = true; favEdit = null; openPrefs(); try { $('newfav').focus(); } catch (_) {} return; }
+  if (e.target.closest('[data-edit]')) { closeAllFavs(); closeSheet(); openPrefs(); return; }
+  const r = e.target.closest('.row'); if (!r) return; const k = r.dataset.go;
+  closeAllFavs();
+  if (places[k]) { closeSheet(); goPlace(k); } else openSheet(k);
+});
 $('tdone').addEventListener('click', () => { $('trips').classList.remove('open'); renderPrefs(); });
 $('tbody').addEventListener('click', e => {
   const x = e.target.closest('.resx');
@@ -4209,6 +4279,7 @@ $('siok').addEventListener('click', () => { stats.setOn(true); $('statsintro').c
 $('sino').addEventListener('click', () => { stats.setOn(false); $('statsintro').classList.remove('show'); toast('Statistiche spente: puoi attivarle nelle Impostazioni'); });
 $('clearhist').addEventListener('click', () => { history = []; store.set('history', history); drawHist(); renderPrefs(); toast('Cronologia cancellata'); });
 $('chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.go;
+  if (b.dataset.more) { $('q').blur(); openAllFavs(); return; }
   if (places[k]) { closeSheet(); goPlace(k); } else openSheet(k); });
 $('spdmap').addEventListener('change', e => { speedOn = e.target.checked; store.set('speedMap', speedOn); speedKeys = null; updateSpeed(); setTrafficLayer(); applySpeedBase(); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
