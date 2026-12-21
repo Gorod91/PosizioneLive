@@ -1532,7 +1532,7 @@ function sideOf(p){ if(!p.to) return 1;
   const mLon=s3lon(p.node[1]), ax=(p.node[0]-p.from[0])*mLon, ay=(p.node[1]-p.from[1])*S3_LAT, bx=(p.to[0]-p.node[0])*mLon, by=(p.to[1]-p.node[1])*S3_LAT;
   const cr=ax*by-ay*bx, dot=ax*bx+ay*by; return (cr<0 && Math.abs(Math.atan2(cr,dot))>Math.PI/6) ? -1 : 1; }
 function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat], to}]
-  const YAW = 12*Math.PI/180, PX_HEAD = 38, TILT = .65;   // TILT: quota dell'inclinazione della mappa con cui si piega all'indietro           // altezza della lanterna sullo schermo, px
+  const YAW = 0, PX_HEAD = 38, TILT = .65;   // TILT: quota dell'inclinazione della mappa con cui si piega all'indietro           // altezza della lanterna sullo schermo, px
   const V=[], C=[], N=[], E=[];                        // posizione, colore, normale, emissione
   const tri=(a,b,c,col,n,e=0)=>{for(const p of [a,b,c]){V.push(...p);C.push(...col);N.push(...n);E.push(e);}};
   const quad=(a,b,c,d,col,n,e)=>{tri(a,b,c,col,n,e);tri(a,c,d,col,n,e);};
@@ -1596,10 +1596,15 @@ function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat]
       gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
       // assi nel mondo (E, N, Su), in metri. h = orizzontale verso la telecamera
       const pt=map.getPitch(), tl=Math.max(pt*TILT,65-pt)*Math.PI/180;   // inclinazione all'indietro: mai più di ~25° fra luci e sguardo
-      const h=[-Math.sin(br),-Math.cos(br),0], side=[-h[1],h[0],0];       // side: destra guardando la lanterna da davanti... (verso est se h punta a sud)
       const add=(a,b,ka=1,kb=1)=>[a[0]*ka+b[0]*kb,a[1]*ka+b[1]*kb,a[2]*ka+b[2]*kb];
-      const u0=add([0,0,1],h,Math.cos(tl),-Math.sin(tl)), f0=add([0,0,1],h,Math.sin(tl),Math.cos(tl));
-      const r0=[f0[1]*u0[2]-f0[2]*u0[1],f0[2]*u0[0]-f0[0]*u0[2],f0[0]*u0[1]-f0[1]*u0[0]];   // r = f × u
+      // ogni lanterna guarda verso di te: verso il punto della mappa in basso al centro dello schermo (dove c'è la tua freccia),
+      // così quelle a destra si girano un po' a sinistra e viceversa
+      const cw=map.getCanvas().clientWidth, ch=map.getCanvas().clientHeight, me=map.unproject([cw/2, ch*.8]);
+      let u0,f0,r0;
+      const face=pos=>{ const mLon=s3lon(pos[1]); let hx=(me.lng-pos[0])*mLon, hy=(me.lat-pos[1])*S3_LAT, l=Math.hypot(hx,hy);
+        const hc=[-Math.sin(br),-Math.cos(br)], h0=l>1?[hx/l+hc[0],hy/l+hc[1]]:hc, l0=Math.hypot(...h0)||1, h=[h0[0]/l0,h0[1]/l0,0];   // a metà fra la telecamera e te: si gira, ma le luci restano ben visibili
+        u0=add([0,0,1],h,Math.cos(tl),-Math.sin(tl)); f0=add([0,0,1],h,Math.sin(tl),Math.cos(tl));
+        r0=[f0[1]*u0[2]-f0[2]*u0[1],f0[2]*u0[0]-f0[0]*u0[2],f0[0]*u0[1]-f0[1]*u0[0]]; };   // r = f × u
       const toMerc=(mc,s,v)=>[mc.x+s*v[0],mc.y-s*v[1],s*v[2]];
       const sx=P=>{const m=matrix,x=m[0]*P[0]+m[4]*P[1]+m[8]*P[2]+m[12],w=m[3]*P[0]+m[7]*P[1]+m[11]*P[2]+m[15];return x/w;};
       const basis=phi=>{const c=Math.cos(phi),sn=Math.sin(phi);return {u:add(u0,r0,c,sn),r:add(r0,u0,c,-sn),f:f0};};
@@ -1607,11 +1612,11 @@ function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat]
         return {W:([s*r[0],-s*r[1],s*r[2],0, s*f[0],-s*f[1],s*f[2],0, s*u[0],-s*u[1],s*u[2],0, mc.x,mc.y,0,1]),
                 N:new Float32Array([...r,...f,...u])}; };
       // disegno dal più lontano al più vicino
-      const cw=map.getCanvas().clientWidth, ch=map.getCanvas().clientHeight, list=[];
+      const list=[];
       for(const p of sema3dPts){ if(!sema3dNear.has(p.v)) continue; const q=map.project(p.node); if(q.x<-150||q.x>cw+150||q.y<-150||q.y>ch+300) continue;   // solo quelli sullo schermo
-        const pos=roadside(p.from,p.node,6*k*fz,22*k*fz*sideOf(p)); list.push({mc:maplibregl.MercatorCoordinate.fromLngLat(pos,0),d:-map.project(pos).y}); }
+        const pos=roadside(p.from,p.node,6*k*fz,22*k*fz*sideOf(p)); list.push({pos,mc:maplibregl.MercatorCoordinate.fromLngLat(pos,0),d:-map.project(pos).y}); }
       list.sort((a,b)=>b.d-a.d);
-      for(const {mc} of list){ const s=mc.meterInMercatorCoordinateUnits()*E;
+      for(const {pos,mc} of list){ const s=mc.meterInMercatorCoordinateUnits()*E; face(pos);
         // il palo deve restare dritto sullo schermo: giro attorno all'asse di vista finché la cima sta sopra la base
         const x0=sx([mc.x,mc.y,0]), g=phi=>sx(toMerc(mc,s,add([0,0,0],basis(phi).u,0,1.6)))-x0;
         let p0=0,p1=.1,g0=g(p0),g1=g(p1);
