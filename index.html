@@ -831,7 +831,7 @@ const SPEED_PAL = {vivid: ['#d32f2f', '#f57c00', '#f9c80e', '#8bc34a', '#2e8b3d'
 const SPEED_COLOR = (v, pal = 'vivid') => ['interpolate', ['linear'], v, ...SPEED_STOPS.flatMap((k, i) => [k, SPEED_PAL[pal][i]])];
 // Larghezza delle strade dello stile della mappa, per classe (motorway, trunk, …, minor, service, link), così i colori
 // coprono esattamente la strada originale invece di starci sopra come una linea in più. Le espressioni dello stile
-// (interpolate/step sullo zoom, già allargate ×2,6 in style.load) si campionano a vari zoom.
+// (interpolate/step sullo zoom, già allargate ×2,1 in style.load) si campionano a vari zoom.
 const ROAD_W_LAYERS = {motorway: ['road_motorway', 'highway_motorway_inner'], trunk: ['road_trunk_primary', 'highway_major_inner'],
   primary: ['road_trunk_primary', 'highway_major_inner'], secondary: ['road_secondary_tertiary', 'highway_major_inner'],
   tertiary: ['road_secondary_tertiary', 'highway_major_inner'], minor: ['road_minor', 'highway_minor'],
@@ -949,9 +949,9 @@ function initMap() {
       const set = (id, k, v) => { try { map.setPaintProperty(id, k, v); } catch (_) {} };
       for (const L of map.getStyle().layers) {
         const sl = L['source-layer'];
-        // tutte le strade (non ferrovie/sentieri) larghe 2,6 volte lo stile originale, bordi compresi, per vederle bene da lontano
+        // tutte le strade (non ferrovie/sentieri) larghe 2,1 volte lo stile originale, bordi compresi, per vederle bene da lontano (2,6 fino al 22/12/2026: Francesco le voleva un po' più strette)
         if (sl === 'transportation' && L.type === 'line' && !/rail|path|track|ferry|aerialway|pier/.test(L.id)) {
-          const w = scaleWidth(map.getPaintProperty(L.id, 'line-width'), 2.6);
+          const w = scaleWidth(map.getPaintProperty(L.id, 'line-width'), 2.1);
           if (w !== undefined) set(L.id, 'line-width', w);
         }
         if (sl === 'transportation' && L.type === 'line' && /casing/.test(L.id)) set(L.id, 'line-color', dark ? '#14171c' : '#1a1e24');
