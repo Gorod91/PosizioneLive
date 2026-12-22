@@ -235,18 +235,27 @@ body.hailon #wxnow{display:none!important}
 #wxleg{padding:0 16px 14px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;opacity:.85}
 #wxleg span{display:flex;align-items:center;gap:6px}
 #wxleg i{width:18px;height:6px;border-radius:3px;box-shadow:0 0 0 1.5px #1a1e24}
-/* in guida: autovelox fisso o Tutor in arrivo; finché c'è, l'etichetta del meteo aspetta */
-#velox{position:fixed;left:12px;bottom:calc(var(--hudh,90px) + 44px + env(safe-area-inset-bottom));display:none;grid-template-columns:auto 1fr;column-gap:11px;align-items:center;padding:7px 18px 7px 9px;border-radius:20px;
+/* in guida: autovelox fisso o Tutor in arrivo; #avviso: coda, incidente, lavori, strada chiusa, richiamo, strada più veloce */
+:is(#velox,#avviso){position:fixed;left:12px;bottom:calc(var(--hudh,90px) + 44px + env(safe-area-inset-bottom));display:none;grid-template-columns:auto 1fr;column-gap:11px;align-items:center;padding:7px 18px 7px 9px;border-radius:20px;
   background:var(--panel);box-shadow:0 5px 16px rgba(0,0,0,.4);border:3px solid #ff9500;font-size:20px;z-index:3;max-width:calc(100vw - 24px)}
-#velox img{grid-row:1/3;height:58px}
-#velox b{line-height:1.15}#velox span{font-size:18px;line-height:1.2;opacity:.85}
+:is(#velox,#avviso) img{grid-row:1/3;height:58px}
+:is(#velox,#avviso) b{line-height:1.15}:is(#velox,#avviso) span{font-size:18px;line-height:1.2;opacity:.85}
 #velox.over{border-color:#e6261f;background:#e6261f;color:#fff}#velox.over span{opacity:1}
-body.nav #velox.show{display:grid}
-body.nav.veloxon #wxnow,body.hailon #velox,body.tedit #velox{display:none!important}
-@media (orientation:landscape){#velox{position:static;max-width:none;flex:none;box-shadow:none;padding:6px 10px 6px 8px}}
+body.nav :is(#velox,#avviso).show{display:grid}
+body.hailon #velox,body.hailon #avviso,body.tedit #velox,body.tedit #avviso{display:none!important}
+/* una sola etichetta per volta, scelta da chips() */
+body:not([data-chip=velox]) #velox,body:not([data-chip=avviso]) #avviso,body:not([data-chip=wxnow]) #wxnow{display:none!important}
+/* in verticale messaggi e stato del GPS salgono sopra l'etichetta */
+@media (orientation:portrait){body.nav.chipon #gps{bottom:calc(var(--hudh,90px) + 132px + env(safe-area-inset-bottom))}body.nav.chipon:not(.hailon) #toast{bottom:calc(var(--hudh,90px) + 184px + env(safe-area-inset-bottom))}}
+#avviso.rosso{border-color:#e6261f}#avviso.blu{border-color:#5b95ff}#avviso.verde{border-color:#2fbf71}
+@media (orientation:landscape){:is(#velox,#avviso){position:static;max-width:none;flex:none;box-shadow:none;padding:6px 10px 6px 8px}}
 /* telefoni bassi o colonna piena (#side.k1): tutto su una riga, il riquadro della svolta ha bisogno di spazio */
-@media (orientation:landscape) and (max-height:380px){#velox{grid-template-columns:auto auto 1fr;column-gap:7px;font-size:17px;padding:2px 8px 2px 6px;border-radius:14px}#velox img{grid-row:1;height:36px}#velox span{font-size:16px;white-space:nowrap}}
-@media (orientation:landscape){#side.k1 #velox{grid-template-columns:auto auto 1fr;column-gap:7px;font-size:17px;padding:2px 8px 2px 6px;border-radius:14px}#side.k1 #velox img{grid-row:1;height:36px}#side.k1 #velox span{font-size:16px;white-space:nowrap}}
+@media (orientation:landscape) and (max-height:380px){:is(#velox,#avviso){grid-template-columns:auto auto 1fr;column-gap:7px;font-size:17px;padding:2px 8px 2px 6px;border-radius:14px}:is(#velox,#avviso) img{grid-row:1;height:36px}:is(#velox,#avviso) span{font-size:16px;white-space:nowrap}}
+@media (orientation:landscape){#side.k1 :is(#velox,#avviso){grid-template-columns:auto auto 1fr;column-gap:7px;font-size:17px;padding:2px 8px 2px 6px;border-radius:14px}#side.k1 :is(#velox,#avviso) img{grid-row:1;height:36px}#side.k1 :is(#velox,#avviso) span{font-size:16px;white-space:nowrap}}
+/* una riga sola: resta intera la distanza, si accorcia il titolo */
+@media (orientation:landscape) and (max-height:380px){#avviso{grid-template-columns:auto minmax(0,1fr) auto!important}#avviso b{font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#avviso span i{display:none}}
+@media (orientation:landscape){#side.k1 #avviso{grid-template-columns:auto minmax(0,1fr) auto!important}#side.k1 #avviso b{font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#side.k1 #avviso span i{display:none}}
+#avviso i{font-style:normal}
 #wxinfo{display:block;margin-top:3px}
 #wxmapleg{padding:0 16px 12px;font-size:13px}
 #wxmapleg i{display:block;height:9px;border-radius:5px;background:linear-gradient(90deg,#a8e6a1,#4cbf4c 17%,#1e8f2e 33%,#ffe600 50%,#ff9900 67%,#e8231e 83%,#b0189b)}
@@ -277,7 +286,7 @@ body.nav .favmk{display:none}
   #lanes{position:static;grid-area:3/1/4/3;justify-self:center;max-width:100%;border-radius:12px;background:#0003;padding:4px 9px}
   #lanes svg{height:44px;width:auto}
   #gps{left:calc(var(--side) + env(safe-area-inset-left) + 14px);bottom:calc(16px + env(safe-area-inset-bottom))}
-  #arrive{left:calc(50% + var(--side)/2)}
+  #arrive{left:calc(50% + var(--side)/2);max-width:calc(100vw - var(--side) - 28px)}
   #hud{position:static;flex:1;flex-direction:column;align-items:stretch;justify-content:flex-end;padding:0;background:none}
   /* velocità e limite: fuori dalla colonna, in basso a sinistra sulla mappa (la colonna resta per svolta, arrivo, Termina) */
   #spdrow{position:fixed;left:calc(var(--side) + env(safe-area-inset-left) + 14px);bottom:calc(14px + env(safe-area-inset-bottom));z-index:3;
@@ -680,6 +689,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
     <div class="hb"><button id="hailgo" class="on">Evita</button><button id="hailok">Ok</button></div>
   </div>
   <div id="velox"><img alt=""><b></b><span></span></div>
+  <div id="avviso" role="status"><img alt=""><b></b><span></span></div>
   <div id="wxnow" aria-live="polite"><img alt=""><b></b><span></span></div>
   <div id="hud">
     <div id="spdrow"><div id="spdbox"><div id="spd">–</div><div id="unit">km/h</div></div><div id="limit" aria-label="Limite di velocità"></div></div>
@@ -967,9 +977,70 @@ const audio = (() => {
   };
 })();
 // ogni avviso passa di qui: detto a voce, oppure col suo suono (id null = in modalità Suoni non suona niente)
-function avvisa(id, text) {
+// vista: per gli avvisi che hanno la loro etichetta (#avviso), {t: titolo, m: metri dall'inizio del percorso} o {t, sotto, per: ms}
+function avvisa(id, text, vista) {
+  if (id) mostra(id, vista);
   if (avvisi === 'suoni') { if (id && audio.acceso(id)) audio.suona(id); }
   else speak(text);
+}
+
+// ================= avvisi sullo schermo =================
+// Ogni suono ha il suo avviso visivo: il riquadro che gli corrisponde compare e lampeggia (anche a voce e in muto).
+const AVV = (() => {
+  const ico = (sfondo, s) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="58" height="58" viewBox="0 0 48 48"><g fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">${sfondo}${s}</g></svg>`);
+  const quadro = c => `<rect x="2" y="2" width="44" height="44" rx="12" fill="${c}" stroke="none"/>`, tri = c => `<path d="M24 5 45 42H3z" fill="${c}" stroke="${c}"/>`;
+  const auto = y => `<path d="M17 ${y}h14l3 5H14z" fill="#fff" stroke="none"/><rect x="11" y="${y + 4.500}" width="26" height="6" rx="2" fill="#fff" stroke="none"/>`;   // una dietro l'altra
+  return {
+    coda: {c: 'rosso', i: ico(quadro('#e6261f'), auto(5.500) + auto(18.500) + auto(31.500))},
+    incidente: {c: 'rosso', i: ico(quadro('#e6261f'), '<path d="M24 8l4 9 9-4-4 9 8 5-9 2 1 9-9-5-9 5 1-9-9-2 8-5-4-9 9 4z" fill="#fff" stroke-width="1"/>')},
+    lavori: {c: '', i: ico(tri('#ff9500'), '<path d="M24 18v11M24 35.500v.5" stroke="#111"/>')},
+    chiusa: {c: 'rosso', i: ico('<circle cx="24" cy="24" r="22" fill="#d7191f" stroke="none"/>', '<path d="M13 24h22" stroke-width="8" stroke-linecap="butt"/>')},
+    richiamo: {c: 'blu', i: ico(quadro('#0a5cff'), '<path d="M16 38V24a7 7 0 0 1 7-7h12M28 9l8 8-8 8"/>')},
+    richiamosx: {c: 'blu', i: ico(quadro('#0a5cff'), '<path d="M32 38V24a7 7 0 0 0-7-7H13M20 9l-8 8 8 8"/>')},
+    veloce: {c: 'verde', i: ico(quadro('#00a05a'), '<path d="M11 13l11 11-11 11M25 13l11 11-11 11"/>')}
+  };
+})();
+const VISTA = {velox: 'velox', veloxforte: 'velox', destra: 'turn', sinistra: 'turn', pioggia: 'wxnow', pioggiaforte: 'wxnow', temporale: 'wxnow', neve: 'wxnow', ghiaccio: 'wxnow', nebbia: 'wxnow', grandine: 'wxnow'};
+let avv = null, detto = {el: '', at: 0};     // avviso in #avviso; ultima etichetta annunciata
+function mostra(id, vista) {
+  if (vista && AVV[id]) avv = {id, ...vista, at: Date.now(), nav};
+  const quale = () => id === 'arrivo' ? ($('reach').classList.contains('show') ? 'reach' : 'arrive')
+    : id === 'grandine' && document.body.classList.contains('hailon') ? 'hail'
+    : id === 'veloce' && !vista ? 'short' : AVV[id] ? 'avviso' : VISTA[id];
+  const el = quale();
+  if (el === 'avviso' || el === 'velox' || el === 'wxnow') { if (id !== 'grandine' && hailShown) hideHail(); detto = {el, at: Date.now()}; }
+  // un attimo dopo: il riquadro deve prima comparire
+  setTimeout(() => { if (nav) { wxChip(); veloxChip(); avvisoChip(); } lampeggia(quale()); if (AVV[id] && id.startsWith('richiamo')) lampeggia('turn'); }, 60);
+}
+function lampeggia(id) {
+  const el = $(id); if (!el || !el.animate) return;
+  const col = id === 'turn' ? '#5b95ff' : id === 'arrive' || id === 'reach' ? '#2fbf71' : getComputedStyle(el).borderTopColor, no = {boxShadow: '0 0 0 0 transparent'}, si = {boxShadow: `0 0 0 7px ${col}, 0 0 26px 8px ${col}`};
+  const calmo = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  el.animate(calmo ? [si, si, no] : [no, si, no], {duration: calmo ? 1800 : 650, iterations: calmo ? 1 : 3, easing: 'ease-in-out'});
+}
+// coda, incidente, lavori e strada chiusa restano finché non ci arrivi; gli altri qualche secondo
+function avvisoChip() {
+  const el = $('avviso');
+  if (avv && (!nav || avv.nav !== nav || (avv.m != null && nav.s > avv.m - 5) || (avv.per && Date.now() - avv.at > avv.per))) avv = null;
+  if (!avv) el.className = '';
+  else {
+    const a = AVV[avv.id]; el.className = 'show ' + a.c;
+    const im = el.querySelector('img'); if (im.src !== a.i) im.src = a.i;
+    el.querySelector('b').textContent = avv.t;
+    el.querySelector('span').innerHTML = avv.m != null ? '<i>fra </i>' + fmtDist(avv.m - nav.s) : avv.sotto || '';   // solo numeri e testi fissi
+  }
+  chips();
+}
+// c'è posto per una sola etichetta: quella appena annunciata per 6 secondi, poi la più vicina fra autovelox e avviso, poi il meteo
+function chips() {
+  const on = id => $(id).classList.contains('show');
+  let k = 'wxnow';
+  if (Date.now() - detto.at < 6000 && on(detto.el)) k = detto.el;
+  else if (on('velox') && on('avviso')) { const x = nav.velox.find(x => x.m > nav.s - 15); k = x && avv.m != null && avv.m < x.m ? 'avviso' : 'velox'; }
+  else if (on('velox')) k = 'velox';
+  else if (on('avviso')) k = 'avviso';
+  if (document.body.dataset.chip !== k) document.body.dataset.chip = k;
+  document.body.classList.toggle('chipon', !!nav && on(k));
 }
 
 // ================= stato posizione =================
@@ -3273,8 +3344,8 @@ function fitSide() {
 }
 // scatta a ogni cambio di contenuto o di spazio, prima che la schermata si ridisegni
 { const mo = new MutationObserver(() => { fitSide(); mo.takeRecords(); });
-  for (const id of ['turn', 'hail', 'wxnow', 'hud']) mo.observe($(id), {childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style']});
-  mo.observe(document.body, {attributes: true, attributeFilter: ['class']}); }
+  for (const id of ['turn', 'hail', 'wxnow', 'velox', 'avviso', 'hud']) mo.observe($(id), {childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style']});
+  mo.observe(document.body, {attributes: true, attributeFilter: ['class', 'data-chip']}); }
 addEventListener('resize', fitSide);
 let ctlT = null, ctlSince = 0;
 function hideCtl() { clearTimeout(ctlT); document.body.classList.remove('ctl'); }
@@ -3289,7 +3360,7 @@ function endNav(msg) {
   tripClose(false);
   hideShortcut(); closeTourEdit();
   nav = null; clearTour(); document.body.classList.remove('nav', 'ctl'); clearTimeout(ctlT); overview = false; applyView();
-  hideHail(); drawWx(); wxMapVis(); drawVelox(); veloxChip();
+  hideHail(); drawWx(); wxMapVis(); drawVelox(); veloxChip(); avvisoChip();
   map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('route-head')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]});
@@ -3838,9 +3909,8 @@ async function refreshTrafficNav() {
     const gain = remaining - res.real;
     if (gain > 120) {
       const min = Math.round(gain / 60);
-      avvisa('veloce', `Trovato un percorso più veloce: risparmi ${min} ${min === 1 ? 'minuto' : 'minuti'}.`);
       startNav(nav.dest, res);
-      toast(`Percorso più veloce: −${min} min`, 4000);
+      avvisa('veloce', `Trovato un percorso più veloce: risparmi ${min} ${min === 1 ? 'minuto' : 'minuti'}.`, {t: 'Più veloce', sotto: `−${min} min`, per: 8000});
     }
     // stesso traffico anche per i tratti dopo, se stanno sulle stesse strade
     for (const l of legCache.values()) if (l.gid === g.gid && l.path) { const ct = routeTimes(g, l.path, l.endT); l.T = ct[ct.length - 1]; }
@@ -4383,6 +4453,7 @@ function drawWx() {
 }
 // in guida, etichetta fissa col brutto tempo previsto nei prossimi 15 km (il più serio; non quello in cui sei già)
 const WX_RANK = {hail: 6, ice: 5, snow: 4, storm: 3, fog: 2, rain: 1};
+let wxDetto = null;
 function wxChip() {
   const el = $('wxnow'); if (!el) return;
   let best = null;
@@ -4391,6 +4462,7 @@ function wxChip() {
     const sc = WX_RANK[x.kind] * 1e5 - (x.s0 - nav.s);
     if (!best || sc > best.sc) best = {x, sc};
   }
+  if (wxDetto && nav && nav.wx && nav.wx.spans.includes(wxDetto.x) && Date.now() - wxDetto.at < 12000 && wxDetto.x.s0 > nav.s) best = wxDetto;   // quello appena annunciato
   if (!best) { el.className = ''; return; }
   const {x} = best;
   el.className = 'show k-' + x.kind;
@@ -4421,6 +4493,7 @@ function wxAlerts(first) {
     const txt = other.slice(0, 2).map(x => `${wxT(x).toLowerCase()} ${x.s0 - nav.s < 300 ? 'già qui' : 'fra ' + fmtDist(x.s0 - nav.s)}`).join(', ');
     toast('Meteo sul percorso: ' + txt, 6000);
     const bad = other[0];
+    if (bad) wxDetto = {x: bad, at: Date.now()};
     if (bad) avvisa(wxSuono(bad), `Sul percorso ${wxSay(bad)} ${bad.s0 - nav.s < 300 ? 'già da qui' : 'fra ' + sayDist(bad.s0 - nav.s)}.`);
   }
   // quelli già vicini sono stati appena detti: niente secondo avviso fra un attimo
@@ -4506,6 +4579,7 @@ function wxOnFix(v, busyVoice) {
     if (d > lim) break;
     if (busyVoice && x.kind !== 'hail') return;
     x.near = true;
+    wxDetto = {x, at: Date.now()};
     avvisa(wxSuono(x), x.kind === 'hail' ? `Grandine prevista fra ${sayDist(d)}.` : `Fra ${sayDist(d)}, ${wxSay(x)}.`);
     return true;
   }
@@ -4603,7 +4677,7 @@ function codaOnFix(v, turnSoon) {
   const p = pointAt(a).p;
   if (codaSaid && Date.now() - codaSaid.at < 300000 && dist(codaSaid.p, p) < 2000) return false;
   codaSaid = {p, at: Date.now()};
-  avvisa('coda', `Coda fra ${sayDist(a - nav.s)}.`); toast(`Coda fra ${fmtDist(a - nav.s)}`, 5000);
+  avvisa('coda', `Coda fra ${sayDist(a - nav.s)}.`, {t: 'Coda', m: a});
   return true;
 }
 // a ogni fotogramma: proietta la freccia sul percorso e disegna il pezzetto da lì al punto successivo
@@ -4828,7 +4902,7 @@ function pointAt(s) {
 }
 function updateTurn() {
   if (!nav) return;
-  veloxChip();
+  veloxChip(); avvisoChip();
   if (nav.rerouting) {
     if (nav.arrowK !== -2) { nav.arrowK = -2; map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]}); map.getSource('lanes')?.setData({type:'FeatureCollection', features:[]}); }
     $('lanes').classList.remove('show');
@@ -4930,7 +5004,7 @@ function navOnFix(f) {
   for (const x of nav.incs) {
     const dd = x.m - nav.s;
     if (x.said || dd < 0) continue;
-    if (dd <= (v > 22 ? 1500 : 600)) { x.said = true; avvisa(INC_SUONO[x.cat], `Fra ${sayDist(Math.max(dd, 50))}, ${x.txt.split(':')[0].toLowerCase()}.`); toast(x.txt, 5000); return updateTurn(); }
+    if (dd <= (v > 22 ? 1500 : 600)) { x.said = true; avvisa(INC_SUONO[x.cat], `Fra ${sayDist(Math.max(dd, 50))}, ${x.txt.split(':')[0].toLowerCase()}.`, {t: x.txt.split(':')[0], m: x.m}); return updateTurn(); }
     break;
   }
   if (codaOnFix(v, !m.said && d <= near + v * 4)) return updateTurn();
@@ -4938,7 +5012,7 @@ function navOnFix(f) {
   if (wxOnFix(v, d <= far)) return updateTurn();
   // tanta strada senza indicazioni: un richiamo tenue prima della prossima manovra (a voce c'è già "Tra 1 km…")
   const q = avvisi === 'suoni' && Date.now() - indicatoAt >= RICHIAMO_MIN * 60000 && nav.man.slice(nav.k).find(manSuono), dq = q ? q.s - nav.s : 0;
-  if (q && !q.richiamo && dq <= Math.max(500, Math.min(2000, v * 65)) && dq > near * 2) { q.richiamo = true; avvisa(manSuono(q) === 'sinistra' ? 'richiamosx' : 'richiamo'); }
+  if (q && !q.richiamo && dq <= Math.max(500, Math.min(2000, v * 65)) && dq > near * 2) { q.richiamo = true; avvisa(manSuono(q) === 'sinistra' ? 'richiamosx' : 'richiamo', '', {t: q.ramp ? 'Fra poco esci' : 'Fra poco svolti', m: q.s, per: 20000}); }
   if (!m.warned && d <= far && d > near * 2) { m.warned = true; speak(`Tra ${sayDist(d)}, ${m.text.charAt(0).toLowerCase() + m.text.slice(1)}.`); }
   if (!m.said && d <= near && m.kind === 'lane') m.said = m.warned = true;   // la corsia la si dice prima, non sull'incrocio
   if (!m.said && d <= near) {
