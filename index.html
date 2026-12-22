@@ -841,7 +841,7 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem('nav_'+k); return v == null ? d : JSON.parse(v); } catch(_) { return d; } },
   set(k, v){ try { localStorage.setItem('nav_'+k, JSON.stringify(v)); } catch(_) {} }
 };
-let ttKey = store.get('key', ''), avvisi = store.get('avvisi', store.get('voice', true) ? 'voce' : 'muto'),   // 'voce', 'suoni' o 'muto'
+let ttKey = store.get('key', ''), avvisi = store.get('avvisi', store.get('voice', true) ? 'suoni' : 'muto'),   // 'voce', 'suoni' (predefinita) o 'muto'; 'voice' è il vecchio tasto acceso/spento
      avoidTolls = store.get('tolls', false), avoidZtl = store.get('ztl', true),
     showSearch = store.get('showSearch', true), history = store.get('history', []),
     places = store.get('places', {home:null, work:null});
@@ -917,24 +917,26 @@ const audio = (() => {
   const HZ = 44100, pronti = new Map(), el = new Audio(); el.preload = 'auto';
   let off = new Set(store.get('suoniOff', [])), vol = store.get('suoniVol', 100), fine = 0, turno = 0, sbloccato = false;
   function sessione() { try { if (navigator.audioSession) navigator.audioSession.type = avvisi === 'suoni' ? 'transient' : 'auto'; } catch (_) {} }
-  function wav(x) {
-    const b = new DataView(new ArrayBuffer(44 + x.length * 2)), s = (o, t) => { for (let i = 0; i < t.length; i++) b.setUint8(o + i, t.charCodeAt(i)); };
-    s(0, 'RIFF'); b.setUint32(4, 36 + x.length * 2, true); s(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
-    b.setUint32(24, HZ, true); b.setUint32(28, HZ * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); s(36, 'data'); b.setUint32(40, x.length * 2, true);
-    for (let i = 0; i < x.length; i++) b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x[i])) * 32767, true);
+  // WAV stereo: in auto svolte dal loro lato, pioggia e tuoni tutto intorno
+  function wav(buf) {
+    const L = buf.getChannelData(0), D = buf.getChannelData(1), n = L.length * 4, b = new DataView(new ArrayBuffer(44 + n));
+    const s = (o, t) => { for (let i = 0; i < t.length; i++) b.setUint8(o + i, t.charCodeAt(i)); }, pcm = x => Math.max(-1, Math.min(1, x)) * 32767;
+    s(0, 'RIFF'); b.setUint32(4, 36 + n, true); s(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 2, true);
+    b.setUint32(24, HZ, true); b.setUint32(28, HZ * 4, true); b.setUint16(32, 4, true); b.setUint16(34, 16, true); s(36, 'data'); b.setUint32(40, n, true);
+    for (let i = 0; i < L.length; i++) { b.setInt16(44 + i * 4, pcm(L[i]), true); b.setInt16(46 + i * 4, pcm(D[i]), true); }
     return URL.createObjectURL(new Blob([b], {type: 'audio/wav'}));
   }
   // su iPhone il volume di <audio> non si può cambiare: si prepara il suono già al volume scelto
   function prepara(id) {
     if (!pronti.has(id)) pronti.set(id, (async () => {
-      const c = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, Math.ceil(HZ * (Suoni.dur(id) + .3)), HZ);
+      const c = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, Math.ceil(HZ * (Suoni.dur(id) + .3)), HZ);
       const k = c.createDynamicsCompressor(); k.threshold.value = -6; k.ratio.value = 12; k.connect(c.destination);
       Suoni.play(c, k, id, .01, vol / 100);
-      return wav((await c.startRendering()).getChannelData(0));
+      return wav(await c.startRendering());
     })().catch(e => { pronti.delete(id); throw e; }));
     return pronti.get(id);
   }
-  async function preparaTutti() { for (const id of Suoni.ids) if (!off.has(id)) await prepara(id).catch(() => {}); }
+  async function preparaTutti() { for (const id of Suoni.ids) if (!off.has(id === 'richiamosx' ? 'richiamo' : id)) await prepara(id).catch(() => {}); }
   // un suono alla volta: il successivo aspetta la fine, ma se dovesse tardare più di 2,5 s si salta (l'avviso è vecchio)
   async function suona(id, prova) {
     try {
@@ -952,10 +954,10 @@ const audio = (() => {
     // da chiamare dentro un tocco: un attimo di silenzio, e da lì in poi l'elemento può suonare da solo
     sblocca() {
       if (avvisi !== 'suoni' || typeof Suoni === 'undefined') return;
-      if (!sbloccato) { sbloccato = true; sessione(); el.src = wav(new Float32Array(HZ / 20)); el.play().catch(() => { sbloccato = false; }); }
+      if (!sbloccato) { sbloccato = true; sessione(); const z = new Float32Array(HZ / 20); el.src = wav({getChannelData: () => z}); el.play().catch(() => { sbloccato = false; }); }
       preparaTutti();
     },
-    acceso: id => !off.has(id),
+    acceso: id => !off.has(id === 'richiamosx' ? 'richiamo' : id),
     accendi(ids, on) { for (const id of ids) on ? off.delete(id) : off.add(id); store.set('suoniOff', [...off]); },
     get vol() { return vol; },
     set vol(v) { vol = v; store.set('suoniVol', v); for (const p of pronti.values()) p.then(URL.revokeObjectURL, () => {}); pronti.clear(); preparaTutti(); }
@@ -4916,7 +4918,7 @@ function navOnFix(f) {
   if (wxOnFix(v, d <= far)) return updateTurn();
   // tanta strada senza indicazioni: un richiamo tenue prima della prossima manovra (a voce c'è già "Tra 1 km…")
   const q = avvisi === 'suoni' && Date.now() - indicatoAt >= RICHIAMO_MIN * 60000 && nav.man.slice(nav.k).find(manSuono), dq = q ? q.s - nav.s : 0;
-  if (q && !q.richiamo && dq <= Math.max(500, Math.min(2000, v * 65)) && dq > near * 2) { q.richiamo = true; avvisa('richiamo'); }
+  if (q && !q.richiamo && dq <= Math.max(500, Math.min(2000, v * 65)) && dq > near * 2) { q.richiamo = true; avvisa(manSuono(q) === 'sinistra' ? 'richiamosx' : 'richiamo'); }
   if (!m.warned && d <= far && d > near * 2) { m.warned = true; speak(`Tra ${sayDist(d)}, ${m.text.charAt(0).toLowerCase() + m.text.slice(1)}.`); }
   if (!m.said && d <= near && m.kind === 'lane') m.said = m.warned = true;   // la corsia la si dice prima, non sull'incrocio
   if (!m.said && d <= near) {
