@@ -2,7 +2,7 @@
 // Note di una sola scala per ciò che è tranquillo, note stonate solo per i pericoli; veloce = urgente, lento = informazione.
 // Timbro scelto da Francesco nel prototipo ("Legno medio"): marimba smorzata, poche armoniche alte.
 const Suoni = (() => {
-  const GIU = 5, TAGLIO = 3600;   // semitoni sotto la nota scritta; Hz oltre cui si toglie brillantezza
+  const BASE = 1.25, GIU = 5, TAGLIO = 3600;   // volume di partenza; semitoni sotto la nota scritta; Hz oltre cui si toglie brillantezza
   const hz = m => 440 * 2 ** ((m - 69) / 12);
   const noiseOf = new WeakMap(), roomOf = new WeakMap();
   function noise(c) {
@@ -41,7 +41,7 @@ const Suoni = (() => {
       const g = c.createGain(); g.gain.value = .45; b.connect(g); g.connect(out); out = b;
     }
     if (lato === 0 || !c.createStereoPanner) return out;
-    const p = c.createStereoPanner(), [x, y] = Array.isArray(lato) ? lato : [lato, lato];
+    const p = c.createStereoPanner(), [x, y] = (Array.isArray(lato) ? lato : [lato, lato]).map(v => Math.sign(v) * Math.sqrt(Math.abs(v)));   // radice: tutto spinto verso i lati
     p.pan.setValueAtTime(x, t); if (y !== x) p.pan.linearRampToValueAtTime(y, t + d);
     p.connect(out); return p;
   }
@@ -74,7 +74,7 @@ const Suoni = (() => {
   // richiamo: l'accordo avvolge, le due note finali arrivano dal lato dove si dovrà svoltare
   function richiamo(c, o, t, x) {
     for (const [k, m, p] of [[0, 60, -.8], [.12, 67, .8], [.24, 76, 0]]) da(p, () => { tone(c, o, t + k, hz(m), .4, 1.1, {a: .5}); tone(c, o, t + k, hz(m) * 2, .1, .9, {a: .5}); });
-    seq(c, o, t, [[1.15, 79, .6, .3, x * .6], [1.4, 84, .7, .6, x * .9]]);
+    seq(c, o, t, [[1.15, 79, .7, .3, x], [1.4, 84, .8, .6, x]]);
   }
 
   // dur: secondi; g: volume (livellati a misura); taglio: dove serve più brillantezza (scatto, pioggia)
@@ -92,8 +92,8 @@ const Suoni = (() => {
     neve: {dur: 1.6, g: 0.87, f(c, o, t) { gocce(c, o, t); seq(c, o, t, [[.36, 88, .7, .4, -.8], [.6, 86, .6, .4, .5], [.84, 81, .55, .4, -.4], [1.1, 79, .5, .6, .8]]); }},
     ghiaccio: {dur: 1.2, g: 0.93, f(c, o, t) { gocce(c, o, t); seq(c, o, t, [[.3, 90, .7, .2, -.9], [.38, 91, .7, .2, -.8], [.46, 90, .7, .2, -.9]]); da([-.9, .9], () => tone(c, o, t + .56, hz(91 - GIU), .55, .55, {to: .4, a: .02})); }},
     nebbia: {dur: 1.5, g: 0.66, f(c, o, t) { gocce(c, o, t); for (const x of [-1, 1]) da(x, () => hiss(c, o, t + .25, .26, .6, 'bandpass', 700, 1.2, .4, 450)); [[64, 'dietro'], [71, 'dietro'], [74, '']].forEach(([m, x]) => a(x, () => tone(c, o, t + .25, hz(m), .3, .8, {a: .4}))); }},
-    destra: {dur: 0.5, g: 1.25, f(c, o, t) { seq(c, o, t, [[0, 74, .8, .18, .6], [.12, 81, .9, .3, .95]]); }},
-    sinistra: {dur: 0.5, g: 1.25, f(c, o, t) { seq(c, o, t, [[0, 81, .8, .18, -.6], [.12, 74, .9, .3, -.95]]); }},
+    destra: {dur: 0.5, g: 1.5, largo: 1, f(c, o, t) { seq(c, o, t, [[0, 74, .8, .18, 1], [.12, 81, .9, .3, 1]]); }},
+    sinistra: {dur: 0.5, g: 1.5, largo: 1, f(c, o, t) { seq(c, o, t, [[0, 81, .8, .18, -1], [.12, 74, .9, .3, -1]]); }},
     richiamo: {dur: 2, g: .45, f(c, o, t) { richiamo(c, o, t, 1); }},
     richiamosx: {dur: 2, g: .45, f(c, o, t) { richiamo(c, o, t, -1); }},
     veloce: {dur: 0.8, g: 0.73, f(c, o, t) { seq(c, o, t, [[0, 72, .8, .2, -.9], [.07, 76, .8, .2, -.5], [.14, 79, .85, .2, 0], [.21, 84, .9, .25, .5], [.36, 88, .9, .45, .9]]); }},
@@ -147,10 +147,25 @@ const Suoni = (() => {
     const s = c.createBufferSource(); s.buffer = tuonoOf.get(c); s.connect(o); s.start(t);
   }
 
+  // allarga lo stereo: più differenza fra i canali, stessa somma (su un altoparlante solo non cambia niente)
+  function allarga(c, dest, w) {
+    const sp = c.createChannelSplitter(2), m = c.createChannelMerger(2);
+    for (const i of [0, 1]) for (const k of [0, 1]) { const g = c.createGain(); g.gain.value = (i === k ? 1 + w : 1 - w) / 2; sp.connect(g, i); g.connect(m, 0, k); }
+    m.connect(dest);
+    const ing = c.createGain(); ing.channelCount = 2; ing.channelCountMode = 'explicit'; ing.connect(sp); return ing;
+  }
+  // tetto morbido: fino a 0,6 il suono passa intatto, oltre si piega senza mai superare 1. Così si può alzare molto senza gracchiare
+  const TETTO = 8, curva = new Float32Array(8193).map((_, i) => { const x = (i / 4096 - 1) * TETTO, a = Math.abs(x); return Math.sign(x) * (a < .6 ? a : .6 + .32 * Math.tanh((a - .6) / .32)); });
+  function forte(c, dest, k) {
+    const g = c.createGain(), w = c.createWaveShaper(); g.gain.value = k / TETTO; w.curve = curva; w.oversample = '2x'; g.connect(w); w.connect(dest); return g;
+  }
+
+  // vol: 1 = 100%
   function play(c, dest, id, t, vol = 1) {
     const s = S[id], g = c.createGain(), wet = c.createGain(), rv = c.createConvolver(), lp = c.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = Math.max(TAGLIO, s.taglio || 0); lp.Q.value = .5; lp.connect(dest);
-    g.gain.value = .5 * s.g * vol; wet.gain.value = .32; rv.buffer = room(c);
+    lp.type = 'lowpass'; lp.frequency.value = Math.max(TAGLIO, s.taglio || 0); lp.Q.value = .5;
+    lp.connect(allarga(c, forte(c, dest, vol * BASE), s.largo || 1.7));
+    g.gain.value = .5 * s.g; wet.gain.value = .32; rv.buffer = room(c);
     g.connect(lp); g.connect(rv); rv.connect(wet); wet.connect(lp);
     s.f(c, g, t);
   }
