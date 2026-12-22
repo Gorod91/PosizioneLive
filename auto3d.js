@@ -326,15 +326,14 @@ for (const [x, front] of [[AXF, true], [AXR, false]]) for (const s of [1, -1]) {
   const w = makeWheel(s); pivot.add(w); car.add(pivot); wheels.push({ pivot, w, front });
 }
 
-// ---------- a terra: ombra, alone chiaro (di giorno, stacca l'auto dalla linea blu) e luce dei fari (di notte) ----------
+// ---------- a terra: ombra e luce dei fari (di notte) ----------
 function tex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
 const radial = stops => x => { const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); stops.forEach(([o, c]) => g.addColorStop(o, c)); x.fillStyle = g; x.fillRect(0, 0, 128, 128); };
 function floor(w, d, map, x, y, order) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }));
   m.rotation.x = -Math.PI / 2; m.position.set(x, y, 0); m.renderOrder = order; car.add(m); return m;
 }
-const halo = floor(6.4, 3.9, tex(128, 128, radial([[0, 'rgba(255,255,255,.9)'], [.6, 'rgba(255,255,255,.6)'], [1, 'rgba(255,255,255,0)']])), 0, 0.004, -3);
-floor(5.2, 2.9, tex(128, 128, radial([[0, 'rgba(0,0,0,.6)'], [.62, 'rgba(0,0,0,.45)'], [1, 'rgba(0,0,0,0)']])), 0, 0.008, -2);
+const shade = floor(5.2, 2.9, tex(128, 128, radial([[0, 'rgba(0,0,0,.6)'], [.62, 'rgba(0,0,0,.45)'], [1, 'rgba(0,0,0,0)']])), 0, 0.008, -2);
 const beam = floor(4.9, 6.2, tex(256, 256, x => {
   for (const s of [-1, 1]) {                     // un ventaglio per faro, sfumato in lunghezza e ai lati
     x.save(); x.translate(0, 128 + s * 25); x.rotate(s * 0.10);
@@ -363,7 +362,8 @@ return {
     for (const w of wheels) w.w.userData.spin.rotation.z -= v * dt / WR;
     const p = inclina * RAD; camera.position.set(-Math.sin(p) * DIST, Math.cos(p) * DIST, 0); camera.up.set(Math.cos(p), Math.sin(p), 0); camera.lookAt(0, 0, 0);
     hemi.intensity = notte ? 0.7 : 1.2; sun.intensity = notte ? 0.8 : 2.2; scene.environmentIntensity = notte ? 0.45 : 0.6;
-    halo.visible = !notte; beam.visible = notte; front.forEach(s => s.visible = notte); stops.forEach(s => s.visible = frena);
+    shade.scale.set(notte ? 1 : .92, notte ? 1 : .8, 1); shade.material.opacity = notte ? 1 : .6;   // di giorno solo un filo d'ombra
+    beam.visible = notte; front.forEach(s => s.visible = notte); stops.forEach(s => s.visible = frena);
     M.led.emissiveIntensity = notte ? 10 : 5; M.lens.emissiveIntensity = notte ? 6 : 2.5;
     M.tailLed.emissiveIntensity = frena ? 9 : notte ? 4 : 1.7; M.brakeLed.emissiveIntensity = frena ? 14 : 0;
     renderer.render(scene, camera); return true;
