@@ -3,9 +3,6 @@ name: Misura gli autovelox in OpenStreetMap (solo informativo)
 # Conta gli autovelox fissi mappati in Italia. Non cambia l'app: rapporto e dati finiscono nel ramo "rapporti".
 on:
   workflow_dispatch:
-  push:
-    branches: [autovelox-fissi]
-    paths: [.github/workflows/misura_autovelox.yml]
 
 permissions:
   contents: write   # per salvare il rapporto nel ramo "rapporti"

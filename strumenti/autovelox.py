@@ -169,17 +169,12 @@ def main(pbf, poly, uscita, rapporto=None, aree=''):
                 uno = 1
                 if diff(h, rotte[0]) > 90:
                     h += 180
-            elif not rotte:
-                dd = tags.get('direction')
-                if verso:
-                    # carreggiata a senso unico; se l'apparecchio è a metà fra due carreggiate il verso resta ignoto
-                    if verso < 0:
-                        h += 180
-                    uno = 0 if any(v is not best and v[0] < d + 6 and 140 < diff(v[2] + (180 if v[3] < 0 else 0), h) for v in vic) else 1
-                elif dd in ('forward', 'backward'):
-                    uno = 1
-                    if dd == 'backward':
-                        h += 180
+            elif not rotte and verso:
+                # carreggiata a senso unico; se l'apparecchio è a metà fra due carreggiate il verso resta ignoto.
+                # Il tag direction non si usa: dice dove guarda la telecamera, che può riprendere davanti o da dietro.
+                if verso < 0:
+                    h += 180
+                uno = 0 if any(v is not best and v[0] < d + 6 and 140 < diff(v[2] + (180 if v[3] < 0 else 0), h) for v in vic) else 1
         l = limite(tags.get('maxspeed'), lim_rel.get(i), ms)
         righe.append([round(q[0], 6), round(q[1], 6), round(h) % 360 if h != -1 else -1, uno, l, tipo])
         conta['tutor' if tipo else 'autovelox'] += 1

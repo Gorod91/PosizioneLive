@@ -220,6 +220,17 @@ body.hailon #wxnow{display:none!important}
 @media (orientation:landscape){#wxnow{position:static;max-width:none;flex:none;box-shadow:none;border-radius:18px;padding:8px 12px 8px 8px;font-size:19px;
     grid-template-columns:auto 1fr;column-gap:9px}
   body.nav #wxnow.show{display:grid}#wxnow img{grid-row:1/3;width:44px;height:44px}#wxnow b{white-space:normal;line-height:1.15}#wxnow span{margin:0;font-size:17px}}
+/* in guida: autovelox fisso o Tutor in arrivo; finché c'è, l'etichetta del meteo aspetta */
+#velox{position:fixed;left:12px;bottom:calc(var(--hudh,90px) + 44px + env(safe-area-inset-bottom));display:none;grid-template-columns:auto 1fr;column-gap:11px;align-items:center;padding:7px 18px 7px 9px;border-radius:20px;
+  background:var(--panel);box-shadow:0 5px 16px rgba(0,0,0,.4);border:3px solid #ff9500;font-size:20px;z-index:3;max-width:calc(100vw - 24px)}
+#velox img{grid-row:1/3;height:58px}
+#velox b{line-height:1.15}#velox span{font-size:18px;line-height:1.2;opacity:.85}
+#velox.over{border-color:#e6261f;background:#e6261f;color:#fff}#velox.over span{opacity:1}
+body.nav #velox.show{display:grid}
+body.nav.veloxon #wxnow,body.hailon #velox,body.tedit #velox{display:none!important}
+@media (orientation:landscape){#velox{position:static;max-width:none;flex:none;box-shadow:none;padding:6px 10px 6px 8px}}
+/* telefoni bassi: tutto su una riga, il riquadro della svolta ha bisogno di spazio */
+@media (orientation:landscape) and (max-height:380px){#velox{grid-template-columns:auto auto 1fr;column-gap:7px;font-size:17px;padding:2px 8px 2px 6px;border-radius:14px}#velox img{grid-row:1;height:36px}#velox span{font-size:16px;white-space:nowrap}}
 #wxleg{padding:0 16px 14px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;opacity:.85}
 #wxleg span{display:flex;align-items:center;gap:6px}
 #wxleg i{width:18px;height:6px;border-radius:3px;box-shadow:0 0 0 1.5px #1a1e24}
@@ -674,6 +685,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
     <div class="ht"><b id="hailtitle">Grandine sul percorso</b><small id="hailsub"></small><small id="hailtip"></small></div>
     <div class="hb"><button id="hailgo" class="on">Evita</button><button id="hailok">Ok</button></div>
   </div>
+  <div id="velox"><img alt=""><b></b><span></span></div>
   <div id="wxnow" aria-live="polite"><img alt=""><b></b><span></span></div>
   <div id="hud">
     <div id="spdrow"><div id="spdbox"><div id="spd">–</div><div id="unit">km/h</div></div><div id="limit" aria-label="Limite di velocità"></div></div>
@@ -767,6 +779,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
       <div class="card">
         <label class="row"><span class="t"><b>Evita pedaggi</b><small>Niente autostrade a pagamento</small></span><input id="tolls" class="sw" type="checkbox"></label>
         <label class="row"><span class="t"><b>Evita ZTL attive</b><small>Secondo gli orari di OpenStreetMap all'ora in cui ci arrivi; senza orari noti la ZTL conta come sempre attiva</small></span><input id="ztlavoid" class="sw" type="checkbox"></label>
+        <label class="row"><span class="t"><b>Autovelox fissi</b><small>Sulla mappa e avviso in guida, anche i Tutor. Da OpenStreetMap, solo in Italia: qualcuno può mancare</small></span><input id="veloxsw" class="sw" type="checkbox"></label>
         <label class="row"><span class="t"><b>Proponi scorciatoie</b><small>Durante la guida, se strade secondarie fanno arrivare prima</small></span><input id="shortcuts" class="sw" type="checkbox"></label>
         <label class="row"><span class="t"><b>Mostra A* al lavoro</b><small>Animazione della ricerca, solo da fermo</small></span><input id="showsearch" class="sw" type="checkbox"></label>
       </div>
@@ -1138,6 +1151,7 @@ function initMap() {
     addZtlLayers();
     addIncLayers();
     addSignLayers();
+    addVeloxLayer();
     addHistLayers();
     addWxLayers();
     if (map.getSource('wxmap')) map.removeSource('wxmap');
@@ -1803,6 +1817,115 @@ async function updateSigns() {
     signKeys = id; signPath = p; map.getSource('signs')?.setData(signGeo()); sema3dNear = new Set([-2]); updateNear3d();
     map.setLayerZoomRange('signs', p ? SIGN_MINZ_NAV : SIGN_MINZ, 24);   // in guida (solo quelli del percorso) anche con la mappa più lontana
   } finally { signBusy = false; if (signAgain) { signAgain = false; updateSigns(); } }
+}
+// ---- autovelox fissi e Tutor ----
+// Elenco preparato ogni settimana da OpenStreetMap (strumenti/autovelox.py → strade/autovelox.json), solo Italia: in
+// Svizzera, Germania e Francia questi avvisi sono vietati. Ogni voce: [lat, lon, direzione della strada (-1 = ignota),
+// 1 se controlla solo quel verso, limite, 1 = Tutor]. Guardando la mappa si vedono tutti, in guida solo quelli del percorso.
+let veloxOn = store.get('velox', true), veloxAll = null, veloxGrid = null;
+const VELOX_CELL = .01, veloxSaid = new Map();   // detti da poco: un ricalcolo non li ripete
+async function loadVelox() {
+  let j = null;
+  try {
+    const r = await fetch(STRADE + 'autovelox.json', {cache: 'no-cache'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    j = await r.json(); idb.set('meta:velox', {at: Date.now(), json: j});
+  } catch (_) { const c = await idb.get('meta:velox'); if (c) j = c.json; }
+  if (!j || !Array.isArray(j.v)) return;
+  veloxAll = j.v; veloxGrid = new Map();
+  veloxAll.forEach((c, i) => { const k = Math.floor(c[0] / VELOX_CELL) + ':' + Math.floor(c[1] / VELOX_CELL); if (!veloxGrid.has(k)) veloxGrid.set(k, []); veloxGrid.get(k).push(i); });
+  if (nav) nav.velox = veloxOnPath(nav.pts, nav.cum);
+  drawVelox();
+}
+// autovelox che controllano davvero il percorso: sulla stessa strada (non quella accanto o quella che scavalchi) e nel tuo verso
+function veloxOnPath(pts, cum) {
+  if (!veloxGrid) return null;
+  const best = new Map(), ky = D2R * R;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [a, b] = [pts[i], pts[i + 1]], kx = ky * Math.cos(a[0] * D2R), bx = (b[1] - a[1]) * kx, by = (b[0] - a[0]) * ky, l2 = bx * bx + by * by;
+    if (!l2) continue;
+    const h = Math.atan2(bx, by) / D2R, M = .0004, cell = v => Math.floor(v / VELOX_CELL);
+    for (let y = cell(Math.min(a[0], b[0]) - M); y <= cell(Math.max(a[0], b[0]) + M); y++)
+      for (let x = cell(Math.min(a[1], b[1]) - M); x <= cell(Math.max(a[1], b[1]) + M); x++)
+        for (const n of veloxGrid.get(y + ':' + x) || []) {
+          const c = veloxAll[n]; if (c[2] < 0) continue;
+          const df = Math.abs(angDiff(h, c[2])); if (c[3] ? df > 40 : df > 40 && df < 140) continue;
+          const px = (c[1] - a[1]) * kx, py = (c[0] - a[0]) * ky, t = Math.max(0, Math.min(1, (px * bx + py * by) / l2)), d = Math.hypot(px - t * bx, py - t * by);
+          if (d > (c[3] ? 12 : 25) || (best.has(n) && best.get(n).d <= d)) continue;
+          best.set(n, {n, d, p: [c[0], c[1]], m: cum[i] + t * (cum[i + 1] - cum[i]), lim: c[4], tutor: !!c[5]});
+        }
+  }
+  // due apparecchi nello stesso posto (uno per corsia o per verso) = un avviso solo
+  const out = [];
+  for (const x of [...best.values()].sort((a, b) => a.m - b.m)) { const l = out[out.length - 1];
+    if (l && l.tutor === x.tutor && x.m - l.m < 150) { l.lim = l.lim || x.lim; continue; } out.push(x); }
+  return out;
+}
+const veloxIcons = {};
+// cartello del limite (se si conosce) sopra la telecamera; per il Tutor la scritta
+function veloxImg(id) {
+  if (veloxIcons[id]) return veloxIcons[id];
+  const [, tutor, lim] = id.split('-').map(Number), S = 3, W = 36, H = lim ? 54 : 26, c = document.createElement('canvas'); c.width = W * S; c.height = H * S;
+  const x = c.getContext('2d'); x.scale(S, S); x.textAlign = 'center'; x.textBaseline = 'middle';
+  if (lim) {
+    x.beginPath(); x.arc(18, 17, 16.5, 0, 7); x.fillStyle = '#ffffff'; x.fill();
+    x.beginPath(); x.arc(18, 17, 13.5, 0, 7); x.lineWidth = 4; x.strokeStyle = '#d7191f'; x.stroke();
+    x.fillStyle = '#111111'; x.font = `bold ${lim > 99 ? 12 : 15}px -apple-system, Helvetica, Arial, sans-serif`; x.fillText(lim, 18, 17.8);
+  }
+  const y = H - 22;
+  x.fillStyle = '#1f2329'; x.strokeStyle = '#ffffff'; x.lineWidth = 2; x.beginPath(); x.roundRect(1.5, y, 33, 20.5, 5); x.fill(); x.stroke();
+  x.fillStyle = '#ffffff';
+  if (tutor) { x.font = 'bold 9px -apple-system, Helvetica, Arial, sans-serif'; x.fillText('TUTOR', 18, y + 10.8); }
+  else { x.beginPath(); x.roundRect(7, y + 5.5, 15, 10, 2); x.fill(); x.beginPath(); x.moveTo(23, y + 9.5); x.lineTo(29, y + 6); x.lineTo(29, y + 15); x.lineTo(23, y + 11.5); x.fill(); }
+  return veloxIcons[id] = {data: x.getImageData(0, 0, W * S, H * S), url: c.toDataURL()};
+}
+const veloxId = (tutor, lim) => `vlx-${tutor ? 1 : 0}-${lim || 0}`;
+function drawVelox() {
+  const src = map && map.getSource('velox'); if (!src) return;
+  const list = !veloxOn || !veloxAll ? [] : nav ? (nav.velox || []).map(x => [x.p[0], x.p[1], x.tutor, x.lim]) : veloxAll.map(c => [c[0], c[1], c[5], c[4]]);
+  src.setData({type: 'FeatureCollection', features: list.map(([la, lo, tu, lim]) => {
+    const id = veloxId(tu, lim); if (!map.hasImage(id)) map.addImage(id, veloxImg(id).data, {pixelRatio: 3});
+    return {type: 'Feature', properties: {id}, geometry: {type: 'Point', coordinates: [lo, la]}}; })});
+}
+function addVeloxLayer() {
+  map.addSource('velox', {type: 'geojson', data: {type: 'FeatureCollection', features: []}});
+  map.addLayer({id: 'velox', type: 'symbol', source: 'velox', minzoom: 10.5,
+    layout: {'icon-image': ['get', 'id'], 'icon-anchor': 'bottom', 'icon-padding': 1, 'icon-size': ['interpolate', ['linear'], ['zoom'], 11, .5, 14, .75, 17, 1]}}, map.getLayer('sema3d') ? 'sema3d' : undefined);   // sopra la freccia della svolta
+  drawVelox();
+}
+// quanto prima avvisare: ~25 s, fra 300 m (in città) e 1 km (in autostrada)
+const veloxFar = v => Math.max(300, Math.min(1000, v * 25));
+// etichetta in guida: resta finché non l'hai passato, rossa se vai oltre il limite
+function veloxChip() {
+  const v = fix && fix.speed || 0;
+  const x = nav && veloxOn && !nav.rerouting && (nav.velox || []).find(x => x.m > nav.s - 15 && (x.shown || x.m - nav.s <= veloxFar(v)));
+  const el = $('velox'); document.body.classList.toggle('veloxon', !!x);
+  if (!x) { el.className = ''; return; }
+  x.shown = true;
+  el.className = 'show' + (veloxOver(x, v) ? ' over' : '');
+  const url = veloxImg(veloxId(x.tutor, x.lim)).url, im = el.querySelector('img'); if (im.src !== url) im.src = url;
+  el.querySelector('b').textContent = x.tutor ? 'Tutor' : 'Autovelox';
+  el.querySelector('span').textContent = x.m - nav.s < 15 ? 'qui' : 'fra ' + fmtDist(x.m - nav.s);
+}
+const veloxOver = (x, v) => !!x.lim && v * 3.6 > x.lim * 1.05 + 2;
+// unico punto da cui parte l'avviso: x = autovelox (lim, tutor), d = metri che mancano, over = stai andando oltre il limite
+function veloxAlert(x, d, over) {
+  speak(`Fra ${sayDist(Math.max(d, 50))}, ${x.tutor ? 'Tutor' : 'autovelox'}.${x.lim ? ` Limite ${x.lim}.` : ''}`);
+}
+// avviso, una volta. Se sta per essere detta una svolta aspetta, ma non oltre gli ultimi 8 secondi
+function veloxOnFix(v, turnSoon) {
+  if (!veloxOn) return false;
+  for (const x of nav.velox || []) {
+    const d = x.m - nav.s;
+    if (x.said || d < 0) continue;
+    if (d > veloxFar(v)) break;
+    if (Date.now() - (veloxSaid.get(x.n) || 0) < 180000) { x.said = true; continue; }
+    if (d > v * 8 && (turnSoon || ('speechSynthesis' in window && speechSynthesis.speaking))) return false;
+    x.said = true; veloxSaid.set(x.n, Date.now());
+    veloxAlert(x, d, veloxOver(x, v));
+    return true;
+  }
+  return false;
 }
 // ---- colori per velocità (si accende nelle Impostazioni) ----
 // Ogni strada tinta secondo la velocità che si tiene di solito (wayKmh: limite e tipo di strada, la stessa stima
@@ -3005,8 +3128,9 @@ function startNav(dest, res) {
          // secondi persi per il traffico su ogni tratto (tempo col traffico − tempo a strada libera)
          delay: res.path.map(e => g.elen[e] / (g.espd[e] * (g.fac[e] || 1)) - g.elen[e] / g.espd[e])};
   if (isTour()) Object.assign(nav.man[nav.man.length - 1], {text: `Tappa: ${dest.name}`, said: true});   // l'arrivo lo dice stopReached
+  nav.velox = veloxOnPath(pts, cum);
   tripBegin(dest, res);
-  drawRoute(true);
+  drawRoute(true); drawVelox();
   if (destMarker) destMarker.remove();
   destMarker = new maplibregl.Marker({color:'#e6261f'}).setLngLat([dest.p[1], dest.p[0]]).addTo(map);
   document.body.classList.add('nav'); drawHist(); applyView();
@@ -3039,7 +3163,7 @@ function endNav(msg) {
   tripClose(false);
   hideShortcut(); closeTourEdit();
   nav = null; clearTour(); document.body.classList.remove('nav', 'ctl'); clearTimeout(ctlT); overview = false; applyView();
-  hideHail(); drawWx(); wxMapVis();
+  hideHail(); drawWx(); wxMapVis(); drawVelox(); veloxChip();
   map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('route-head')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]});
@@ -4556,6 +4680,7 @@ function pointAt(s) {
 }
 function updateTurn() {
   if (!nav) return;
+  veloxChip();
   if (nav.rerouting) {
     if (nav.arrowK !== -2) { nav.arrowK = -2; map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]}); map.getSource('lanes')?.setData({type:'FeatureCollection', features:[]}); }
     $('lanes').classList.remove('show');
@@ -4649,6 +4774,10 @@ function navOnFix(f) {
     const name = nav.dest.name; speak('Sei arrivato a destinazione.'); stats.arrived(); markNavigated(nav.dest); const tr = tripClose(true); endNav(); showArrived(name, commuteNote(tr)); return;
   }
   const far = v > 22 ? 1000 : v > 13 ? 500 : 250, near = Math.max(35, v * 7);
+  // autovelox: prima degli altri avvisi, ma lascia finire le indicazioni di svolta vicine
+  if (veloxOnFix(v, !m.said && d <= near + v * 4)) { nav.veloxAt = f.t; return updateTurn(); }
+  // appena detto un autovelox, gli avvisi che possono aspettare non lo interrompono
+  if (f.t - (nav.veloxAt || 0) < 4000 && d > near) return updateTurn();
   // corsia chiusa, lavori o strada chiusa più avanti sul percorso: una volta, a ~600 m (1,5 km in autostrada)
   for (const x of nav.incs) {
     const dd = x.m - nav.s;
@@ -5583,6 +5712,7 @@ function openAllFavs() { renderAllFavs(); $('allfavs').classList.add('open'); }
 function closeAllFavs() { favSorting = false; $('allfavs').classList.remove('open'); }
 function renderPrefs() {
   $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn;
+  $('veloxsw').checked = veloxOn;
   $('wxmap').checked = wxMapOn; $('wxmapleg').style.display = wxMapOn ? '' : 'none'; $('wxroute').checked = wxRouteOn; $('wxleg').style.display = wxRouteOn ? '' : 'none';
   for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
   if (document.activeElement !== $('key')) $('key').value = ttKey;
@@ -5756,6 +5886,7 @@ function boot() {
   navigator.geolocation.watchPosition(onPos, onErr, {enableHighAccuracy:true, maximumAge:0, timeout:20000});
   keepAwake();
   stradeIndice();                                                    // elenco dei riquadri pronti, in anticipo
+  loadVelox();                                                       // autovelox fissi
   loadZtlGeo().then(drawZtl);                                        // perimetri delle ZTL per la mappa
   requestAnimationFrame(t => { lastFrame = t; frame(t); });
 }
@@ -5866,6 +5997,7 @@ $('chips').addEventListener('click', e => { const b = e.target.closest('button')
   if (places[k]) { const add = addMode; closeSheet(); add ? addStop({...places[k], name: placeName(k)}) : goPlace(k); } else openSheet(k); });
 $('spdmap').addEventListener('change', e => { speedOn = e.target.checked; store.set('speedMap', speedOn); speedKeys = null; updateSpeed(); setTrafficLayer(); applySpeedBase(); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
+$('veloxsw').addEventListener('change', e => { veloxOn = e.target.checked; store.set('velox', veloxOn); drawVelox(); veloxChip(); });
 $('shorttake').addEventListener('click', takeShortcut);
 $('wxmap').addEventListener('change', e => { wxMapOn = e.target.checked; store.set('wxMap', wxMapOn); $('wxmapleg').style.display = wxMapOn ? '' : 'none'; drawWxMap(); if (wxMapOn) loadWxMap(true); });
 $('wxroute').addEventListener('change', e => { wxRouteOn = e.target.checked; store.set('wxRoute', wxRouteOn); $('wxleg').style.display = wxRouteOn ? '' : 'none';
