@@ -82,7 +82,7 @@ const Suoni = (() => {
     coda: {dur: 1.5, g: 1.30, f(c, o, t) { for (const k of [0, .82]) a(k ? '' : 'lontano', () => seq(c, o, t + k, [[0, 81, 1, .2, -.9], [.09, 81, 1, .2, .9], [.2, 77, 1, .25, -.4], [.38, 70, 1.1, .4, 0]])); }},
     incidente: {dur: 1.2, g: 1.75, taglio: 5200, f(c, o, t) { [[0, 79, -.85], [.36, 79, .85], [.72, 82, 0]].forEach(([k, m, x]) => a(k ? '' : 'lontano', () => { for (const j of [0, .085, .17]) seq(c, o, t + k + j, [[0, m, .8, .16, x || -.6], [0, m + 1, .8, .16, x || .6]]); })); }},
     velox: {dur: 0.9, g: 1.15, taglio: 9000, f(c, o, t) { fuoco(c, o, t); scatto(c, o, t + .3); motorino(c, o, t + .46, .3); }},
-    veloxforte: {dur: 1.3, g: 1.2, f(c, o, t) { seq(c, o, t, [[0, 86, 1, .15, -.8], [.08, 86, 1, .15, .8], [.25, 81, 1, .18, -.6], [.36, 81, 1, .18, .6], [.58, 74, 1, .3, -.3], [.76, 74, 1, .4, .3]]); }},   // coppie che scendono e rallentano: "rallenta"
+    veloxforte: {dur: .4, g: 1.15, taglio: 9000, f(c, o, t) { fuoco(c, o, t); }},   // come velox, senza la foto (Francesco)
     lavori: {dur: 0.6, g: 1.38, f(c, o, t) { for (const [k, m, x] of [[0, 76, -.7], [.2, 71, .7], [.31, 71, .7]]) da(x, () => { tone(c, o, t + k, hz(m - GIU), .9, .09); tone(c, o, t + k, hz(m - GIU) * 2, .3, .04); hiss(c, o, t + k, .3, .025, 'bandpass', 1500, 2); }); }},
     chiusa: {dur: 0.9, g: 1.30, f(c, o, t) { seq(c, o, t, [[0, 67, 1, .2, -.8], [.18, 67, 1, .2, .8], [.4, 60, 1.1, .5, 0]]); }},
     pioggia: {dur: 1.5, g: 1.7, taglio: 8000, f(c, o, t) { goccine(c, o, t); picchietta(c, o, t + .28, 1.15, 17, .85, 5); }},
