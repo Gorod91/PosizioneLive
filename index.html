@@ -37,13 +37,18 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb400;outline-offse
 
 /* ---- pannelli: verticale ---- */
 #side{display:contents}
-#turn{position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));display:none;gap:14px;align-items:center;padding:14px 16px;border-radius:21px;background:var(--green);box-shadow:0 7px 23px rgba(0,0,0,.35)}
-body.nav #turn{display:flex}
-#ticon{width:69px;height:69px;flex:none}
-#tdist{font-weight:800;font-size:34px;line-height:1;white-space:nowrap;flex:none}
-#ttext{flex:1}
+/* riquadro della svolta: misure FISSE e uguali in verticale e orizzontale (Francesco): icona a sinistra, a destra la distanza
+   e sotto il "Poi". Quando lo spazio manca si stringe il resto della colonna (fitSide), non l'indicazione */
+#turn{--ic:92px;position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));display:none;grid-template-columns:var(--ic) auto;column-gap:8px;row-gap:4px;align-items:center;align-content:center;padding:10px 16px 18px 10px;border-radius:21px;background:var(--green);box-shadow:0 7px 23px rgba(0,0,0,.35)}
+body.nav #turn{display:grid}
+#turn .row{display:contents}
+#ticon{width:var(--ic);height:var(--ic);grid-area:1/1/3/2;overflow:visible;transform-origin:50% 45.2%}
+#tdist{font-weight:800;font-size:42px;line-height:1;white-space:nowrap;grid-area:1/2/3/3;font-variant-numeric:tabular-nums}
+#tdist small{font-size:.55em;margin-left:.18em}
+#turn:has(#then.show) #tdist{grid-area:1/2/2/3}
+#ttext{grid-area:1/2/3/3}
 #spdbox{min-width:3.2ch}
-#ttext{font-size:20px;font-weight:700;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#ttext{font-size:20px;font-weight:700;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 /* in guida il riquadro mostra solo icona e distanza; il testo resta solo durante il ricalcolo */
 #turn:not(.reroute) #ttext{display:none}
 #hud{position:fixed;left:0;right:0;bottom:0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));display:flex;gap:12px;align-items:center;background:var(--panel)}
@@ -91,13 +96,13 @@ body.nav:not(.ctl) #btns #stop{display:none}
 #turn.reroute #ticon{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 /* manovra successiva e barra di avvicinamento */
-#then{display:none;align-items:center;gap:5px;font-size:16px;font-weight:700;background:#0b7a45;border-radius:0 0 14px 14px;padding:3px 12px 6px;position:absolute;left:21px;top:100%}
+#then{display:none;grid-area:2/2/3/3;justify-self:start;align-items:center;gap:6px;font-size:18px;line-height:1;font-weight:700;background:#0003;border-radius:12px;padding:2px 8px 2px 10px}
 #then.show{display:flex}
 /* corsie da prendere (solo quando non tutte vanno dove devi andare): linguetta sotto il riquadro, a destra */
-#lanes{display:none;position:absolute;top:100%;right:21px;background:#0b7a45;border-radius:0 0 14px 14px;padding:4px 12px 8px}
+#lanes{display:none;position:absolute;top:100%;left:21px;background:#0b7a45;border-radius:0 0 14px 14px;padding:4px 12px 8px}
 #lanes.show{display:block}
 #lanes svg{display:block;max-width:100%}
-#thenicon{width:40px;height:40px}
+#thenicon{width:42px;height:42px}
 #tbar{position:absolute;left:16px;right:16px;bottom:7px;height:5px;border-radius:2px;background:#ffffff33;overflow:hidden;opacity:0;transition:opacity .3s}
 #tbar.show{opacity:1}
 #tbar i{display:block;height:100%;width:0;background:#fff;border-radius:2px}
@@ -203,8 +208,8 @@ body.nav #toast{top:auto;bottom:calc(161px + env(safe-area-inset-bottom))}
 @media (orientation:landscape){#hail{position:static;transform:none;width:auto;display:none;flex:none;padding:12px;gap:9px;box-shadow:none;transition:none}
   #hail.show{display:flex;transform:none}#hail .hi{width:34px;height:34px;align-self:flex-start}#hail b{font-size:17px;line-height:1.15}#hail small{font-size:13.5px}
   #hail .hb button{min-height:40px;padding:0 10px;font-size:16px}
-  /* mentre c'è l'avviso grandine l'ora d'arrivo cede il posto, e la svolta tiene sempre un minimo d'altezza */
-  body.nav.hailon #mid{display:none}body.nav #turn{min-height:128px}}
+  /* mentre c'è l'avviso grandine l'ora d'arrivo cede il posto, la svolta tiene la sua misura */
+  body.nav.hailon #mid{display:none}}
 /* con l'avviso grandine aperto gli altri messaggi vanno sopra (verticale) o sotto (orizzontale) */
 body.nav.hailon #toast{bottom:calc(166px + var(--hailh,110px) + env(safe-area-inset-bottom))}
 /* in guida: il tempo dove sei o più avanti, sempre visibile */
@@ -214,12 +219,19 @@ body.nav #wxnow.show{display:flex}
 body.hailon #wxnow{display:none!important}
 #wxnow img{width:38px;height:38px}
 #wxnow b{white-space:nowrap}
-#wxnow span{opacity:.8;white-space:nowrap;margin-left:3px}
+#wxnow span{opacity:.8;white-space:nowrap;margin-left:3px}#wxnow i{font-style:normal}
 #wxnow.k-hail{border-color:#e03ad8}#wxnow.k-ice{border-color:#a6f0ff}#wxnow.k-snow{border-color:#ffffff}#wxnow.k-storm{border-color:#ffe100}#wxnow.k-fog{border-color:#9aa4b0}
 @media (orientation:portrait){#wxnow{top:auto;bottom:calc(var(--hudh,90px) + 44px + env(safe-area-inset-bottom));left:12px;right:auto;max-width:calc(100vw - 24px)}}
-@media (orientation:landscape){#wxnow{position:static;max-width:none;flex:none;box-shadow:none;border-radius:18px;padding:8px 12px 8px 8px;font-size:19px;
-    grid-template-columns:auto 1fr;column-gap:9px}
-  body.nav #wxnow.show{display:grid}#wxnow img{grid-row:1/3;width:44px;height:44px}#wxnow b{white-space:normal;line-height:1.15}#wxnow span{margin:0;font-size:17px}}
+@media (orientation:landscape){#wxnow{position:static;max-width:none;flex:none;box-shadow:none;border-radius:18px;padding:5px 10px 5px 7px;font-size:18px;
+    grid-template-columns:auto 1fr;column-gap:9px;align-content:center}
+  body.nav #wxnow.show{display:grid}#wxnow img{grid-row:1/3;width:42px;height:42px}#wxnow b{white-space:normal;line-height:1.15}#wxnow span{margin:0;font-size:16px;line-height:1.2}
+  /* colonna piena (fitSide): prima il meteo su una riga, poi via tempo e km sotto l'ora, per ultima l'icona un po' più piccola */
+  #side.k1 #wxnow{grid-template-columns:auto 1fr auto!important;column-gap:5px;padding:3px 9px 3px 5px;font-size:16px}#side.k1 #wxnow img{grid-row:auto;width:28px;height:28px}
+  #side.k1 #wxnow b{white-space:nowrap;font-size:14.5px;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis}#side.k1 #wxnow span{font-size:15px}#side.k1 #wxnow span i{display:none}
+  #side.k1{gap:8px}#side.k1 #hail{padding:8px 10px;gap:6px}#side.k1 #hail .hi{display:none}
+  #side.k2 #eta span{display:none}
+  #side.k3 #turn{--ic:76px;padding-top:7px;padding-bottom:15px}#side.k3 #tdist{font-size:38px}#side.k3 #thenicon{width:34px;height:34px}
+  #side.k3 #lanes{padding:3px 8px}#side.k3 #lanes svg{height:36px}}
 #wxleg{padding:0 16px 14px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;opacity:.85}
 #wxleg span{display:flex;align-items:center;gap:6px}
 #wxleg i{width:18px;height:6px;border-radius:3px;box-shadow:0 0 0 1.5px #1a1e24}
@@ -261,13 +273,11 @@ body.nav .favmk{display:none}
 @media (orientation:landscape){
   #side{display:flex;flex-direction:column;position:fixed;left:0;top:0;bottom:0;width:calc(var(--side) + env(safe-area-inset-left));background:var(--panel);
         padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));gap:12px;z-index:2}
-  #turn{position:relative;left:auto;right:auto;top:auto;flex-direction:column;align-items:flex-start;gap:7px;box-shadow:none;padding:14px 14px 18px}
-  #then{position:static;border-radius:12px;padding:3px 9px;margin-top:2px;background:#0003}
-  #lanes{position:static;border-radius:12px;background:#0003;padding:6px 10px;margin-top:2px}
+  #turn{position:relative;left:auto;right:auto;top:auto;grid-template-columns:var(--ic) 1fr;box-shadow:none;padding-right:10px}
+  #lanes{position:static;grid-area:3/1/4/3;justify-self:center;max-width:100%;border-radius:12px;background:#0003;padding:4px 9px}
+  #lanes svg{height:44px;width:auto}
   #gps{left:calc(var(--side) + env(safe-area-inset-left) + 14px);bottom:calc(16px + env(safe-area-inset-bottom))}
   #arrive{left:calc(50% + var(--side)/2)}
-  #turn .row{display:flex;gap:12px;align-items:center}
-  #ticon{width:62px;height:62px}
   #hud{position:static;flex:1;flex-direction:column;align-items:stretch;justify-content:flex-end;padding:0;background:none}
   /* velocità e limite: fuori dalla colonna, in basso a sinistra sulla mappa (la colonna resta per svolta, arrivo, Termina) */
   #spdrow{position:fixed;left:calc(var(--side) + env(safe-area-inset-left) + 14px);bottom:calc(14px + env(safe-area-inset-bottom));z-index:3;
@@ -287,38 +297,13 @@ body.nav .favmk{display:none}
   body.nav #toast{bottom:auto;top:calc(16px + env(safe-area-inset-top))}
   #ask{bottom:calc(23px + env(safe-area-inset-bottom));max-width:calc(100vw - var(--side) - 24px)}
   .maplibregl-ctrl-bottom-right{right:env(safe-area-inset-right)}
-  /* svolta senza testo: il riquadro riempie lo spazio libero della colonna, con icona grande e distanza al centro */
-  body.nav #hud{flex:0 0 auto}
-  #turn:not(.reroute){flex:1 1 auto;min-height:0;justify-content:center;align-items:center;gap:9px;padding:14px 14px 21px}
-  #turn:not(.reroute) .row{flex-direction:column;gap:7px}
-  /* le misure seguono l'altezza che il riquadro ha davvero (cqh), non quella dello schermo: la colonna sotto
-     (arrivo, tasti, Termina) può prenderne di più, e prima su schermi bassi il "Poi" finiva sopra la distanza */
-  #turn:not(.reroute){container-type:size}
-  #turn:not(.reroute) #ticon{width:min(150px,45cqh);height:min(150px,45cqh)}
-  #turn:not(.reroute) #tdist{font-size:min(48px,17cqh)}
-  /* prossima svolta ("Poi"): icona grande, metà circa di quella principale */
-  #turn:not(.reroute) #then{font-size:min(20px,8cqh);gap:8px;padding:4px 12px}
-  #turn:not(.reroute) #thenicon{width:min(72px,17cqh);height:min(72px,17cqh)}
-  /* con il "Poi" l'icona principale cede spazio */
-  #turn:not(.reroute):has(#then.show) #ticon{width:min(150px,36cqh);height:min(150px,36cqh)}
-  #turn:not(.reroute):has(#then.show) #tdist{font-size:min(48px,14cqh)}
+  /* in basso l'arrivo, in alto l'indicazione: lo spazio che avanza sta in mezzo */
+  body.nav #hud{flex:1 0 auto}body.nav #mid{flex:none}
 }
-/* riquadro molto basso: icona e distanza affiancate, il "Poi" sotto */
-@container (max-height:175px){
-  #turn:not(.reroute) .row{flex-direction:row;gap:9px}
-  #turn:not(.reroute):has(#then.show) #ticon{width:min(150px,40cqh);height:min(150px,40cqh)}
-  #turn:not(.reroute):has(#then.show) #tdist{font-size:min(48px,18cqh)}
-  #turn:not(.reroute) #thenicon{width:min(72px,20cqh);height:min(72px,20cqh)}
-}
-/* con le corsie disegnate serve più altezza: icona e distanza affiancate, così le corsie non coprono la distanza */
-@container (max-height:290px){
-  #turn:not(.reroute):has(#lanes.show) .row{flex-direction:row;gap:9px}
-  #turn:not(.reroute):has(#lanes.show) #ticon{width:min(150px,32cqh);height:min(150px,32cqh)}
-  #turn:not(.reroute):has(#lanes.show) #tdist{font-size:min(48px,18cqh)}
-}
-@media (orientation:portrait){ #turn .row{display:contents}
+@media (orientation:portrait){
   /* svolta senza testo: riquadro compatto in alto a sinistra, largo quanto icona e distanza */
-  #turn:not(.reroute){right:auto;padding-right:23px}
+  #turn:not(.reroute){right:auto}
+  #turn.reroute{grid-template-columns:var(--ic) 1fr}
 }
 
 /* ---- ricerca ---- */
@@ -635,9 +620,6 @@ body.tedit #tnext{display:none!important}
 @media (orientation:portrait){
   body.nav #gps,body.nav #recenter{bottom:calc(var(--hudh,103px) + 44px)}
   body.nav #fab{--av:calc(100vh - var(--hudh,103px) - 60px - env(safe-area-inset-top));--fb:clamp(38px,calc(var(--av) / 6 - 12px),55px);top:calc(env(safe-area-inset-top) + 44px + var(--av) / 2)}
-  /* corsie e "Poi" insieme: una sotto l'altra, prima il Poi copriva la prima corsia */
-  #turn:has(#lanes.show) #lanes{left:21px;right:auto}
-  #turn:has(#lanes.show) #then{top:calc(100% + var(--laneh,60px) + 5px);border-radius:14px;padding:5px 12px}
 }
 @media (orientation:landscape){#tnext.show{padding:7px 0 5px}.tc small{display:none}.tc b{font-size:17px;margin-top:3px}.tc .sn{width:24px;height:24px;font-size:14px}.tc .sn svg{width:14px;height:14px}.tc+.tc::before{top:10px}}
 @media (orientation:portrait){#tnext{order:-1;flex-basis:100%}}
@@ -674,10 +656,10 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
 
 <div id="side">
   <div id="turn">
-    <div class="row"><svg id="ticon" viewBox="0 0 48 48"></svg><div id="tdist"></div></div>
+    <div class="row"><svg id="ticon" viewBox="3 5 42 42"></svg><div id="tdist"></div></div>
     <div id="ttext"></div>
     <div id="lanes"></div>
-    <div id="then"><span>Poi</span><svg id="thenicon" viewBox="0 0 48 48"></svg></div>
+    <div id="then"><span>Poi</span><svg id="thenicon" viewBox="3 5 42 42"></svg></div>
     <div id="tbar"><i></i></div>
   </div>
   <!-- avvisi meteo: in orizzontale stanno nella colonna, sotto le indicazioni (Francesco); in verticale restano sulla mappa -->
@@ -3157,6 +3139,18 @@ function placeStrip() {
 }
 if (window.ResizeObserver) { const ro = new ResizeObserver(placeStrip); ro.observe(document.getElementById('hud')); ro.observe(document.getElementById('spdrow')); }
 addEventListener('resize', placeStrip);
+// in orizzontale la colonna può non bastare (meteo, tappe, corsie, comandi): si stringe un passo alla volta finché ci sta tutto,
+// e l'indicazione resta della sua misura (k1 meteo compatto, k2 senza tempo e km, k3 icona un po' più piccola)
+function fitSide() {
+  const el = $('side'); el.classList.remove('k1', 'k2', 'k3');
+  if (!nav || innerWidth <= innerHeight) return;
+  for (const k of ['k1', 'k2', 'k3']) { if (el.scrollHeight <= el.clientHeight) return; el.classList.add(k); }
+}
+// scatta a ogni cambio di contenuto o di spazio, prima che la schermata si ridisegni
+{ const mo = new MutationObserver(() => { fitSide(); mo.takeRecords(); });
+  for (const id of ['turn', 'hail', 'wxnow', 'hud']) mo.observe($(id), {childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style']});
+  mo.observe(document.body, {attributes: true, attributeFilter: ['class']}); }
+addEventListener('resize', fitSide);
 let ctlT = null, ctlSince = 0;
 function hideCtl() { clearTimeout(ctlT); document.body.classList.remove('ctl'); }
 function showCtl() {
@@ -4277,7 +4271,7 @@ function wxChip() {
   el.className = 'show k-' + x.kind;
   el.querySelector('img').src = map.hasImage('wx-' + x.kind) ? wxIconUrl(x.kind) : '';
   el.querySelector('b').textContent = wxT(x);
-  el.querySelector('span').textContent = 'fra ' + fmtDist(x.s0 - nav.s);
+  el.querySelector('span').innerHTML = '<i>fra </i>' + fmtDist(x.s0 - nav.s);
 }
 const wxIconCache = {};
 function wxIconUrl(k) {
@@ -4703,9 +4697,9 @@ function updateTurn() {
   else laneRoadColors();
   const m = nav.man[nav.k], d = Math.max(0, m.s - nav.s);
   $('ticon').innerHTML = iconSvg(m);
-  $('tdist').textContent = fmtDist(d);
+  $('tdist').innerHTML = fmtDist(d).replace(/ (\w+)$/, '<small>$1</small>');
   const lk = m.lanes ? m.s : -1;
-  if ($('lanes')._k !== lk) { $('lanes')._k = lk; $('lanes').innerHTML = m.lanes ? lanesSvg(m.lanes) : ''; $('lanes').classList.toggle('show', !!m.lanes); $('turn').style.setProperty('--laneh', $('lanes').offsetHeight + 'px'); }
+  if ($('lanes')._k !== lk) { $('lanes')._k = lk; $('lanes').innerHTML = m.lanes ? lanesSvg(m.lanes) : ''; $('lanes').classList.toggle('show', !!m.lanes); }
   $('turn').classList.toggle('soon', d < 200 && m.kind !== 'arrive');
   $('ttext').textContent = m.text;
   // subito dopo c'è un'altra manovra? la si anticipa sotto il riquadro
