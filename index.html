@@ -558,6 +558,7 @@ body.prev:not(.nav) #dock{display:none}
   body:not(.nav) #gps{bottom:calc(var(--dockh,300px) + 96px)}
   body:not(.nav) #ask{bottom:calc(var(--dockh,300px) + 12px)}
   body:not(.nav) .maplibregl-ctrl-bottom-right{bottom:var(--dockh,300px)}
+  body:not(.nav) .maplibregl-ctrl-attrib.maplibregl-compact-show{margin-left:94px}   /* non finisce sotto la velocità */
   /* tasti tondi: nello spazio sopra il pannello, lasciando posto a Ricentra */
   body:not(.nav) #fab{--av:calc(100vh - var(--dockh,300px) - 92px - env(safe-area-inset-top));--fb:clamp(38px,calc(var(--av) / 6 - 10px),55px);top:calc(env(safe-area-inset-top) + 12px + var(--av) / 2)}
 }
@@ -653,7 +654,8 @@ body.prev #ask,body.nav #ask{flex-wrap:wrap;justify-content:center}body.prev #as
 body.prev #ask,body.nav #ask{width:min(370px,calc(100vw - 24px))}body.prev #ask button,body.nav #ask button{flex:1;padding:0 8px;white-space:nowrap}body.prev #ask #askdel,body.nav #ask #askdel{flex:none}
 @media (orientation:portrait){body.nav #ask{bottom:calc(var(--hudh,150px) + 14px)}}
 body.prev #askgo,body.nav #askgo{background:var(--btn)}
-.maplibregl-ctrl-attrib{font-size:12px}
+.maplibregl-ctrl-attrib{font-size:11px}
+.maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show){background:none;opacity:.6}
 .maplibregl-ctrl-bottom-right{bottom:calc(83px + env(safe-area-inset-bottom))}
 @media (orientation:landscape){.maplibregl-ctrl-bottom-right{bottom:0}}
 </style>
@@ -1086,6 +1088,22 @@ function applyTheme() {
   styleNow = want; map.setStyle(STYLE[want], {diff: false});   // senza "diff" riparte style.load e i livelli dell'app vengono rimessi
 }
 darkQ.addEventListener?.('change', applyTheme);
+// Fonti della mappa (© OpenStreetMap…): MapLibre le richiude solo trascinando la mappa col dito, quindi in guida restavano
+// aperte. Qui si riducono alla "i" dopo 5 secondi (il minimo chiesto da OpenStreetMap) o al primo tocco sulla mappa.
+const ATTRIB_MS = 5000;
+function shrinkAttrib() {
+  const box = map.getContainer().querySelector('.maplibregl-ctrl-attrib'), OPEN = 'maplibregl-compact-show';
+  if (!box) return;
+  let timer = 0;
+  const close = () => box.classList.remove(OPEN);
+  const watch = () => {
+    if (!box.classList.contains(OPEN)) { clearTimeout(timer); timer = 0; }
+    else if (!timer) timer = setTimeout(close, ATTRIB_MS);
+  };
+  new MutationObserver(watch).observe(box, {attributes:true, attributeFilter:['class']});
+  watch();
+  map.on('mousedown', close); map.on('touchstart', close);
+}
 function initMap() {
   styleNow = isDark() ? 'dark' : 'light';
   document.documentElement.classList.toggle('mapdark', styleNow === 'dark');
@@ -1093,6 +1111,7 @@ function initMap() {
     container:'map', style: STYLE[styleNow],
     center:[10.2118, 45.5416], zoom:15, attributionControl:{compact:true}, fadeDuration:0
   });
+  shrinkAttrib();
   const el = document.createElement('div');
   el.className = 'me still';
   el.innerHTML = `<svg viewBox="0 0 46 46"><g class="arrow"><circle cx="23" cy="23" r="20" fill="#fff"/><path d="M23 8 L34 34 L23 28 L12 34 Z" fill="#0a5cff"/></g>
