@@ -87,7 +87,7 @@ const Suoni = (() => {
     chiusa: {dur: 0.9, g: 1.30, f(c, o, t) { seq(c, o, t, [[0, 67, 1, .2, -.8], [.18, 67, 1, .2, .8], [.4, 60, 1.1, .5, 0]]); }},
     pioggia: {dur: 1.5, g: 1.7, taglio: 8000, f(c, o, t) { goccine(c, o, t); picchietta(c, o, t + .28, 1.15, 17, .85, 5); }},
     pioggiaforte: {dur: 1.7, g: 2, taglio: 8000, f(c, o, t) { goccine(c, o, t); for (const x of [-1, 1]) da(x, () => hiss(c, o, t + .25, .17, 1.1, 'bandpass', 2400, .5, .3)); a('dietro', () => hiss(c, o, t + .3, .14, 1, 'bandpass', 1900, .5, .3)); picchietta(c, o, t + .26, 1.35, 62, .9, 9); }},
-    temporale: {dur: 3.1, g: .72, taglio: 7000, f(c, o, t) { picchietta(c, o, t, 1.6, 16, .4, 3); tuono(c, o, t + .3); }},
+    temporale: {dur: 3.1, g: .34, taglio: 7000, f(c, o, t) { picchietta(c, o, t, 1.6, 16, .4, 3); tuono(c, o, t + .3); }},
     grandine: {dur: 1.6, g: 1.23, f(c, o, t) { gocce(c, o, t); let k = .28; [96, 91, 98, 93, 96, 90, 97, 92, 96, 91].forEach((m, i) => { a(i % 3 === 1 ? 'dietro' : '', () => da([-.9, .6, -.3, .9, -.7, .2, .8, -.9, .4, -.5][i], () => nota(c, o, t + k, m - 5, .75, .1))); k += .1 - i * .006; }); nota(c, o, t + k + .06, 78, 1, .3); nota(c, o, t + k + .2, 72, 1, .45); }},
     neve: {dur: 1.6, g: 0.87, f(c, o, t) { gocce(c, o, t); seq(c, o, t, [[.36, 88, .7, .4, -.8], [.6, 86, .6, .4, .5], [.84, 81, .55, .4, -.4], [1.1, 79, .5, .6, .8]]); }},
     ghiaccio: {dur: 1.2, g: 0.93, f(c, o, t) { gocce(c, o, t); seq(c, o, t, [[.3, 90, .7, .2, -.9], [.38, 91, .7, .2, -.8], [.46, 90, .7, .2, -.9]]); da([-.9, .9], () => tone(c, o, t + .56, hz(91 - GIU), .55, .55, {to: .4, a: .02})); }},
@@ -123,12 +123,12 @@ const Suoni = (() => {
       }));
     }
   }
-  // tuono: tanti schiocchi ravvicinati, poi sempre più radi e cupi mentre il rombo rotola via
+  // tuono lontano: niente schiocco secco (a Francesco faceva spaventare), il rombo cresce piano e rotola via
   const tuonoOf = new WeakMap();
   function tuono(c, o, t) {
     if (!tuonoOf.has(c)) {
       const n = Math.floor(c.sampleRate * 2.7), b = c.createBuffer(2, n, c.sampleRate), r = dado(4242), sr = c.sampleRate;
-      const colpi = [[0, 1, .05, -.8], [.05, .8, .07, -.5], [.11, 1, .1, -.7]];
+      const colpi = [[0, .3, .25, -.8], [.12, .45, .3, -.6]];
       for (let k = .2; k < 2; k += .07 + .16 * r()) colpi.push([k, (.45 + .55 * r()) * Math.exp(-k * .75), .12 + .22 * r(), Math.max(-1, Math.min(1, k - 1 + (r() - .5)))]);
       // scoppia a sinistra e rotola verso destra; il fruscio è diverso nei due canali, così riempie l'abitacolo
       for (const ch of [0, 1]) {
@@ -136,8 +136,8 @@ const Suoni = (() => {
         let y1 = 0, y2 = 0, bassi = 0;
         for (let i = 0; i < n; i++) {
           const s = i / sr; let e = 0;
-          for (const [k, v, dec, x] of colpi) if (s >= k) e += v * Math.sqrt((1 + segno * x * .8) / 2) * 1.4 * Math.min(1, (s - k) / .006) * Math.exp(-(s - k) / dec);
-          const fc = 190 + 2600 * Math.exp(-s * 5), a = 1 - Math.exp(-2 * Math.PI * fc / sr);      // da secco a cupo
+          for (const [k, v, dec, x] of colpi) if (s >= k) e += v * Math.sqrt((1 + segno * x * .8) / 2) * 1.4 * Math.min(1, (s - k) / .09) * Math.exp(-(s - k) / dec);
+          const fc = 190 + 650 * Math.exp(-s * 3), a = 1 - Math.exp(-2 * Math.PI * fc / sr);      // sempre più cupo
           const w = r() * 2 - 1; y1 += a * (w - y1); y2 += a * (y1 - y2); bassi += .012 * (w - bassi);
           d[i] = Math.tanh((y2 * Math.sqrt(2800 / fc) * 1.5 + bassi * 5) * e * 1.6) * Math.min(1, (2.7 - s) / .5);
         }
