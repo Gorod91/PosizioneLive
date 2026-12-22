@@ -614,7 +614,7 @@ body.prev:not(.nav) #dock{display:none}
 </div>
 
 <div id="fab">
-  <button id="overview" title="Panoramica del percorso" aria-label="Panoramica del percorso"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zm0 2.2 6 2v11.6l-6-2V6.2z"/></svg></button>
+  <button id="overview" title="Panoramica del percorso" aria-label="Panoramica del percorso"><svg viewBox="0 0 24 24"><path d="M5 17V8.8a3.1 3.1 0 0 1 6.2 0v8.4a3.1 3.1 0 0 0 6.2 0V15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="5" cy="19" r="3"/><path fill-rule="evenodd" d="M17.4 1.5A4.9 4.9 0 0 0 12.5 6.4c0 3.4 4.9 8 4.9 8s4.9-4.6 4.9-8a4.9 4.9 0 0 0-4.9-4.9zm0 3a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8z"/></svg></button>
   <button id="voice" title="Voce" aria-label="Voce"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zm12 .5a4 4 0 0 1 0 5M18 7a7 7 0 0 1 0 10" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
   <button id="mode" class="on" title="Mappa orientata" aria-label="Mappa orientata o nord in alto"><svg viewBox="0 0 24 24"><path d="M12 2l5 18-5-4-5 4z"/></svg></button>
   <button id="tilt" title="Vista 3D" aria-label="Vista 3D">3D</button>
@@ -5027,7 +5027,7 @@ async function search(q) {
 }
 let shownItems = [];
 // una riga di risultato: testo (tocco = anteprima), Vai (parte subito), Anteprima, e × per la cronologia
-const PREV_ICON = '<svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zm0 2.2 6 2v11.6l-6-2V6.2z"/></svg>';
+const PREV_ICON = '<svg viewBox="0 0 24 24"><path d="M5 17V8.8a3.1 3.1 0 0 1 6.2 0v8.4a3.1 3.1 0 0 0 6.2 0V15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="5" cy="19" r="3"/><path fill-rule="evenodd" d="M17.4 1.5A4.9 4.9 0 0 0 12.5 6.4c0 3.4 4.9 8 4.9 8s4.9-4.6 4.9-8a4.9 4.9 0 0 0-4.9-4.9zm0 3a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8z"/></svg>';
 function resRow(x, i, near, lead = '', clearable = false, buttons = true) {
   return `<div class="resrow" data-i="${i}" data-k="${x.p ? x.p.join() : ''}">${lead}`
     + `<button class="res" data-i="${i}"><b>${esc(x.name || 'Senza nome')}</b><small>${esc(x.sub || '')}${near ? ' · ' + fmtDist(dist(near, x.p)) : ''}</small><em class="rtoll"></em></button>`
