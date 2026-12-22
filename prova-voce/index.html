@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<!-- Pagina di prova, separata dal navigatore: da dove esce la voce quando l'iPhone è collegato a CarPlay -->
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0e1116">
+<title>Prova voce in auto</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#0e1116;color:#fff;font:18px/1.4 system-ui,sans-serif;
+  padding:calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
+main{max-width:900px;margin:0 auto}
+h1{font-size:26px;margin:0 0 6px}
+p{margin:0 0 14px;color:#c3cad6}
+#prove{display:grid;gap:12px}
+.prova{background:#151a22;border-radius:18px;padding:12px}
+button{font:700 18px system-ui,sans-serif;color:#fff;background:#252c38;border:0;border-radius:14px;min-height:56px;padding:8px 10px;touch-action:manipulation}
+.play{width:100%;min-height:76px;background:#0a5cff;font-size:21px}
+.play small{display:block;font-size:15px;font-weight:500}
+.play.suona{background:#3b4658}
+.chiedi{margin:12px 0 8px;color:#fff;font-weight:600}
+.scelte{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.scelte button[aria-pressed=true]{background:#fff;color:#0e1116}
+#esito{background:#151a22;border-radius:18px;padding:14px;margin-top:14px}
+#esito h2{font-size:20px;margin:0 0 6px}
+#esito p{color:#fff}
+#azioni{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media (orientation:landscape){#prove{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>Prova voce in auto</h1>
+<p>Ad auto ferma, con CarPlay collegato e la musica accesa. Tocca le prove in ordine e segna da dove senti la voce.</p>
+<div id="prove"></div>
+<div id="esito" aria-live="polite"><h2>Risultato</h2><p id="testo"></p>
+<div id="azioni"><button id="copia">Copia risultato</button><button id="daccapo">Ricomincia</button></div></div>
+</main>
+<script>
+const PROVE = [
+  {n: 1, nome: 'Voce di adesso', tipo: 'auto'},
+  {n: 2, nome: 'Voce come avviso breve', tipo: 'transient'},
+  {n: 3, nome: 'Frase registrata, avviso breve', tipo: 'transient', file: 'prova3.m4a'},
+  {n: 4, nome: 'Frase registrata, come musica', tipo: 'playback', file: 'prova4.m4a'},
+];
+const PAROLE = {1: 'uno', 2: 'due'};
+const DOVE = {auto: 'Auto', telefono: 'Telefono', niente: 'Non sentita'};
+const $ = id => document.getElementById(id);
+const sessione = navigator.audioSession;
+let esiti = {};
+try { esiti = JSON.parse(localStorage.getItem('provaVoce') || '{}'); } catch (_) {}
+const salva = () => { try { localStorage.setItem('provaVoce', JSON.stringify(esiti)); } catch (_) {} };
+
+let voce = null;
+function scegliVoce() { const v = speechSynthesis.getVoices(); voce = v.find(x => /^it[-_]IT/i.test(x.lang)) || v.find(x => /^it/i.test(x.lang)) || null; }
+if ('speechSynthesis' in window) { scegliVoce(); speechSynthesis.onvoiceschanged = scegliVoce; }
+
+// scaricati subito e suonati dalla memoria: Safari chiede i file audio a pezzi (Range) e il service worker del navigatore non li gestisce
+PROVE.filter(p => p.file).forEach(p => fetch(p.file).then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); })
+  .then(d => { p.url = URL.createObjectURL(new Blob([d], {type: 'audio/mp4'})); }).catch(() => {}));
+
+let corrente = null;   // file audio in riproduzione
+function ferma() {
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  if (corrente) { corrente.onended = corrente.onerror = null; corrente.pause(); corrente = null; }
+  document.querySelectorAll('.play').forEach(b => b.classList.remove('suona'));
+}
+function suona(p, box) {
+  ferma();
+  const b = box.querySelector('.play'), errore = box.querySelector('.errore');
+  errore.textContent = ''; b.classList.add('suona');
+  const fine = () => b.classList.remove('suona');
+  const guasto = m => { fine(); errore.textContent = 'La prova non è partita: ' + m; };
+  try { if (sessione) sessione.type = p.tipo; } catch (_) {}
+  if (p.file && !p.url) guasto('la frase non è ancora caricata, riprova fra poco');
+  else if (p.file) {
+    const a = corrente = new Audio(p.url);
+    a.onended = fine; a.onerror = () => guasto('file audio non leggibile');
+    a.play().catch(e => { if (corrente === a) guasto(e.name); });
+  } else if ('speechSynthesis' in window) {
+    // come speak() del navigatore
+    const u = new SpeechSynthesisUtterance(`Prova ${PAROLE[p.n]}. Fra duecento metri, gira a destra in via Milano.`);
+    u.lang = 'it-IT'; if (voce) u.voice = voce; u.rate = 1.02;
+    u.onend = fine; u.onerror = e => { if (e.error !== 'canceled' && e.error !== 'interrupted') guasto(e.error); };
+    speechSynthesis.speak(u);
+  } else guasto('voce non disponibile');
+  box.querySelector('.risposta').hidden = false;
+}
+
+function conclusione() {
+  const fatte = PROVE.filter(p => esiti[p.n]).length;
+  if (fatte < PROVE.length) return `Prove segnate: ${fatte} di ${PROVE.length}.`;
+  const inAuto = PROVE.filter(p => esiti[p.n] === 'auto').map(p => p.n);
+  if (!inAuto.length) return 'Nessuna prova è uscita dalle casse dell\'auto.';
+  if (inAuto.includes(1)) return 'La voce di adesso qui esce dalle casse dell\'auto.';
+  return (inAuto.length > 1 ? 'Escono dalle casse dell\'auto le prove ' : 'Esce dalle casse dell\'auto la prova ') + inAuto.join(', ') + '.';
+}
+function aggiorna() {
+  PROVE.forEach(p => document.querySelectorAll(`[data-n="${p.n}"] .scelte button`).forEach(b => b.setAttribute('aria-pressed', b.dataset.d === esiti[p.n])));
+  $('testo').textContent = conclusione();
+}
+for (const p of PROVE) {
+  const box = document.createElement('div'); box.className = 'prova'; box.dataset.n = p.n;
+  box.innerHTML = `<button class="play">Prova ${p.n}<small>${p.nome}</small></button><div class="errore" role="alert"></div>
+    <div class="risposta"${esiti[p.n] ? '' : ' hidden'}><div class="chiedi">Da dove è uscita?</div>
+    <div class="scelte">${Object.entries(DOVE).map(([k, t]) => `<button data-d="${k}">${t}</button>`).join('')}</div></div>`;
+  box.querySelector('.play').onclick = () => suona(p, box);
+  box.querySelectorAll('.scelte button').forEach(b => b.onclick = () => { esiti[p.n] = b.dataset.d; salva(); aggiorna(); });
+  $('prove').append(box);
+}
+$('copia').onclick = async () => {
+  const t = ['Prova voce in auto', ...PROVE.map(p => `${p.n}. ${p.nome}: ${DOVE[esiti[p.n]] || 'non provata'}`),
+    `audioSession: ${sessione ? 'sì' : 'no'}`, navigator.userAgent].join('\n');
+  let ok = true; try { await navigator.clipboard.writeText(t); } catch (_) { ok = false; }
+  $('copia').textContent = ok ? 'Copiato' : 'Copia non riuscita'; setTimeout(() => $('copia').textContent = 'Copia risultato', 2000);
+};
+// si ricarica la pagina: una prova già fatta può influire sulle successive
+$('daccapo').onclick = () => { try { localStorage.removeItem('provaVoce'); } catch (_) {} location.reload(); };
+aggiorna();
+</script>
+</body>
+</html>
