@@ -1535,7 +1535,7 @@ function sideOf(p){ if(!p.to) return 1;
   const mLon=s3lon(p.node[1]), ax=(p.node[0]-p.from[0])*mLon, ay=(p.node[1]-p.from[1])*S3_LAT, bx=(p.to[0]-p.node[0])*mLon, by=(p.to[1]-p.node[1])*S3_LAT;
   const cr=ax*by-ay*bx, dot=ax*bx+ay*by; return (cr<0 && Math.abs(Math.atan2(cr,dot))>Math.PI/6) ? -1 : 1; }
 function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat], to}]
-  const YAW = 0, PX_HEAD = 19, TILT = .65;   // PX_HEAD: altezza della lanterna sullo schermo a zoom 17 (dimezzata il 22/12 su richiesta); TILT: quota dell'inclinazione della mappa con cui si piega all'indietro
+  const YAW = 0, PX_HEAD = 28.5, TILT = .65;   // PX_HEAD: altezza della lanterna sullo schermo a zoom 17 (22/12: dimezzata, poi +50%); TILT: quota dell'inclinazione della mappa con cui si piega all'indietro
   const V=[], C=[], N=[], E=[];                        // posizione, colore, normale, emissione
   const tri=(a,b,c,col,n,e=0)=>{for(const p of [a,b,c]){V.push(...p);C.push(...col);N.push(...n);E.push(e);}};
   const quad=(a,b,c,d,col,n,e)=>{tri(a,b,c,col,n,e);tri(a,c,d,col,n,e);};
