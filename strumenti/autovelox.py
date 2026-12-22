@@ -29,49 +29,33 @@ KY = 111195.0
 CELL = .002      # gradi: griglia per cercare i tratti di strada vicini
 
 
-class Punti(osmium.SimpleHandler):
-    """primo giro: apparecchi e relazioni di controllo"""
-    def __init__(self):
-        super().__init__()
-        self.cam, self.rel = {}, []
-
-    def node(self, n):
-        if n.tags.get('highway') == 'speed_camera':
-            self.cam[n.id] = (n.location.lat, n.location.lon, {t.k: t.v for t in n.tags}, n.timestamp.year)
-
-    def relation(self, r):
-        if r.tags.get('type') == 'enforcement':
-            self.rel.append(({t.k: t.v for t in r.tags}, [(m.type, m.ref, m.role) for m in r.members]))
+def leggi(pbf, cosa, *filtri, posizioni=False):
+    """oggetti OSM già scremati da osmium (il file ha milioni di nodi: passarli tutti a Python è lentissimo)"""
+    f = osmium.FileProcessor(pbf, cosa | (osmium.osm.NODE if posizioni else cosa))
+    if posizioni:
+        f = f.with_locations('flex_mem')
+    for x in filtri:
+        f = f.with_filter(x)
+    return f
 
 
-class Posizioni(osmium.SimpleHandler):
-    """apparecchi citati nelle relazioni ma senza highway=speed_camera, e punti d'inizio e fine del controllo"""
-    def __init__(self, ids):
-        super().__init__()
-        self.ids, self.p = ids, {}
-
-    def node(self, n):
-        if n.id in self.ids:
-            self.p[n.id] = (n.location.lat, n.location.lon, {t.k: t.v for t in n.tags}, n.timestamp.year)
+def punto(n):
+    return n.location.lat, n.location.lon, {t.k: t.v for t in n.tags}, n.timestamp.year
 
 
-class Tratti(osmium.SimpleHandler):
-    """tratti di strada vicini agli apparecchi"""
-    def __init__(self, cells):
-        super().__init__()
-        self.cells, self.seg = cells, defaultdict(list)
-
-    def way(self, w):
+def tratti(pbf, cells):
+    """tratti di strada vicini agli apparecchi, per cella della griglia"""
+    seg = defaultdict(list)
+    for w in leggi(pbf, osmium.osm.WAY, osmium.filter.EntityFilter(osmium.osm.WAY), osmium.filter.TagFilter(*(('highway', h) for h in sorted(ALL))), posizioni=True):
         t = w.tags
-        if t.get('highway') not in ALL:
-            return
-        pts = [(n.location.lat, n.location.lon, n.ref) for n in w.nodes if n.location.valid()]
+        pts = [(n.location.lat, n.location.lon) for n in w.nodes if n.location.valid()]
         one = t.get('oneway')
         verso = -1 if one == '-1' else 1 if one in ('yes', 'true', '1') or t.get('junction') == 'roundabout' or t['highway'] == 'motorway' else 0
         for a, b in zip(pts, pts[1:]):
             for c in celle(a, b):
-                if c in self.cells:
-                    self.seg[c].append((a, b, verso, w.id, t.get('maxspeed')))
+                if c in cells:
+                    seg[c].append((a, b, verso, w.id, t.get('maxspeed')))
+    return seg
 
 
 def celle(a, b):
@@ -116,11 +100,13 @@ def limite(*vals):
 
 
 def main(pbf, poly, uscita, rapporto=None, aree=''):
-    P = Punti()
-    P.apply_file(pbf)
+    # apparecchi e relazioni di controllo
+    telecamere = {n.id: punto(n) for n in leggi(pbf, osmium.osm.NODE, osmium.filter.TagFilter(('highway', 'speed_camera')))}
+    relazioni = [({t.k: t.v for t in r.tags}, [(m.type, m.ref, m.role) for m in r.members])
+                 for r in leggi(pbf, osmium.osm.RELATION, osmium.filter.TagFilter(('type', 'enforcement')))]
     ruoli = defaultdict(set)              # apparecchio → tipi di controllo delle sue relazioni
     capi, lim_rel, serve = {}, {}, set()
-    for tags, mem in P.rel:
+    for tags, mem in relazioni:
         k = tags.get('enforcement')
         dev = [m[1] for m in mem if m[0] == 'n' and m[2] == 'device']
         da = [m[1] for m in mem if m[0] == 'n' and m[2] == 'from']
@@ -134,31 +120,30 @@ def main(pbf, poly, uscita, rapporto=None, aree=''):
                 if da:
                     capi.setdefault(d, []).append((da[0], a[0] if a else d))
                     serve.update((da[0], a[0] if a else d))
-    X = Posizioni(serve)
-    X.apply_file(pbf)
+    # apparecchi citati solo nelle relazioni, e punti d'inizio e fine del controllo
+    altri = {n.id: punto(n) for n in leggi(pbf, osmium.osm.NODE, osmium.filter.IdFilter(serve))} if serve else {}
     italia = prep(read_poly(poly))
     cams = {}
-    for i in set(P.cam) | {d for d in ruoli if ruoli[d] & set(SPEED)}:
-        c = P.cam.get(i) or X.p.get(i)
+    for i in set(telecamere) | {d for d in ruoli if ruoli[d] & set(SPEED)}:
+        c = telecamere.get(i) or altri.get(i)
         if not c or (ruoli[i] and not ruoli[i] & set(SPEED)) or c[2].get('enforcement', 'maxspeed') not in SPEED:
             continue                      # solo semaforo, altezza, distanza...
         if italia.contains(Point(c[1], c[0])):
             cams[i] = c
-    T = Tratti({x for c in cams.values() for x in intorno(c)})
-    T.apply_file(pbf, locations=True, idx='flex_mem')
+    seg = tratti(pbf, {x for c in cams.values() for x in intorno(c)})
 
     righe, conta, anni = [], Counter(), Counter()
     for i, (la, lo, tags, anno) in sorted(cams.items()):
         p = (la, lo)
         vicini = {}
         for x in intorno(p):
-            for a, b, verso, wid, ms in T.seg.get(x, ()):
+            for a, b, verso, wid, ms in seg.get(x, ()):
                 d, q = proietta(p, a, b)
                 if d <= MAX_D and (wid not in vicini or d < vicini[wid][0]):
                     vicini[wid] = (d, q, rotta(a, b), verso, ms)
         vic = sorted(vicini.values())
         tipo = 1 if 'average_speed' in ruoli[i] or tags.get('enforcement') == 'average_speed' else 0
-        rotte = [rotta(X.p[f], X.p[t]) for f, t in capi.get(i, ()) if f in X.p and t in X.p and X.p[f][:2] != X.p[t][:2]]
+        rotte = [rotta(altri[f], altri[t]) for f, t in capi.get(i, ()) if f in altri and t in altri and altri[f][:2] != altri[t][:2]]
         q, h, uno, ms = p, -1, 0, None
         if vic:
             best = vic[0]
