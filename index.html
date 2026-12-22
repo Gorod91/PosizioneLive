@@ -4572,6 +4572,7 @@ const stats = (() => {
 //  - direzione dell'auto: il giroscopio misura quanto giri (rotazione attorno alla verticale, comunque sia montato il
 //    telefono); la direzione assoluta viene dal GPS quando vai dritto, il giroscopio la segue nelle curve senza ritardo.
 //    Serve a riconoscere subito un'uscita di rotonda o una svolta diversa dal percorso, e a stimare dove sei senza GPS.
+//  - spinta in avanti: quanto freni o acceleri adesso, per stop e fiamme dell'auto 3D (il GPS lo dice un secondo dopo).
 // Niente viene salvato: sono solo stati in memoria per la guida e per le statistiche già esistenti.
 const motion = (() => {
   let on = false, lastEv = 0, lastT = 0;
@@ -4585,6 +4586,63 @@ const motion = (() => {
   let sign = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? -1 : 1;
   let corr = 0, rate = 0, handledUntil = 0, rateHist = [], tilt = 0;
   let lastGps = null;
+  // Spinta: il telefono può essere montato comunque, quindi si impara quale suo asse guarda avanti confrontando
+  // l'accelerazione orizzontale con le variazioni di velocità del GPS. Anche il ritardo del GPS si impara:
+  // si tengono i conti per più ritardi e vale quello che combacia meglio. Il segno (opposto su iPhone) viene da sé.
+  const LAGS = [0, 400, 800, 1200, 1600];
+  let lin = [], fx = 0, fy = 0, fz = 0, sg = null;    // accelerazioni orizzontali degli ultimi 5 s, filtrate, gravità lenta
+  let fwd = null, bias = 0, wrong = 0, prevV = null, sums = [];
+  function forget() { fwd = null; bias = 0; wrong = 0; prevV = null; sums = LAGS.map(() => ({x: 0, y: 0, z: 0, aa: 0, ll: 0, n: 0})); }
+  forget();
+  function onLinear(a, l, now, dt) {
+    let x, y, z, G;
+    if (l && l.x != null) { x = l.x; y = l.y; z = l.z; G = [a.x - x, a.y - y, a.z - z]; }
+    else {
+      const k = sg ? 1 - Math.exp(-dt / 20) : 1; sg = sg || [0, 0, 0];
+      sg = [sg[0] + (a.x - sg[0]) * k, sg[1] + (a.y - sg[1]) * k, sg[2] + (a.z - sg[2]) * k];
+      G = sg; x = a.x - G[0]; y = a.y - G[1]; z = a.z - G[2];
+    }
+    const g2 = G[0] * G[0] + G[1] * G[1] + G[2] * G[2] || 1, up = (x * G[0] + y * G[1] + z * G[2]) / g2;
+    x -= up * G[0]; y -= up * G[1]; z -= up * G[2];    // via le buche: resta solo la parte orizzontale
+    lin.push([now, x, y, z, dt]); while (now - lin[0][0] > 5000) lin.shift();
+    const k = 1 - Math.exp(-dt / 0.25);
+    fx += (x - fx) * k; fy += (y - fy) * k; fz += (z - fz) * k;
+  }
+  const along = (x, y, z) => x * fwd.x + y * fwd.y + z * fwd.z - bias;
+  function meanLin(t0, t1) {
+    let n = 0, x = 0, y = 0, z = 0;
+    for (const q of lin) if (q[0] >= t0 && q[0] < t1) { n++; x += q[1]; y += q[2]; z += q[3]; }
+    return n >= 5 ? [x / n, y / n, z / n] : null;
+  }
+  function learnFwd(f, t) {
+    const p = prevV; prevV = f.speed != null && f.acc < 30 ? {t, v: f.speed} : null;
+    if (!p || !prevV || t - p.t < 400 || t - p.t > 2500) return;
+    // in curva la forza laterale confonde
+    if (rateHist.some(h => h[0] >= p.t - 1600 && Math.abs(h[1]) > 8)) return;
+    const a = (f.speed - p.v) / ((t - p.t) / 1000);
+    if (Math.abs(a) > 8) return;                        // salto del GPS
+    if (fwd) {
+      const m = meanLin(p.t - fwd.lag, t - fwd.lag);
+      if (m) {
+        const e = along(...m) - a;
+        if (Math.abs(a) > 1 && (e + a) * a < 0) { if (++wrong >= 3) { forget(); return; } } else if (Math.abs(a) > 1) wrong = 0;
+        if (Math.abs(a) < 0.7) bias = Math.max(-0.5, Math.min(0.5, bias + e * 0.1));
+      }
+    }
+    if (Math.abs(a) < 0.5) return;
+    LAGS.forEach((lag, i) => {
+      const m = meanLin(p.t - lag, t - lag), q = sums[i]; if (!m) return;
+      for (const c in q) q[c] *= 0.96;
+      q.n++;
+      q.x += m[0] * a; q.y += m[1] * a; q.z += m[2] * a; q.aa += a * a; q.ll += m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+    });
+    let best = null;
+    sums.forEach((q, i) => {
+      const n = Math.hypot(q.x, q.y, q.z), c = n / Math.sqrt(q.aa * q.ll || 1);
+      if (q.n > 3.5 && q.aa > 8 && c > 0.75 && n / q.aa > 0.5 && n / q.aa < 1.6 && (!best || c > best.c)) best = {x: q.x / n, y: q.y / n, z: q.z / n, c, lag: LAGS[i]};
+    });
+    if (best) fwd = best;
+  }
   const norm = h => ((h % 360) + 360) % 360, WIN = 500;
   function thr() {
     // soglia fra "fermo" e "in marcia": a metà (in scala logaritmica) fra i due rumori misurati, se li abbiamo
@@ -4601,6 +4659,7 @@ const motion = (() => {
     const now = performance.now(), dt = lastT ? Math.min((now - lastT) / 1000, 0.2) : 0; lastT = now; lastEv = now;
     const a = e.accelerationIncludingGravity, r = e.rotationRate;
     if (!a || a.x == null) return;
+    onLinear(a, e.acceleration, now, dt);
     const k = 1 - Math.exp(-dt / 0.8);
     if (!gOk) { gx = a.x; gy = a.y; gz = a.z; gOk = true; } else { gx += (a.x - gx) * k; gy += (a.y - gy) * k; gz += (a.z - gz) * k; }
     // vibrazione: accelerazione senza gravità (se il telefono la dà) o scarto dalla gravità filtrata
@@ -4617,7 +4676,7 @@ const motion = (() => {
       // telefono preso in mano o spostato sul supporto: gira molto attorno ad assi non verticali
       // (media su ~0,3 s, così una buca da sola non basta)
       tilt += (Math.sqrt(Math.max(0, tot * tot - w * w)) - tilt) * (1 - Math.exp(-dt / 0.3));
-      if (tilt > 40) { handledUntil = now + 2000; anchored = false; }
+      if (tilt > 40) { handledUntil = now + 2000; anchored = false; forget(); }
       rate = -sign * w; yaw = norm(yaw + rate * dt);
       rateHist.push([now, rate]); while (rateHist.length && now - rateHist[0][0] > 3000) rateHist.shift();
     }
@@ -4629,8 +4688,9 @@ const motion = (() => {
   }
   // a ogni posizione GPS vera: impara le soglie e ancora la direzione
   function onGps(f, rawHdg) {
-    if (!active()) return;
+    if (!active()) { prevV = null; return; }
     const v = f.speed;
+    if (performance.now() >= handledUntil) learnFwd(f, f.t);
     if (v != null && performance.now() >= handledUntil) {
       if (v < 0.2 && f.acc < 30) { idleN++; idle += (rms - idle) / Math.min(idleN, 60); }
       else if (v > 8) { runN++; runV += (rms - runV) / Math.min(runN, 60); }
@@ -4659,6 +4719,13 @@ const motion = (() => {
     get still() { return active() && performance.now() >= handledUntil ? still : null; },
     // direzione dell'auto (gradi dal nord) se il giroscopio è ancorato al GPS
     get hdg() { return active() && anchored && performance.now() >= handledUntil ? norm(yaw + off) : null; },
+    // spinta in avanti adesso (m/s², negativa = frena) e velocità stimata aggiungendola all'ultima del GPS; null finché non è imparata
+    push(f) {
+      if (!active() || !fwd || performance.now() < handledUntil) return null;
+      let v = f && f.speed || 0;
+      if (f) for (const q of lin) if (q[0] > f.t - fwd.lag) v += along(q[1], q[2], q[3]) * q[4];
+      return {a: along(fx, fy, fz), v: Math.max(0, v)};
+    },
     // velocità di rotazione media degli ultimi ms millisecondi (gradi/s, + = verso destra)
     turnRate(msWin = 1000) { if (!active()) return null; const t = performance.now() - msWin, x = rateHist.filter(h => h[0] >= t); return x.length ? x.reduce((s, h) => s + h[1], 0) / x.length : null; },
     // secondi da fermo fra t0 e t1 secondo il sensore; null se il sensore non copre tutto l'intervallo
@@ -4672,7 +4739,7 @@ const motion = (() => {
       }
       return s / 1000;
     },
-    debug() { return {rms: +rms.toFixed(3), thr: +thr().toFixed(3), still, idle: +idle.toFixed(3), idleN, runV: +runV.toFixed(3), runN, sign, anchored, hdg: this.hdg, rate: +rate.toFixed(1)}; },
+    debug() { return {rms: +rms.toFixed(3), thr: +thr().toFixed(3), still, idle: +idle.toFixed(3), idleN, runV: +runV.toFixed(3), runN, sign, anchored, hdg: this.hdg, rate: +rate.toFixed(1), fwd, bias: +bias.toFixed(2)}; },
   };
 })();
 
@@ -4734,10 +4801,11 @@ setInterval(drTick, 1000);
 
 // ================= auto 3D =================
 // Il segnaposto è la Golf 3D (auto3d.js) al posto della freccia; finché non è caricata, o se WebGL non va, resta la freccia.
-// Stop e fiamme seguono la velocità GPS (un fix al secondo): frena sotto −0,8 m/s², fiamme sopra 1,9 m/s².
+// Stop e fiamme: dall'accelerometro (motion.push, subito) appena ha imparato com'è montato il telefono;
+// prima, o senza sensori, dalla velocità GPS (un secondo dopo). Frena sotto −0,8 m/s², fiamme sopra 1,9 m/s².
 const auto3d = (() => {
   const FRENA = -0.8, SPINTA = 1.9, PXM = 22;
-  let car = null, mod = null, known = false, hist = [], acc = 0, accT = 0, frena = false, spinge = false;
+  let car = null, mod = null, known = false, hist = [], acc = 0, accT = 0, frena = false, spinge = false, sens = false, cambio = 0;
   let cv = null, cx = null, fuoco = [], resto = 0;
   function monta() {
     const el = marker.getElement();
@@ -4750,6 +4818,14 @@ const auto3d = (() => {
     if (car) return;
     if (document.visibilityState !== 'visible') { addEventListener('visibilitychange', () => setTimeout(riprova, 500), {once: true}); return; }
     try { monta(); } catch (e) { console.warn('auto 3D', e); }
+  }
+  // ogni cambio dura almeno mezzo secondo, così una buca non fa lampeggiare gli stop
+  function sensori(now) {
+    const m = motion.push(gpsFix); sens = !!m; if (!m) return;
+    acc = m.a; accT = now;
+    if (now - cambio < 500) return;
+    const fermo = motion.still, fr = !fermo && m.v > 1 && acc < (frena ? FRENA / 2 : FRENA), sp = !fermo && m.v > 1.5 && acc > (spinge ? SPINTA * .75 : SPINTA);
+    if (fr !== frena || sp !== spinge) { frena = fr; spinge = sp; cambio = now; }
   }
   function mostra(on) {
     const el = marker.getElement(); if (el.classList.contains('auto') === on) return;
@@ -4785,7 +4861,7 @@ const auto3d = (() => {
   }
   return {
     get on() { return !!car && known; },
-    get stato() { return {pronta: !!car, frena, spinge, acc}; },
+    get stato() { return {pronta: !!car, frena, spinge, acc, sens}; },
     avvia() { import('./auto3d.js').then(m => { mod = m; monta(); }).catch(e => { car = null; console.warn('auto 3D non disponibile, resta la freccia', e); }); },
     // accelerazione dalla velocità GPS, su circa un secondo e mezzo
     onFix(f) {
@@ -4793,6 +4869,7 @@ const auto3d = (() => {
       while (hist.length && (f.t - hist[0].t > 3000 || (hist.length > 1 && f.t - hist[1].t >= 900))) hist.shift();
       const h = hist[0]; hist.push({t: f.t, v: f.speed});
       if (!h || f.t - h.t < 700) return;
+      if (sens) return;
       acc = (f.speed - h.v) / ((f.t - h.t) / 1000); accT = f.t;
       frena = h.v > 1.5 && acc < (frena ? FRENA / 2 : FRENA);
       spinge = f.speed > 3 && f.acc < 40 && acc > (spinge ? SPINTA * .75 : SPINTA);
@@ -4800,6 +4877,7 @@ const auto3d = (() => {
     frame(now, dt, dir) {
       if (dir) known = true;               // prima di conoscere la direzione resta il pallino
       if (!car) { if (fuoco.length) fiamme(dt); return; }
+      sensori(now);
       if (now - accT > 2500) frena = spinge = false;
       mostra(known); if (!known) return;
       const giro = ((shownHdg - map.getBearing()) % 360 + 360) % 360;
