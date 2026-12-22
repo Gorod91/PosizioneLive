@@ -599,6 +599,9 @@ body.tour,body.tedit{--side:304px}
   body.tedit #hud{flex:0 0 auto}}
 body.nav.tedit #prev{display:flex}
 .stopn{width:32px;height:32px;border-radius:50%;background:#fff;color:#0a3fae;border:3px solid #0a3fae;display:grid;place-items:center;font:800 16px Figtree,system-ui,sans-serif;box-shadow:0 2px 7px #0006;pointer-events:none}
+/* ora di arrivo accanto alle tappe, solo guardando tutto il viaggio */
+.stopt{display:none;position:absolute;left:calc(100% + 5px);top:50%;transform:translateY(-50%);background:#fff;color:#151a22;font:800 16px/1 Figtree,system-ui,sans-serif;padding:5px 8px;border-radius:9px;box-shadow:0 2px 7px #0006;white-space:nowrap;font-variant-numeric:tabular-nums}
+body.prev .stopt:not(:empty),body.nav:has(#overview.on) .stopt:not(:empty){display:block}
 #tnext{display:none;align-items:center;gap:10px;text-align:left;width:100%;background:#1d232d;min-height:54px;padding:0 12px;flex:none}
 body.nav #tnext.show,body.nav.ctl #tnext{display:flex}
 body.tedit #tnext{display:none!important}
@@ -3357,9 +3360,21 @@ function drawStops() {
   if (destMarker) { destMarker.remove(); destMarker = null; }
   stopMarks = stops.map((s, i) => {
     const at = [s.p[1], s.p[0]];
-    if (i === stops.length - 1) return new maplibregl.Marker({color: '#e6261f'}).setLngLat(at).addTo(map);
-    const el = document.createElement('div'); el.className = 'stopn'; el.textContent = stopsDone + i + 1;
+    const tag = document.createElement('span'); tag.className = 'stopt';
+    if (i === stops.length - 1) { const m = new maplibregl.Marker({color: '#e6261f'}).setLngLat(at).addTo(map); m.getElement().append(tag); return m; }
+    const el = document.createElement('div'); el.className = 'stopn'; el.textContent = stopsDone + i + 1; el.append(tag);
     return new maplibregl.Marker({element: el}).setLngLat(at).addTo(map);
+  });
+  stopTimes();
+}
+// ora di arrivo accanto a ogni tappa: si vede nell'anteprima e nella panoramica (CSS .stopt)
+function stopTimes() {
+  if (!isTour() || stopMarks.length !== stops.length) return;
+  const cur = nav ? nav.dest : previewing && previewing.dest;
+  let t = cur !== stops[0] || (nav && (nav.reached || nav.rerouting)) ? NaN : nav ? remainingTime() : previewing.T;
+  stopMarks.forEach((m, i) => {
+    if (i) { const l = legAt(i); t += l && !l.bad ? l.T : NaN; }
+    const el = m.getElement().querySelector('.stopt'), x = isNaN(t) ? '' : clock(t); if (el.textContent !== x) el.textContent = x;
   });
 }
 // tempo e metri dopo il tratto in corso; ok = false finché manca qualche tratto
@@ -3407,9 +3422,9 @@ function renderTour() {
 }
 // riga "prossima tappa" in guida; senza tappe compare solo coi comandi, per aggiungerne una
 function updateNext() {
-  const el = $('tnext'), on = isTour() && !nav.reached; el.classList.toggle('show', isTour());
+  const el = $('tnext'), on = isTour() && !nav.reached, R = tourRest(); stopTimes(); el.classList.toggle('show', isTour());
   const GO = '<svg class="go" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>';
-  const h = isTour() ? `${stopBadge(0)}<span class="t"><b>${esc(stops[0].name)}</b><small>${on && !nav.rerouting && nav.dest === stops[0] ? `${clock(remainingTime())} · ${fmtDist(nav.total - nav.s)}` : 'calcolo…'}</small></span>${GO}`
+  const h = isTour() ? `${stopBadge(0)}<span class="t"><b>${esc(stops[0].name)}</b><small>${on && !nav.rerouting && nav.dest === stops[0] && R.ok ? `${esc(stops[stops.length - 1].name)} ${clock(remainingTime() + R.t)}` : 'calcolo…'}</small></span>${GO}`
     : '<span class="t"><b class="add">+ Aggiungi tappa</b></span>';
   if (el._h !== h) { el._h = h; el.innerHTML = h; }
 }
@@ -4548,9 +4563,8 @@ function updateTurn() {
   drawRoute();
   const q = pointAt(nav.s), rem = nav.ct[nav.ct.length-1] - (nav.ct[q.i] + (nav.ct[q.i+1] - nav.ct[q.i] || 0)*q.t);
   // valori calcolati dall'app (numeri), nessun testo esterno
-  // con le tappe: arrivo alla destinazione finale; la prossima tappa ha la sua riga
-  const R = tourRest(), all = rem + R.t;
-  $('eta').innerHTML = R.ok ? `<b>${clock(all)}</b><span>${fmtTime(all)} · ${fmtDist(nav.total - nav.s + R.d)}</span>` : `<b>…</b><span>calcolo le tappe</span>`;
+  // in grande sempre l'arrivo dove stai andando adesso: con le tappe è la prossima, quello finale sta in piccolo nella sua riga (Francesco)
+  $('eta').innerHTML = `<b>${clock(rem)}</b><span>${fmtTime(rem)} · ${fmtDist(nav.total - nav.s)}</span>`;
   updateNext();
 }
 // la direzione dell'auto (giroscopio) è compatibile col percorso poco prima o poco dopo dove ti crediamo?
