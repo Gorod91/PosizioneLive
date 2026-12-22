@@ -18,7 +18,9 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#0e1116;--panel:#151a22;--btn:#252c38;--ink:#fff;--blue:#0a5cff;--green:#00a05a;--red:#e6261f;--side:264px}
+:root{--bg:#0e1116;--panel:#151a22;--btn:#252c38;--ink:#fff;--blue:#0a5cff;--green:#00a05a;--red:#e6261f;--side:264px;--sat:env(safe-area-inset-top);--sab:env(safe-area-inset-bottom)}
+/* iOS a volte chiude la pagina prima del fondo dello schermo (vedi placeDock): lì il margine per la barretta non serve */
+:root.corta{--sab:0px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:18px/1.4 Figtree,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
 #map{position:fixed;inset:0}
@@ -468,13 +470,16 @@ label.row{cursor:pointer}
 
 /* ---- pannello in basso (come Waze): cerca, preferiti, recenti ---- */
 #dock{display:none;flex-direction:column;position:fixed;left:0;right:0;bottom:0;z-index:3;background:var(--panel);border-radius:23px 23px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.35);
-  padding:0 calc(14px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));touch-action:pan-x}
+  padding:0 calc(14px + env(safe-area-inset-right)) calc(8px + var(--sab)) calc(14px + env(safe-area-inset-left));touch-action:pan-x}
 body:not(.nav) #dock{display:flex}
 body:not(.nav) #btns{display:none}
 #dock.big{height:calc(100% - 96px - env(safe-area-inset-top))}
-/* abbassato: resta solo la barra di ricerca */
-@media (orientation:portrait){#dock.mini #dfavs,#dock.mini #drec{display:none}#dock.mini{padding-bottom:calc(12px + env(safe-area-inset-bottom))}}
+/* abbassato: ricerca e una riga di preferiti, con Casa e Lavoro sempre per primi */
+@media (orientation:portrait){#dock.mini #drec{display:none}#dock.mini{padding-bottom:calc(12px + var(--sab))}
+  #dock.mini #dfavs{margin-top:10px}#dock.mini #dfavs button{min-height:48px}
+  #dock.mini #dfavs [data-go=home]{order:-2}#dock.mini #dfavs [data-go=work]{order:-1}}
 @media (orientation:portrait){body.dockbig #fab,body.dockbig #recenter,body.dockbig #hud{visibility:hidden}}
+#satprobe{position:fixed;top:0;left:0;width:0;height:var(--sat);visibility:hidden;pointer-events:none}
 #dgrip{display:block;width:100%;min-height:26px;padding:0;background:none;flex:none}
 #dgrip i{display:block;width:44px;height:5px;border-radius:3px;background:#ffffff40;margin:0 auto}
 #drow{display:flex;gap:9px;flex:none}
@@ -515,7 +520,7 @@ body:not(.nav) #btns{display:none}
 .hastoll .rtoll{display:block}
 body.nav .rprev{display:none}
 #prev{display:none;flex-direction:column;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:3;background:var(--panel);border-radius:23px 23px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.35);
-  padding:16px calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+  padding:16px calc(14px + env(safe-area-inset-right)) calc(12px + var(--sab)) calc(14px + env(safe-area-inset-left))}
 body.prev:not(.nav) #prev{display:flex}
 body.prev:not(.nav) #dock{display:none}
 #pvhead .t{display:flex;flex-direction:column;min-width:0}
@@ -597,6 +602,7 @@ body.prev:not(.nav) #dock{display:none}
     </div>
   </div>
   <!-- pannello in basso come Waze: ricerca, preferiti, recenti (fuori dalla guida) -->
+  <i id="satprobe" aria-hidden="true"></i>
   <div id="dock">
     <button id="dgrip" aria-label="Allarga o riduci il pannello"><i></i></button>
     <div id="drow"><button id="dsearch"><svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg><span>Dove andiamo?</span></button>
@@ -5269,7 +5275,7 @@ function renderDock() {
     : '<div class="none">Le destinazioni che cerchi compaiono qui.</div>';
   markTolls($('drec'), history, 3);
 }
-// tre altezze in verticale: abbassato (solo ricerca), normale, alto (tutti i recenti). L'abbassato resta ricordato
+// tre altezze in verticale: abbassato (ricerca e preferiti), normale, alto (tutti i recenti). L'abbassato resta ricordato
 function dockMini(on) { $('dock').classList.toggle('mini', on); store.set('dockMini', on); if (on) dockBig(false); }
 dockMini(store.get('dockMini', false));
 function dockBig(on) {
@@ -5280,6 +5286,10 @@ function dockBig(on) {
 // altezza del pannello chiuso: serve a mettere velocità, Ricentra e tasti tondi sopra di lui
 function placeDock() {
   const d = previewing ? $('prev') : $('dock'), port = innerWidth <= innerHeight;
+  // app da Home su iOS: la pagina può finire ~60 px sopra il fondo (fascia non disegnabile, bug WebKit 313800).
+  // Se manca altezza ma il margine in alto c'è, la fascia è in basso e la barretta di sistema sta lì, fuori dalla pagina
+  const gap = screen.height - innerHeight;
+  document.documentElement.classList.toggle('corta', port && navigator.standalone === true && gap >= 40 && gap <= 80 && $('satprobe').offsetHeight > 20);
   if (!previewing && d.classList.contains('big')) return;
   document.documentElement.style.setProperty('--dockh', port && d.offsetHeight ? d.offsetHeight + 'px' : '');
 }
