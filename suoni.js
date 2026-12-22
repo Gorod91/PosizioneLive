@@ -1,0 +1,122 @@
+// Suoni discreti degli avvisi (modalità "Suoni"): tutti sintetizzati qui con Web Audio, nessun file audio.
+// Note di una sola scala per ciò che è tranquillo, note stonate solo per i pericoli; veloce = urgente, lento = informazione.
+// Timbro scelto da Francesco nel prototipo ("Legno medio"): marimba smorzata, poche armoniche alte.
+const Suoni = (() => {
+  const GIU = 5, TAGLIO = 3600;   // semitoni sotto la nota scritta; Hz oltre cui si toglie brillantezza
+  const hz = m => 440 * 2 ** ((m - 69) / 12);
+  const noiseOf = new WeakMap(), roomOf = new WeakMap();
+  function noise(c) {
+    if (!noiseOf.has(c)) {
+      const b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      noiseOf.set(c, b);
+    }
+    return noiseOf.get(c);
+  }
+  // stanza piccola: un filo di coda, così i suoni non sembrano "bip" elettronici
+  function room(c) {
+    if (!roomOf.has(c)) {
+      const n = Math.floor(c.sampleRate * .55), b = c.createBuffer(2, n, c.sampleRate);
+      for (let k = 0; k < 2; k++) { const d = b.getChannelData(k); let y = 0; for (let i = 0; i < n; i++) { y += .35 * ((Math.random() * 2 - 1) - y); d[i] = y * (1 - i / n) ** 3; } }
+      roomOf.set(c, b);
+    }
+    return roomOf.get(c);
+  }
+  function env(c, out, t, a, v, d) {
+    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + a);
+    g.gain.exponentialRampToValueAtTime(.0001, t + a + d); g.connect(out); return g;
+  }
+  function tone(c, out, t, f, v, d, o = {}) {
+    const s = c.createOscillator(); s.type = o.type || 'sine';
+    if (o.from) { s.frequency.setValueAtTime(f * o.from, t); s.frequency.exponentialRampToValueAtTime(f, t + (o.glide || .05)); } else s.frequency.setValueAtTime(f, t);
+    if (o.to) s.frequency.exponentialRampToValueAtTime(f * o.to, t + d);
+    s.connect(env(c, out, t, o.a || .006, v, d)); s.start(t); s.stop(t + d + (o.a || .006) + .05);
+  }
+  function hiss(c, out, t, v, d, type, f, q = 1, a = .003, f2) {
+    const s = c.createBufferSource(), b = c.createBiquadFilter(); s.buffer = noise(c); s.loop = true;
+    b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, t); if (f2) b.frequency.linearRampToValueAtTime(f2, t + a + d);
+    s.connect(b); b.connect(env(c, out, t, a, v, d)); s.start(t, Math.random()); s.stop(t + a + d + .05);
+  }
+  function nota(c, o, t, m, v = 1, d = .4) {
+    const f = hz(m - GIU), k = Math.min(d, .45) * .9;
+    tone(c, o, t, f, v * .8, k, {a: .008}); tone(c, o, t, f * 2, v * .17, k * .55, {a: .008}); tone(c, o, t, f * 3.93, v * .09, k * .25);
+    hiss(c, o, t, v * .3, .025, 'bandpass', 850, 1.2, .004);
+  }
+  // goccia "di legno": apre grandine, neve, ghiaccio e nebbia
+  function drop(c, o, t, m, v = 1) { tone(c, o, t, hz(m - GIU), v * .85, .12, {from: .6, glide: .06, a: .01}); tone(c, o, t, hz(m - GIU) * 2, v * .22, .08, {from: .6, glide: .06, a: .01}); }
+  const gocce = (c, o, t) => { drop(c, o, t, 79); drop(c, o, t + .13, 84, .9); };
+  // melodia: [istante, nota, forza, durata]
+  const seq = (c, o, t, L) => L.forEach(([dt, m, v, d]) => nota(c, o, t + dt, m, v, d));
+
+  // dur: secondi; g: volume (livellati a misura); taglio: dove serve più brillantezza (scatto, pioggia)
+  const S = {
+    coda: {dur: 1.5, g: 1.30, f(c, o, t) { for (const k of [0, .82]) seq(c, o, t + k, [[0, 81, 1, .2], [.09, 81, 1, .2], [.2, 77, 1, .25], [.38, 70, 1.1, .4]]); }},
+    incidente: {dur: 1.2, g: 1.75, taglio: 5200, f(c, o, t) { [[0, 79], [.36, 79], [.72, 82]].forEach(([k, m]) => { for (const j of [0, .085, .17]) { nota(c, o, t + k + j, m, .8, .16); nota(c, o, t + k + j, m + 1, .8, .16); } }); }},
+    velox: {dur: 0.9, g: 1.35, taglio: 9000, f(c, o, t) { fuoco(c, o, t); scatto(c, o, t + .3); motorino(c, o, t + .46, .3); }},
+    veloxforte: {dur: 1.3, g: 1.25, taglio: 9000, f(c, o, t) { fuoco(c, o, t); fuoco(c, o, t + .2); for (const k of [.46, .64, .82, 1]) scatto(c, o, t + k); }},
+    lavori: {dur: 0.6, g: 1.38, f(c, o, t) { for (const [k, m] of [[0, 76], [.2, 71], [.31, 71]]) { tone(c, o, t + k, hz(m - GIU), .9, .09); tone(c, o, t + k, hz(m - GIU) * 2, .3, .04); hiss(c, o, t + k, .3, .025, 'bandpass', 1500, 2); } }},
+    chiusa: {dur: 0.9, g: 1.30, f(c, o, t) { seq(c, o, t, [[0, 67, 1, .2], [.18, 67, 1, .2], [.4, 60, 1.1, .5]]); }},
+    pioggia: {dur: 1.5, g: 1.7, taglio: 8000, f(c, o, t) { plin(c, o, t, 950); plin(c, o, t + .16, 1250, .9); picchietta(c, o, t + .28, 1.15, 17, .85, 5); }},
+    pioggiaforte: {dur: 1.7, g: 2, taglio: 8000, f(c, o, t) { plin(c, o, t, 950); plin(c, o, t + .16, 1250, .9); hiss(c, o, t + .25, .22, 1.1, 'bandpass', 2400, .5, .3); picchietta(c, o, t + .26, 1.35, 62, .9, 9); }},
+    temporale: {dur: 3.1, g: .72, taglio: 7000, f(c, o, t) { picchietta(c, o, t, 1.6, 16, .4, 3); tuono(c, o, t + .3); }},
+    grandine: {dur: 1.6, g: 1.23, f(c, o, t) { gocce(c, o, t); let k = .28; [96, 91, 98, 93, 96, 90, 97, 92, 96, 91].forEach((m, i) => { nota(c, o, t + k, m - 5, .75, .1); k += .1 - i * .006; }); nota(c, o, t + k + .06, 78, 1, .3); nota(c, o, t + k + .2, 72, 1, .45); }},
+    neve: {dur: 1.6, g: 0.87, f(c, o, t) { gocce(c, o, t); seq(c, o, t, [[.36, 88, .7, .4], [.6, 86, .6, .4], [.84, 81, .55, .4], [1.1, 79, .5, .6]]); }},
+    ghiaccio: {dur: 1.2, g: 0.93, f(c, o, t) { gocce(c, o, t); seq(c, o, t, [[.3, 90, .7, .2], [.38, 91, .7, .2], [.46, 90, .7, .2]]); tone(c, o, t + .56, hz(91 - GIU), .55, .55, {to: .4, a: .02}); }},
+    nebbia: {dur: 1.5, g: 0.66, f(c, o, t) { gocce(c, o, t); hiss(c, o, t + .25, .35, .6, 'bandpass', 700, 1.2, .4, 450); for (const m of [64, 71, 74]) tone(c, o, t + .25, hz(m), .3, .8, {a: .4}); }},
+    destra: {dur: 0.5, g: 0.94, f(c, o, t) { seq(c, o, t, [[0, 74, .8, .18], [.12, 81, .9, .3]]); }},
+    sinistra: {dur: 0.5, g: 0.92, f(c, o, t) { seq(c, o, t, [[0, 81, .8, .18], [.12, 74, .9, .3]]); }},
+    richiamo: {dur: 2, g: .45, f(c, o, t) { for (const [k, m] of [[0, 60], [.12, 67], [.24, 76]]) { tone(c, o, t + k, hz(m), .4, 1.1, {a: .5}); tone(c, o, t + k, hz(m) * 2, .1, .9, {a: .5}); } seq(c, o, t, [[1.15, 79, .6, .3], [1.4, 84, .7, .6]]); }},
+    veloce: {dur: 0.8, g: 0.73, f(c, o, t) { seq(c, o, t, [[0, 72, .8, .2], [.07, 76, .8, .2], [.14, 79, .85, .2], [.21, 84, .9, .25], [.36, 88, .9, .45]]); }},
+    arrivo: {dur: 1.3, g: 0.77, f(c, o, t) { seq(c, o, t, [[0, 79, .8, .25], [.13, 84, .8, .25], [.26, 88, .8, .25], [.46, 86, .8, .2], [.59, 91, .9, .7], [.59, 84, .5, .7], [.59, 79, .4, .7]]); }}
+  };
+  // numeri "a caso" ma sempre uguali: ogni avviso deve suonare identico ogni volta
+  const dado = seme => () => { seme = (seme * 16807) % 2147483647; return seme / 2147483647; };
+  // macchina fotografica: i due bip della messa a fuoco, lo specchio e l'otturatore ("cia-clac"), il motorino
+  function fuoco(c, o, t) { for (const k of [0, .1]) { tone(c, o, t + k, 2100, .42, .05, {a: .003}); tone(c, o, t + k, 4200, .06, .04, {a: .003}); } }
+  function scatto(c, o, t) {
+    hiss(c, o, t, 1.5, .012, 'bandpass', 4200, .7, .001); hiss(c, o, t, 1.3, .035, 'bandpass', 1300, 1.2, .001); tone(c, o, t, 330, .7, .045, {to: .5, a: .002});
+    hiss(c, o, t + .024, .7, .01, 'bandpass', 5200, .8, .001);
+    hiss(c, o, t + .085, 1.7, .014, 'bandpass', 5000, .7, .001); hiss(c, o, t + .085, 1.2, .045, 'bandpass', 1900, 1.2, .001); tone(c, o, t + .085, 420, .5, .04, {to: .6, a: .002});
+  }
+  function motorino(c, o, t, d) { for (let k = 0, i = 0; k < d; k += .0125, i++) hiss(c, o, t + k, .42 * (1 - .6 * k / d), .007, 'bandpass', 1700 + i * 55, 2.5, .001); }
+  // goccia d'acqua vera: un tic e una bollicina che sale di tono
+  function plin(c, o, t, f, v = 1) { hiss(c, o, t, .3 * v, .006, 'bandpass', 3500, 1, .001); tone(c, o, t + .012, f * 1.7, .75 * v, .075, {from: .58, glide: .06, a: .005}); }
+  // pioggia sul tetto e sul vetro: ticchettii di forza e tono diversi, più fitti all'inizio e poi radi
+  function picchietta(c, o, t, d, n, v, seme) {
+    const r = dado(seme * 7919 + 1);
+    for (let i = 0; i < n * d; i++) {
+      const k = r() * d, forza = v * (.25 + .75 * r() ** 2) * Math.min(1, (d - k) / (d * .45)), f = 1400 + 3000 * r();
+      hiss(c, o, t + k, forza * 1.6, .006 + .012 * r(), 'bandpass', f, 1.6, .001);
+      if (r() < .4) tone(c, o, t + k, 500 + 500 * r(), forza * .35, .025, {to: .7, a: .001});
+      if (r() < .13) plin(c, o, t + k, 750 + 700 * r(), forza * .6);
+    }
+  }
+  // tuono: tanti schiocchi ravvicinati, poi sempre più radi e cupi mentre il rombo rotola via
+  const tuonoOf = new WeakMap();
+  function tuono(c, o, t) {
+    if (!tuonoOf.has(c)) {
+      const n = Math.floor(c.sampleRate * 2.7), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0), r = dado(4242), sr = c.sampleRate;
+      const colpi = [[0, 1, .05], [.05, .8, .07], [.11, 1, .1]];
+      for (let k = .2; k < 2; k += .07 + .16 * r()) colpi.push([k, (.45 + .55 * r()) * Math.exp(-k * .75), .12 + .22 * r()]);
+      let y1 = 0, y2 = 0, bassi = 0;
+      for (let i = 0; i < n; i++) {
+        const s = i / sr; let e = 0;
+        for (const [k, v, dec] of colpi) if (s >= k) e += v * Math.min(1, (s - k) / .006) * Math.exp(-(s - k) / dec);
+        const fc = 190 + 2600 * Math.exp(-s * 5), a = 1 - Math.exp(-2 * Math.PI * fc / sr);      // da secco a cupo
+        const w = r() * 2 - 1; y1 += a * (w - y1); y2 += a * (y1 - y2); bassi += .012 * (w - bassi);
+        d[i] = Math.tanh((y2 * Math.sqrt(2800 / fc) * 1.5 + bassi * 5) * e * 1.6) * Math.min(1, (2.7 - s) / .5);
+      }
+      tuonoOf.set(c, b);
+    }
+    const s = c.createBufferSource(); s.buffer = tuonoOf.get(c); s.connect(o); s.start(t);
+  }
+
+  function play(c, dest, id, t, vol = 1) {
+    const s = S[id], g = c.createGain(), wet = c.createGain(), rv = c.createConvolver(), lp = c.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = Math.max(TAGLIO, s.taglio || 0); lp.Q.value = .5; lp.connect(dest);
+    g.gain.value = .5 * s.g * vol; wet.gain.value = .27; rv.buffer = room(c);
+    g.connect(lp); g.connect(rv); rv.connect(wet); wet.connect(lp);
+    s.f(c, g, t);
+  }
+  return {play, dur: id => S[id].dur, ids: Object.keys(S)};
+})();
