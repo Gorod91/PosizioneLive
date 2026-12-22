@@ -1,0 +1,40 @@
+name: Misura gli autovelox in OpenStreetMap (solo informativo)
+
+# Conta gli autovelox fissi mappati in Italia. Non cambia l'app: rapporto e dati finiscono nel ramo "rapporti".
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # per salvare il rapporto nel ramo "rapporti"
+
+jobs:
+  misura:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Strumenti
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool aria2
+          pip install --quiet osmium shapely numpy
+      - name: Scarica l'Italia e tieni strade e autovelox
+        timeout-minutes: 60
+        run: |
+          G=https://download.geofabrik.de/europe
+          aria2c -x 4 -s 4 --console-log-level=warn --summary-interval=60 --download-result=hide --lowest-speed-limit=50K --max-tries=3 -o italy.osm.pbf $G/italy-latest.osm.pbf \
+            || curl -sSfL --retry 3 -o italy.osm.pbf $G/italy-latest.osm.pbf
+          osmium tags-filter italy.osm.pbf w/highway n/highway=speed_camera r/type=enforcement -o velox.osm.pbf
+          rm italy.osm.pbf
+          curl -sSfL -o italy.poly $G/italy.poly
+          for z in nord-ovest nord-est centro sud isole; do curl -sSfL -o $z.poly $G/italy/$z.poly; done
+      - name: Misura
+        run: python3 strumenti/autovelox.py velox.osm.pbf italy.poly autovelox.json rapporto_autovelox.md nord-ovest.poly,nord-est.poly,centro.poly,sud.poly,isole.poly
+      - name: Salva nel ramo "rapporti"
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
+          mkdir -p /tmp/r && mv rapporto_autovelox.md autovelox.json /tmp/r/
+          git fetch --depth 1 origin rapporti && git checkout -f -B rapporti FETCH_HEAD
+          cp /tmp/r/* . && git add rapporto_autovelox.md autovelox.json
+          git commit -q -m "Rapporto autovelox $(date -u +%F)"
+          git push -q origin HEAD:rapporti

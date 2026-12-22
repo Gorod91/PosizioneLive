@@ -43,7 +43,7 @@ jobs:
           if gh release download strade-sorgente -p sorgente.tar; then
             tar -xf sorgente.tar && rm sorgente.tar && ls -la strade.osm.pbf && echo "RIUSA=1" >> "$GITHUB_ENV"
           else echo "Nessun dato salvato: scarico da Geofabrik"; fi
-      - name: Scarica da Geofabrik e tieni solo strade, semafori, divieti di svolta e aree ZTL
+      - name: Scarica da Geofabrik e tieni solo strade, semafori, autovelox, divieti di svolta e aree ZTL
         if: env.RIUSA != '1'
         timeout-minutes: 60
         run: |
@@ -56,7 +56,7 @@ jobs:
             f=${p#*/}
             aria2c -x 4 -s 4 --console-log-level=warn --summary-interval=60 --download-result=hide --lowest-speed-limit=50K --max-tries=3 -o $f.osm.pbf $G/$p-latest.osm.pbf \
               || curl -sSfL --retry 3 -o $f.osm.pbf $G/$p-latest.osm.pbf
-            osmium tags-filter $f.osm.pbf w/highway n/highway=traffic_signals,stop,give_way n/railway=level_crossing r/type=restriction nwr/boundary=limited_traffic_zone -o $f.strade.osm.pbf
+            osmium tags-filter $f.osm.pbf w/highway n/highway=traffic_signals,stop,give_way n/railway=level_crossing n/highway=speed_camera r/type=restriction,enforcement nwr/boundary=limited_traffic_zone -o $f.strade.osm.pbf
             rm $f.osm.pbf
             curl -sSfL -o $f.poly $G/$p.poly
           done
@@ -77,6 +77,9 @@ jobs:
             italy.poly,switzerland.poly,austria.poly,slovenia.poly,monaco.poly,liechtenstein.poly,croatia.poly,corse.poly \
             provence-alpes-cote-d-azur.poly,rhone-alpes.poly,germany.poly,czech-republic.poly,slovakia.poly,hungary.poly,bosnia-herzegovina.poly,serbia.poly,montenegro.poly,albania.poly
           du -sh strade; find strade -type f | wc -l
+      - name: Autovelox fissi (solo Italia)
+        continue-on-error: true   # se fallisce l'app tiene l'elenco che ha già
+        run: python3 strumenti/autovelox.py strade.osm.pbf italy.poly strade/autovelox.json
       - name: Confronto con Overpass (Malpensa e Chiasso, solo informativo)
         continue-on-error: true
         run: |
