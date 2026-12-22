@@ -585,7 +585,7 @@ body.tour,body.tedit{--side:304px}
 .sn{flex:none;width:28px;height:28px;border-radius:50%;background:#fff;color:#0a3fae;font-weight:800;font-size:15px;display:grid;place-items:center}
 .sn.end{background:var(--red)}.sn svg{width:16px;height:16px;fill:#fff}
 #pvstops .t{flex:1;padding:3px 4px 3px 11px}
-#pvstops .t b,#pvstops .t small,#tnext .t b,#tnext .t small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.25}
+#pvstops .t b,#pvstops .t small,#tnext .t b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.25}
 #pvstops .t small{opacity:.7;font-size:14px}
 #pvstops button{flex:none;background:none;width:40px;min-height:50px;padding:0;display:grid;place-items:center}
 #pvstops button svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;opacity:.6}
@@ -605,8 +605,29 @@ body.prev .stopt:not(:empty),body.nav:has(#overview.on) .stopt:not(:empty){displ
 #tnext{display:none;align-items:center;gap:10px;text-align:left;width:100%;background:#1d232d;min-height:54px;padding:0 12px;flex:none}
 body.nav #tnext.show,body.nav.ctl #tnext{display:flex}
 body.tedit #tnext{display:none!important}
-#tnext .t{flex:1}#tnext small{font-weight:600;opacity:.75;font-size:15px}#tnext .add{color:#8fb9ff;text-align:center}
-#tnext .go{width:18px;height:18px;fill:none;stroke:#fff;stroke-width:2.4;opacity:.6;flex:none}
+#tnext .t{flex:1}#tnext .add{color:#8fb9ff;text-align:center}
+#tnext.show{align-items:flex-start;gap:0;padding:9px 4px 8px}
+.tc{flex:1 1 0;min-width:0;position:relative;display:flex;flex-direction:column;align-items:center;text-align:center}
+.tc+.tc::before{content:'';position:absolute;right:50%;width:100%;top:12px;height:4px;background:#4b5769}
+.tc .sn{position:relative;z-index:1;box-shadow:0 0 0 4px #1d232d}
+.tc.cur .sn:not(.end){background:var(--blue);color:#fff}
+.tc.more .sn{background:#4b5769;color:#fff;font-size:13px}
+.tc b{font-size:19px;line-height:1.2;margin-top:4px;font-weight:700;opacity:.85;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tc.cur b{font-weight:800;opacity:1}
+.tc small{display:block;width:100%;padding:0 5px;font-size:14px;line-height:1.25;font-weight:600;opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#eta div{display:flex;align-items:center;gap:9px}#eta div b{flex:none}
+#eta em{font-style:normal;font-weight:700;font-size:18px;line-height:1.15;opacity:.85;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+/* in verticale i nomi sono già sotto ai numeri; in orizzontale la colonna è stretta: numeri e ore, col nome della prossima accanto all'ora grande */
+@media (orientation:portrait){#eta em{display:none}}
+/* la barra in basso cresce con le tappe: avviso GPS e Ricentra stanno sempre sopra */
+@media (orientation:portrait){
+  body.nav #gps,body.nav #recenter{bottom:calc(var(--hudh,103px) + 44px)}
+  body.nav #fab{--av:calc(100vh - var(--hudh,103px) - 60px - env(safe-area-inset-top));--fb:clamp(38px,calc(var(--av) / 6 - 12px),55px);top:calc(env(safe-area-inset-top) + 44px + var(--av) / 2)}
+  /* corsie e "Poi" insieme: una sotto l'altra, prima il Poi copriva la prima corsia */
+  #turn:has(#lanes.show) #lanes{left:21px;right:auto}
+  #turn:has(#lanes.show) #then{top:calc(100% + var(--laneh,60px) + 5px);border-radius:14px;padding:5px 12px}
+}
+@media (orientation:landscape){#tnext.show{padding:7px 0 5px}.tc small{display:none}.tc b{font-size:17px;margin-top:3px}.tc .sn{width:24px;height:24px;font-size:14px}.tc .sn svg{width:14px;height:14px}.tc+.tc::before{top:10px}}
 @media (orientation:portrait){#tnext{order:-1;flex-basis:100%}}
 @media (orientation:landscape){body.nav.hailon #tnext{display:none}}
 #reach{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--hudh,150px) + 44px);width:min(520px,94vw);background:var(--panel);border:2px solid #2fbf71;border-radius:21px;padding:12px 12px 12px 16px;display:none;gap:12px;align-items:center;z-index:4;box-shadow:0 9px 30px rgba(0,0,0,.5)}
@@ -3420,12 +3441,19 @@ function renderTour() {
     $('pvwarn').textContent = w; $('pvwarn').style.display = w ? '' : 'none';
   }
 }
-// riga "prossima tappa" in guida; senza tappe compare solo coi comandi, per aggiungerne una
+// in guida: tutto il viaggio in fila, come una linea della metro. Ogni tappa ha il suo numero e la sua ora (mai tagliata: si
+// accorcia solo il nome). Con più di 4 tappe quelle in mezzo diventano "+N". Senza tappe resta solo "+ Aggiungi tappa", coi comandi.
+const stopName = s => { const k = ['home', 'work', ...extraKeys()].find(k => places[k] && places[k].p && dist(places[k].p, s.p) < 60); return k ? placeName(k) : s.name; };
 function updateNext() {
-  const el = $('tnext'), on = isTour() && !nav.reached, R = tourRest(); stopTimes(); el.classList.toggle('show', isTour());
-  const GO = '<svg class="go" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>';
-  const h = isTour() ? `${stopBadge(0)}<span class="t"><b>${esc(stops[0].name)}</b><small>${on && !nav.rerouting && nav.dest === stops[0] && R.ok ? `${esc(stops[stops.length - 1].name)} ${clock(remainingTime() + R.t)}` : 'calcolo…'}</small></span>${GO}`
-    : '<span class="t"><b class="add">+ Aggiungi tappa</b></span>';
+  const el = $('tnext'); stopTimes(); el.classList.toggle('show', isTour());
+  let h = '<span class="t"><b class="add">+ Aggiungi tappa</b></span>';
+  if (isTour()) {
+    const n = stops.length, T = []; let t = nav.reached || nav.rerouting || nav.dest !== stops[0] ? NaN : remainingTime();
+    for (let i = 0; i < n; i++) { if (i) { const l = legAt(i); t += l && !l.bad ? l.T : NaN; } T.push(isNaN(t) ? '…' : clock(t)); }
+    const col = i => `<span class="tc${i ? '' : ' cur'}">${stopBadge(i)}<b>${T[i]}</b><small>${esc(stopName(stops[i]))}</small></span>`;
+    const ids = n <= 4 ? stops.map((_, i) => i) : [0, 1, -1, n - 1];
+    h = ids.map(i => i < 0 ? `<span class="tc more"><span class="sn">+${n - 3}</span><b>&nbsp;</b><small>altre tappe</small></span>` : col(i)).join('');
+  }
   if (el._h !== h) { el._h = h; el.innerHTML = h; }
 }
 function openTourEdit() { document.body.classList.add('tedit'); calcLegs(); keepEdit(); }
@@ -4545,7 +4573,7 @@ function updateTurn() {
   $('ticon').innerHTML = iconSvg(m);
   $('tdist').textContent = fmtDist(d);
   const lk = m.lanes ? m.s : -1;
-  if ($('lanes')._k !== lk) { $('lanes')._k = lk; $('lanes').innerHTML = m.lanes ? lanesSvg(m.lanes) : ''; $('lanes').classList.toggle('show', !!m.lanes); }
+  if ($('lanes')._k !== lk) { $('lanes')._k = lk; $('lanes').innerHTML = m.lanes ? lanesSvg(m.lanes) : ''; $('lanes').classList.toggle('show', !!m.lanes); $('turn').style.setProperty('--laneh', $('lanes').offsetHeight + 'px'); }
   $('turn').classList.toggle('soon', d < 200 && m.kind !== 'arrive');
   $('ttext').textContent = m.text;
   // subito dopo c'è un'altra manovra? la si anticipa sotto il riquadro
@@ -4564,7 +4592,7 @@ function updateTurn() {
   const q = pointAt(nav.s), rem = nav.ct[nav.ct.length-1] - (nav.ct[q.i] + (nav.ct[q.i+1] - nav.ct[q.i] || 0)*q.t);
   // valori calcolati dall'app (numeri), nessun testo esterno
   // in grande sempre l'arrivo dove stai andando adesso: con le tappe è la prossima, quello finale sta in piccolo nella sua riga (Francesco)
-  $('eta').innerHTML = `<b>${clock(rem)}</b><span>${fmtTime(rem)} · ${fmtDist(nav.total - nav.s)}</span>`;
+  $('eta').innerHTML = `<div><b>${clock(rem)}</b>${isTour() ? `<em>${esc(stopName(stops[0]))}</em>` : ''}</div><span>${fmtTime(rem)} · ${fmtDist(nav.total - nav.s)}</span>`;
   updateNext();
 }
 // la direzione dell'auto (giroscopio) è compatibile col percorso poco prima o poco dopo dove ti crediamo?
