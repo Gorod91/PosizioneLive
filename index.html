@@ -2284,6 +2284,12 @@ function parseLimit(ms) {
   const v = ({'IT:urban':50, 'IT:rural':90, 'IT:trunk':110, 'IT:motorway':130})[ms] ?? parseFloat(ms);
   return isNaN(v) ? 0 : v;
 }
+// Svolte obbligate che su OpenStreetMap mancano, corrette a mano (stesso formato delle relazioni OSM type=restriction).
+// from/to: id delle strade, via: id del nodo dell'incrocio. Se OSM le aggiunge, il doppione non dà fastidio.
+const TURN_FIX = [
+  {kind: 'only_right_turn', from: 23410337, via: 253197957, to: 243321293},   // Brescia, Via Istria → Via Orzinuovi (segnalata da Francesco, 22/12/2026)
+].map(r => ({type: 'relation', tags: {type: 'restriction', restriction: r.kind}, members: [
+  {type: 'way', ref: r.from, role: 'from'}, {type: 'node', ref: r.via, role: 'via'}, {type: 'way', ref: r.to, role: 'to'}]}));
 // costruisce la rete a pezzi: ogni ~35 ms lascia respirare lo schermo (animazioni, pulsante Annulla)
 async function buildGraph(json, onp = () => {}, chk = () => prog.check()) {
   const els = json.elements, N = els.length;
@@ -2345,8 +2351,8 @@ async function buildGraph(json, onp = () => {}, chk = () => prog.check()) {
   // no_*   = da quella strada non puoi entrare in quella strada
   // only_* = da quella strada puoi andare solo in quella strada
   const ban = (a, b) => { let l = g.ban.get(a); if (!l) g.ban.set(a, l = []); if (!l.includes(b)) l.push(b); };
-  for (let i0 = 0; i0 < N; i0++) {
-    const el = els[i0];
+  for (let i0 = 0; i0 < N + TURN_FIX.length; i0++) {
+    const el = i0 < N ? els[i0] : TURN_FIX[i0 - N];
     if (el.type !== 'relation' || !el.tags || !el.members) continue;
     const t = el.tags, kind = t['restriction:motorcar'] || t.restriction;
     if (!kind || /motorcar|motor_vehicle/.test(t.except || '')) continue;
