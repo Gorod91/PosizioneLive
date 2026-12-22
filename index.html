@@ -961,6 +961,8 @@ function initMap() {
             const c = /motorway|trunk/.test(L.id) ? '#c9cfd8' : /primary|secondary|tertiary|major/.test(L.id) ? '#a3abb7' : '#7c8592';
             set(L.id, 'line-color', c);
           }
+          // edifici: nello stile originale sono neri come lo sfondo; grigio-blu scuro, ben sotto le strade
+          else if (sl === 'building' && L.type === 'fill') { set(L.id, 'fill-color', '#2b313b'); set(L.id, 'fill-outline-color', '#434b58'); }
           continue;
         }
         else if (L.type === 'background') set(L.id, 'background-color', '#c2bcb1');
