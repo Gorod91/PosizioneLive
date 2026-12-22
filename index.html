@@ -1103,7 +1103,7 @@ function initMap() {
   map.on('mouseenter', 'hist-hit', () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', 'hist-hit', () => { map.getCanvas().style.cursor = ''; });
   map.on('contextmenu', e => askDest({p:[e.lngLat.lat, e.lngLat.lng], name:'Punto sulla mappa'}));
-  map.on('moveend', wxOnMove);
+  map.on('moveend', wxOnMove); map.on('zoomend', wxPtsZoom);
   map.once('idle', () => loadWxMap(true));
 }
 
@@ -3421,20 +3421,34 @@ function drawWxMap() {
   else map.addSource('wxmap', {type: 'image', url, coordinates: coords});
   if (map.getLayer('wxmap')) wxMapVis();
   else map.addLayer({id: 'wxmap', type: 'raster', source: 'wxmap',
-    paint: {'raster-opacity': ['interpolate', ['linear'], ['zoom'], 8, 1, 10, .85, 12, .55, 15, .38, 17, .32], 'raster-fade-duration': 0, 'raster-resampling': 'linear'}}, below);
-  // icone di grandine e temporale nei punti della griglia
-  const f = [];
-  // una sola icona per temporale: nel punto dove piove di più fra quelli vicini
-  const peak = k => { const i = k % n, j = Math.floor(k / n);
-    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if ((di || dj) && at('rain', i + di, j + dj) > g.P[k].rain) return false; return true; };
-  g.P.forEach((p, k) => { const t = !peak(k) ? null : p.hail ? 'hail' : p.code === 95 ? 'storm' : null;
-    if (t) f.push({type: 'Feature', properties: {k: t}, geometry: {type: 'Point', coordinates: [g.x0 + (k % n) * g.sp, g.y1 - Math.floor(k / n) * g.sp]}}); });
+    paint: {'raster-opacity': ['interpolate', ['linear'], ['zoom'], 8, 1, 10, .85, 12, .65, 15, .5, 17, .45], 'raster-fade-duration': 0, 'raster-resampling': 'linear'}}, below);   // più visibile anche da vicino (Francesco)
+  // simboli del tipo di precipitazione sui punti della griglia (Francesco: «metti anche i simbolini»);
+  // dove si sovrappongono MapLibre ne tiene uno, prima i più seri e, per la pioggia, dove piove di più
+  const f = wxPtsFeatures();
   const ps = map.getSource('wxpts'), fc = {type: 'FeatureCollection', features: f};
   if (ps) ps.setData(fc); else map.addSource('wxpts', {type: 'geojson', data: fc});
   if (!map.getLayer('wxmap-icon')) map.addLayer({id: 'wxmap-icon', type: 'symbol', source: 'wxpts',
-    maxzoom: 11.5, layout: {'icon-image': ['concat', 'wx-', ['get', 'k']], 'icon-size': .75, 'icon-padding': 6}}, 'route-casing');
+    layout: {'icon-image': ['concat', 'wx-', ['get', 'k']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 7, .7, 13, 1], 'icon-padding': 10,
+             'symbol-sort-key': ['get', 'o']}}, 'route-casing');
   wxMapVis();
 }
+// un simbolo ogni ~120 px circa (a ogni zoom), più ogni picco di grandine e temporale anche se piccolo
+function wxPtsFeatures() {
+  const g = wxGrid; if (!g) return [];
+  const n = g.n, f = [], RANK = {hail: 0, storm: 1, ice: 2, snow: 3, rain: 4, fog: 5};
+  const spPx = g.sp * 512 * Math.pow(2, map.getZoom()) / 360, st = Math.max(1, Math.ceil(120 / spPx));
+  const at = (i, j) => g.P[Math.max(0, Math.min(n - 1, j)) * n + Math.max(0, Math.min(n - 1, i))];
+  const kind = p => p.hail ? 'hail' : p.code === 95 ? 'storm' : [56, 57, 66, 67].includes(p.code) ? 'ice'
+    : p.snow >= .1 || (p.code >= 71 && p.code <= 77) || p.code === 85 || p.code === 86 ? 'snow' : p.rain >= .2 ? 'rain' : p.fog ? 'fog' : null;
+  const peak = (i, j) => { const r = at(i, j).rain; for (let dj = -st; dj <= st; dj++) for (let di = -st; di <= st; di++) if ((di || dj) && at(i + di, j + dj).rain > r) return false; return true; };
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const p = g.P[j * n + i], t = kind(p); if (!t) continue;
+    if (!((i % st === 0 && j % st === 0) || ((t === 'hail' || t === 'storm') && peak(i, j)))) continue;
+    f.push({type: 'Feature', properties: {k: t, o: RANK[t] * 1000 - Math.min(999, p.rain * 10)}, geometry: {type: 'Point', coordinates: [g.x0 + i * g.sp, g.y1 - j * g.sp]}});
+  }
+  return f;
+}
+function wxPtsZoom() { const ps = map && map.getSource('wxpts'); if (ps && wxMapOn && !nav) ps.setData({type: 'FeatureCollection', features: wxPtsFeatures()}); }
 // i colori del meteo solo sulla mappa libera e nell'anteprima del percorso: in guida ricoprirebbero tutta la mappa
 function wxMapVis() {
   const v = nav ? 'none' : 'visible';
