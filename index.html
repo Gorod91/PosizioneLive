@@ -365,7 +365,7 @@ body.nav .favmk{display:none}
   #allfavs.sorting #fbody .shelp{text-align:center}
 }
 #shint{margin:0;opacity:.55;font-size:14px;text-align:center}
-@media (prefers-reduced-motion:reduce){#sheet,#sheet.open,#prefs,#prefs.open,#trips,#trips.open,#allfavs,#allfavs.open{transition:none}}
+@media (prefers-reduced-motion:reduce){#sheet,#sheet.open,#prefs,#prefs.open,#trips,#trips.open,#allfavs,#allfavs.open,#suoni,#suoni.open{transition:none}}
 #sbar{display:flex;gap:9px}
 #q{flex:1;font:18px Figtree,system-ui,sans-serif;background:#1d232d;color:#fff;border:0;border-radius:16px;padding:0 16px;min-height:55px;-webkit-user-select:text;user-select:text}
 #results{flex:1;overflow-y:auto;margin:12px 0;-webkit-overflow-scrolling:touch}
@@ -400,17 +400,25 @@ body.nav .favmk{display:none}
 #spdleg span{display:flex;justify-content:space-between;margin-top:5px;opacity:.6}
 .row button+button{margin-left:-4px}
 /* ---- impostazioni ---- */
-#prefs,#trips,#allfavs{position:fixed;inset:0;background:var(--bg);z-index:6;display:flex;flex-direction:column;transform:translateX(100%);visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s .28s;
+#prefs,#trips,#allfavs,#suoni{position:fixed;inset:0;background:var(--bg);z-index:6;display:flex;flex-direction:column;transform:translateX(100%);visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s .28s;
        padding:calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
-#prefs.open,#trips.open,#allfavs.open{transform:none;visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+#prefs.open,#trips.open,#allfavs.open,#suoni.open{transform:none;visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
 #sheet{z-index:7}
-#trips{z-index:7}
+#trips,#suoni{z-index:7}
 #allfavs{z-index:8}
-#phead,#thead,#fhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px}
-#phead h2,#thead h2,#fhead h2{margin:0;font-size:28px;font-weight:800}
-#pdone,#tdone,#fdone{background:var(--blue);padding:0 25px}
-#pbody,#tbody,#fbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;gap:16px;align-content:start;padding-bottom:7px}
-@media (orientation:landscape){#pbody,#tbody,#fbody{grid-template-columns:1fr 1fr;gap:16px 21px}}
+#phead,#thead,#fhead,#shead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px}
+#phead h2,#thead h2,#fhead h2,#shead h2{margin:0;font-size:28px;font-weight:800}
+#pdone,#tdone,#fdone,#sdone{background:var(--blue);padding:0 25px}
+#pbody,#tbody,#fbody,#sbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;gap:16px;align-content:start;padding-bottom:7px}
+@media (orientation:landscape){#pbody,#tbody,#fbody,#sbody{grid-template-columns:1fr 1fr;gap:16px 21px}}
+/* ---- suoni degli avvisi ---- */
+#sbody .grp h3{display:flex;align-items:center;justify-content:space-between;opacity:1}
+#sbody .grp h3 span{opacity:.55}
+#sbody .row{min-height:56px}
+#sbody .row .play{display:grid;place-items:center;flex:none;width:44px;height:44px;min-height:44px;padding:0;border-radius:50%}
+#sbody .row .play svg{width:22px;height:22px;fill:currentColor}
+#sbody .row .t small,#suonin{white-space:normal!important;line-height:1.3}
+#svol{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--blue)}
 /* ---- storico navigazioni ---- */
 #tbody .row{min-height:56px}
 #tbody .row .v{font-weight:800;font-size:19px;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -463,9 +471,9 @@ label.row{cursor:pointer}
 .sw:checked{background:var(--green)}
 .sw:checked::after{transform:translateX(23px)}
 /* tema: controllo a segmenti */
-#themeseg{display:flex;gap:5px;padding:5px;margin:7px 16px 14px;background:#0e1116;border-radius:14px}
-#themeseg button{flex:1;min-height:41px;font-size:16px;border-radius:10px;background:none;opacity:.75}
-#themeseg button.on{background:var(--btn);opacity:1}
+#themeseg,.seg{display:flex;gap:5px;padding:5px;margin:7px 16px 14px;background:#0e1116;border-radius:14px}
+#themeseg button,.seg button{flex:1;min-height:41px;font-size:16px;border-radius:10px;background:none;opacity:.75}
+#themeseg button.on,.seg button.on{background:var(--btn);opacity:1}
 #key,#sburl,#sbkey{width:100%;box-sizing:border-box;font:18px Figtree,system-ui,sans-serif;background:#0e1116;color:#fff;border:0;border-radius:14px;padding:0 14px;min-height:51px;-webkit-user-select:text;user-select:text}
 .keyrow{display:grid;gap:7px;padding:14px 16px}
 .keyrow .st{font-size:15px;opacity:.7}
@@ -779,6 +787,11 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
         <label class="row"><span class="t"><b>Meteo sul percorso</b><small>Avviso grandine, neve e nebbia</small></span><input id="wxroute" class="sw" type="checkbox"></label>
         <div id="wxleg"><span><i style="background:#e03ad8"></i>grandine</span><span><i style="background:#a6f0ff"></i>gelicidio</span><span><i style="background:#ffffff"></i>neve</span><span><i style="background:#ffe100"></i>temporale</span><span><i style="background:#9aa4b0"></i>nebbia</span><span><i style="background:#00b7ff"></i>pioggia</span></div>
       </div>
+      <h3>Avvisi in guida</h3>
+      <div class="card">
+        <div id="avvseg" class="seg"><button data-a="voce">Voce</button><button data-a="suoni">Suoni</button><button data-a="muto">Muto</button></div>
+        <div class="row"><span class="t"><b>Suoni degli avvisi</b><small id="suonin"></small></span><button id="suoniopen">Scegli</button></div>
+      </div>
       <h3>Traffico TomTom</h3>
       <div class="card"><div class="keyrow">
         <input id="key" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Incolla qui la chiave API">
@@ -808,12 +821,18 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
   <div id="fbody"></div>
 </div>
 
+<div id="suoni" role="dialog" aria-label="Suoni degli avvisi">
+  <div id="shead"><h2>Suoni</h2><button id="sdone">Fine</button></div>
+  <div id="sbody"></div>
+</div>
+
 <div id="trips" role="dialog" aria-label="Storico navigazioni">
   <div id="thead"><h2>Storico</h2><button id="tdone">Fine</button></div>
   <div id="tbody"></div>
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="suoni.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -822,7 +841,8 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem('nav_'+k); return v == null ? d : JSON.parse(v); } catch(_) { return d; } },
   set(k, v){ try { localStorage.setItem('nav_'+k, JSON.stringify(v)); } catch(_) {} }
 };
-let ttKey = store.get('key', ''), voiceOn = store.get('voice', true), avoidTolls = store.get('tolls', false), avoidZtl = store.get('ztl', true),
+let ttKey = store.get('key', ''), avvisi = store.get('avvisi', store.get('voice', true) ? 'voce' : 'muto'),   // 'voce', 'suoni' o 'muto'
+     avoidTolls = store.get('tolls', false), avoidZtl = store.get('ztl', true),
     showSearch = store.get('showSearch', true), history = store.get('history', []),
     places = store.get('places', {home:null, work:null});
 const PLACE_NAME = {home:'Casa', work:'Lavoro'};
@@ -876,10 +896,75 @@ let itVoice = null;
 function pickVoice(){ const v = speechSynthesis.getVoices(); itVoice = v.find(x => /it[-_]IT/i.test(x.lang)) || v.find(x => /^it/i.test(x.lang)) || null; }
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 function speak(text) {
-  if (!voiceOn || !('speechSynthesis' in window) || !text) return;
+  if (avvisi !== 'voce' || !('speechSynthesis' in window) || !text) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text); u.lang = 'it-IT'; if (itVoice) u.voice = itVoice; u.rate = 1.02;
   speechSynthesis.speak(u);
+}
+// ================= suoni discreti =================
+// Terza via fra voce e muto: ogni avviso ha un suono breve (suoni.js), e nelle Impostazioni si sceglie quali tenere.
+const SUONI = [
+  ['Traffico', [['coda', 'Coda improvvisa'], ['incidente', 'Incidente']]],
+  ['Autovelox', [['velox', 'Autovelox e Tutor'], ['veloxforte', 'Sei oltre il limite']]],
+  ['Meteo', [['pioggia', 'Pioggia'], ['pioggiaforte', 'Pioggia forte'], ['temporale', 'Temporale'], ['grandine', 'Grandine'], ['neve', 'Neve'], ['ghiaccio', 'Gelicidio'], ['nebbia', 'Nebbia']]],
+  ['Strada', [['lavori', 'Lavori o corsia chiusa'], ['chiusa', 'Strada chiusa']]],
+  ['Guida', [['richiamo', 'Guarda il navigatore', 'Tenue, poco prima di svoltare dopo almeno 10 minuti senza indicazioni'], ['destra', 'Svolta a destra'], ['sinistra', 'Svolta a sinistra'], ['veloce', 'Strada più veloce'], ['arrivo', 'Arrivo']]]
+];
+// In auto con CarPlay escono dalle casse solo i file audio (prova di Francesco del 22/12/2026, prova-voce/), con la sessione
+// "transient": mai "playback", che ferma la musica e non la fa ripartire. Perciò ogni suono si prepara come WAV in memoria
+// e passa da un solo elemento <audio>, sbloccato al primo tocco e poi riusato (in guida i suoni partono senza tocchi).
+const audio = (() => {
+  const HZ = 44100, pronti = new Map(), el = new Audio(); el.preload = 'auto';
+  let off = new Set(store.get('suoniOff', [])), vol = store.get('suoniVol', 100), fine = 0, turno = 0, sbloccato = false;
+  function sessione() { try { if (navigator.audioSession) navigator.audioSession.type = avvisi === 'suoni' ? 'transient' : 'auto'; } catch (_) {} }
+  function wav(x) {
+    const b = new DataView(new ArrayBuffer(44 + x.length * 2)), s = (o, t) => { for (let i = 0; i < t.length; i++) b.setUint8(o + i, t.charCodeAt(i)); };
+    s(0, 'RIFF'); b.setUint32(4, 36 + x.length * 2, true); s(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+    b.setUint32(24, HZ, true); b.setUint32(28, HZ * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); s(36, 'data'); b.setUint32(40, x.length * 2, true);
+    for (let i = 0; i < x.length; i++) b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x[i])) * 32767, true);
+    return URL.createObjectURL(new Blob([b], {type: 'audio/wav'}));
+  }
+  // su iPhone il volume di <audio> non si può cambiare: si prepara il suono già al volume scelto
+  function prepara(id) {
+    if (!pronti.has(id)) pronti.set(id, (async () => {
+      const c = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, Math.ceil(HZ * (Suoni.dur(id) + .3)), HZ);
+      const k = c.createDynamicsCompressor(); k.threshold.value = -6; k.ratio.value = 12; k.connect(c.destination);
+      Suoni.play(c, k, id, .01, vol / 100);
+      return wav((await c.startRendering()).getChannelData(0));
+    })().catch(e => { pronti.delete(id); throw e; }));
+    return pronti.get(id);
+  }
+  async function preparaTutti() { for (const id of Suoni.ids) if (!off.has(id)) await prepara(id).catch(() => {}); }
+  // un suono alla volta: il successivo aspetta la fine, ma se dovesse tardare più di 2,5 s si salta (l'avviso è vecchio)
+  async function suona(id, prova) {
+    try {
+      const mio = ++turno, ora = performance.now(), quando = prova ? ora : Math.max(ora, fine);
+      if (quando - ora > 2500) return;
+      fine = quando + Suoni.dur(id) * 1000 + 150;
+      const url = await prepara(id), resto = quando - performance.now();
+      if (resto > 0) await new Promise(r => setTimeout(r, resto));
+      if (prova && mio !== turno) return;
+      sessione(); el.src = url; sbloccato = true; await el.play();
+    } catch (_) {}
+  }
+  return {
+    suona, sessione,
+    // da chiamare dentro un tocco: un attimo di silenzio, e da lì in poi l'elemento può suonare da solo
+    sblocca() {
+      if (avvisi !== 'suoni' || typeof Suoni === 'undefined') return;
+      if (!sbloccato) { sbloccato = true; sessione(); el.src = wav(new Float32Array(HZ / 20)); el.play().catch(() => { sbloccato = false; }); }
+      preparaTutti();
+    },
+    acceso: id => !off.has(id),
+    accendi(ids, on) { for (const id of ids) on ? off.delete(id) : off.add(id); store.set('suoniOff', [...off]); },
+    get vol() { return vol; },
+    set vol(v) { vol = v; store.set('suoniVol', v); for (const p of pronti.values()) p.then(URL.revokeObjectURL, () => {}); pronti.clear(); preparaTutti(); }
+  };
+})();
+// ogni avviso passa di qui: detto a voce, oppure col suo suono (id null = in modalità Suoni non suona niente)
+function avvisa(id, text) {
+  if (avvisi === 'suoni') { if (id && audio.acceso(id)) audio.suona(id); }
+  else speak(text);
 }
 
 // ================= stato posizione =================
@@ -1893,7 +1978,7 @@ function veloxChip() {
 const veloxOver = (x, v) => !!x.lim && v * 3.6 > x.lim * 1.05 + 2;
 // unico punto da cui parte l'avviso: x = autovelox (lim, tutor), d = metri che mancano, over = stai andando oltre il limite
 function veloxAlert(x, d, over) {
-  speak(`Fra ${sayDist(Math.max(d, 50))}, ${x.tutor ? 'Tutor' : 'autovelox'}.${x.lim ? ` Limite ${x.lim}.` : ''}`);
+  avvisa(over ? 'veloxforte' : 'velox', `Fra ${sayDist(Math.max(d, 50))}, ${x.tutor ? 'Tutor' : 'autovelox'}.${x.lim ? ` Limite ${x.lim}.` : ''}`);
 }
 // avviso, una volta. Se sta per essere detta una svolta aspetta, ma non oltre gli ultimi 8 secondi
 function veloxOnFix(v, turnSoon) {
@@ -2500,7 +2585,7 @@ async function loadTraffic(g, pg = prog) {
   if (failed === tiles.length) { pg.set('traffic', 'err', `TomTom ha rifiutato (errore ${lastStatus})`); return false; }
   pg.set('traffic', 'run', 'chiusure e lavori', {frac: .97});
   const inc = await loadIncidents(g);
-  pg.set('traffic', 'done', (failed ? `parziale (${failed} riquadri mancanti)` : `${matched.toLocaleString('it')} tratti`) + (inc ? ` · ${inc} chiusure/lavori` : ''));
+  pg.set('traffic', 'done', (failed ? `parziale (${failed} riquadri mancanti)` : `${matched.toLocaleString('it')} tratti`) + (inc ? ` · ${inc} chiusure, lavori, incidenti` : ''));
   return matched;
 }
 
@@ -2511,12 +2596,13 @@ async function loadTraffic(g, pg = prog) {
 // dell'area del percorso (il limite di TomTom è 10.000), non per riquadro.
 // Strada chiusa: entrarci costa un'ora in più (come le ZTL), così A* la evita ma ci arriva se la meta è lì dentro.
 // Corsia chiusa e lavori: nessun costo in più (il rallentamento vero arriva già dal traffico), solo avviso e mappa.
-const INC_CAT = {7: 'Corsia chiusa', 8: 'Strada chiusa', 9: 'Lavori in corso'};
+const INC_SUONO = {1: 'incidente', 7: 'lavori', 8: 'chiusa', 9: 'lavori'};
+const INC_CAT = {1: 'Incidente', 7: 'Corsia chiusa', 8: 'Strada chiusa', 9: 'Lavori in corso'};
 const CLOSE_PEN = 3600;
 let incGeo = {type: 'FeatureCollection', features: []}, incClick = false;
 async function loadIncidents(g) {
   const E = g.efrom.length;
-  g.eclosed = new Uint8Array(E); g.einc = new Int32Array(E).fill(-1); g.incs = [];
+  g.eclosed = new Uint8Array(E); g.einc = new Int32Array(E).fill(-1); g.incs = []; g.incPts = [];
   const [[s, w], [n, e]] = g.bbox, km2 = (n - s) * 111 * (e - w) * 111 * Math.cos((s + n) / 2 * D2R);
   const k = Math.max(1, Math.ceil(Math.sqrt(km2 / 9000))), dy = (n - s) / k, dx = (e - w) / k;
   const fields = '{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,events{description,code,iconCategory},startTime,endTime,from,to,length,roadNumbers}}}';
@@ -2524,7 +2610,7 @@ async function loadIncidents(g) {
   const one = async (bb) => {
     try {
       const r = await fetch(`https://api.tomtom.com/traffic/services/5/incidentDetails?key=${encodeURIComponent(ttKey)}&bbox=${bb}`
-        + `&fields=${encodeURIComponent(fields)}&language=it-IT&categoryFilter=7,8,9&timeValidityFilter=present`);
+        + `&fields=${encodeURIComponent(fields)}&language=it-IT&categoryFilter=1,7,8,9&timeValidityFilter=present`);
       if (!r.ok) return;
       for (const x of (await r.json()).incidents || []) all.set(x.properties?.id || JSON.stringify(x.geometry?.coordinates?.[0]), x);
     } catch (_) {}
@@ -2537,7 +2623,7 @@ async function loadIncidents(g) {
   const segs = [], grid = new Map(), feats = [];
   for (const x of all.values()) {
     const P = x.properties || {}, ev = P.events || [], geo = x.geometry;
-    const cat = ev.some(v => v.iconCategory === 8) || P.iconCategory === 8 ? 8 : P.iconCategory === 7 || ev.some(v => v.iconCategory === 7) ? 7 : 9;
+    const cat = ev.some(v => v.iconCategory === 8) || P.iconCategory === 8 ? 8 : P.iconCategory === 1 || ev.some(v => v.iconCategory === 1) ? 1 : P.iconCategory === 7 || ev.some(v => v.iconCategory === 7) ? 7 : 9;
     const desc = [...new Set(ev.map(v => v.description).filter(Boolean))].join(', ');
     const end = P.endTime ? new Date(P.endTime) : null;
     const inc = {cat, closed: cat === 8, txt: INC_CAT[cat] + (desc && desc.toLowerCase() !== INC_CAT[cat].toLowerCase() ? ': ' + desc : ''),
@@ -2545,6 +2631,7 @@ async function loadIncidents(g) {
     const id = g.incs.push(inc) - 1;
     if (!geo) continue;
     feats.push({type: 'Feature', geometry: geo, properties: {i: id, cat, txt: inc.txt}});
+    if (cat === 1 && geo.type === 'Point') g.incPts.push({p: [geo.coordinates[1], geo.coordinates[0]], id});   // incidente in un punto: vedi incOnPath
     if (geo.type !== 'LineString') continue;
     const c = geo.coordinates;
     for (let q = 1; q < c.length; q++) {
@@ -2581,12 +2668,19 @@ function incOnPath(g, path, cum) {
   if (!g.einc) return out;
   path.forEach((e, i) => { const id = g.einc[e]; if (id < 0 || seen.has(id)) return; seen.add(id);
     const x = g.incs[id]; out.push({txt: x.txt, closed: x.closed, cat: x.cat, m: cum[i]}); });
-  return out;
+  // incidenti segnati come un punto solo: contano se cadono sulla strada del percorso
+  for (const {p, id} of g.incPts || []) {
+    if (seen.has(id)) continue;
+    let bd = 15, m = -1;
+    path.forEach((e, i) => { const d = segDist(p, [g.lat[g.efrom[e]], g.lon[g.efrom[e]]], [g.lat[g.eto[e]], g.lon[g.eto[e]]]).d; if (d < bd) { bd = d; m = cum[i]; } });
+    if (m >= 0) { seen.add(id); const x = g.incs[id]; out.push({txt: x.txt, closed: x.closed, cat: x.cat, m}); }
+  }
+  return out.sort((a, b) => a.m - b.m);
 }
 const incDate = d => d ? ` (fino al ${d.getDate()}/${d.getMonth() + 1}${d - Date.now() < 86400000 ? ' alle ' + d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0') : ''})` : '';
 function addIncLayers() {
   map.addSource('inc', {type: 'geojson', data: incGeo});
-  const col = ['match', ['get', 'cat'], 8, '#c4161c', 7, '#ff8c00', '#e0a000'];
+  const col = ['match', ['get', 'cat'], 1, '#e6261f', 8, '#c4161c', 7, '#ff8c00', '#e0a000'];
   map.addLayer({id: 'inc-line', type: 'line', source: 'inc', filter: ['==', ['geometry-type'], 'LineString'], layout: {'line-join': 'round', 'line-cap': 'butt'},
     paint: {'line-color': col, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 16, 6], 'line-dasharray': [1.5, 1]}}, 'route-casing');
   map.addLayer({id: 'inc-dot', type: 'circle', source: 'inc', minzoom: 11,
@@ -3105,7 +3199,16 @@ function routeShape(g, res) {
   });
   return {pts, cum, endT, ct: routeTimes(g, res.path, endT)};
 }
+const RICHIAMO_MIN = 10;     // minuti senza indicazioni dopo cui serve il richiamo
+let indicatoAt = 0;          // ultima indicazione data (o partenza)
+// suono di una manovra: destra o sinistra. "Prosegui…" non ne ha; in rotonda conta da che parte esci (dritto = destra)
+function manSuono(m) {
+  if (m.kind === 'arrive' || m.kind === 'lane' || /^Prosegui/.test(m.text)) return null;
+  if (m.kind === 'round') return m.rb && m.rb.aout > 200 && m.rb.aout < 330 ? 'sinistra' : 'destra';
+  return (m.side || m.ang) < 0 ? 'sinistra' : 'destra';
+}
 function startNav(dest, res) {
+  indicatoAt = Date.now();
   const was = nav, g = graph, {pts, cum, endT, ct} = routeShape(g, res);
   syncStops(dest);
   if (previewing) closePreview(true);
@@ -3473,9 +3576,9 @@ function stopReached() {
   const s = stops[0]; stats.arrived(); markNavigated(s); tripClose(true);
   let n = 1; while (n < stops.length && fix && dist(fix.p, stops[n].p) < 40) n++;   // due tappe nello stesso posto
   stops = stops.slice(n); stopsDone += n;
-  if (!stops.length) { speak('Sei arrivato a destinazione.'); endNav(); showArrived(s.name); return; }
+  if (!stops.length) { avvisa('arrivo', 'Sei arrivato a destinazione.'); endNav(); showArrived(s.name); return; }
   nav.reached = true;
-  speak(`Tappa raggiunta: ${s.name}. Quando riparti ti porto a ${stops[0].name}.`);
+  avvisa('arrivo', `Tappa raggiunta: ${s.name}. Quando riparti ti porto a ${stops[0].name}.`);
   $('reachname').textContent = `Tappa raggiunta: ${s.name}`; $('reachsub').textContent = `Quando riparti ti porto a ${stops[0].name}`;
   $('reach').classList.add('show'); reachT = Date.now();
   nextLeg(nav);
@@ -3713,7 +3816,7 @@ async function refreshTrafficNav() {
     const gain = remaining - res.real;
     if (gain > 120) {
       const min = Math.round(gain / 60);
-      speak(`Trovato un percorso più veloce: risparmi ${min} ${min === 1 ? 'minuto' : 'minuti'}.`);
+      avvisa('veloce', `Trovato un percorso più veloce: risparmi ${min} ${min === 1 ? 'minuto' : 'minuti'}.`);
       startNav(nav.dest, res);
       toast(`Percorso più veloce: −${min} min`, 4000);
     }
@@ -3792,7 +3895,7 @@ function offerShortcut(o, from) {
   const bar = $('shortbar'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
   $('short').classList.add('show');
   map.getSource('shortcut')?.setData({type: 'FeatureCollection', features: [shortcutGeo(graph, o.res.path.slice(o.div))]});
-  speak(`C'è una scorciatoia per strade secondarie: risparmi ${min} ${min === 1 ? 'minuto' : 'minuti'}. Tocca Prendi per usarla.`);
+  avvisa('veloce', `C'è una scorciatoia per strade secondarie: risparmi ${min} ${min === 1 ? 'minuto' : 'minuti'}. Tocca Prendi per usarla.`);
   shortTimer = setTimeout(() => hideShortcut(true), SHORT_SHOW);
 }
 async function takeShortcut() {
@@ -4296,7 +4399,7 @@ function wxAlerts(first) {
     const txt = other.slice(0, 2).map(x => `${wxT(x).toLowerCase()} ${x.s0 - nav.s < 300 ? 'già qui' : 'fra ' + fmtDist(x.s0 - nav.s)}`).join(', ');
     toast('Meteo sul percorso: ' + txt, 6000);
     const bad = other[0];
-    if (bad) speak(`Sul percorso ${wxSay(bad)} ${bad.s0 - nav.s < 300 ? 'già da qui' : 'fra ' + sayDist(bad.s0 - nav.s)}.`);
+    if (bad) avvisa(wxSuono(bad), `Sul percorso ${wxSay(bad)} ${bad.s0 - nav.s < 300 ? 'già da qui' : 'fra ' + sayDist(bad.s0 - nav.s)}.`);
   }
   // quelli già vicini sono stati appena detti: niente secondo avviso fra un attimo
   if (first) for (const x of other) if (x.s0 - nav.s < 2500) x.near = true;
@@ -4313,7 +4416,7 @@ function showHail(h) {
   $('hailgo').style.display = here || nav.hailTried ? 'none' : '';
   $('hail').classList.add('show'); document.body.classList.add('hailon');
   document.documentElement.style.setProperty('--hailh', $('hail').offsetHeight + 'px');
-  speak(`Attenzione: ${here ? 'grandine prevista qui intorno adesso' : `grandine prevista sul percorso fra ${sayDist(d)}, verso le ${hhmm(h.at)}`}.`
+  avvisa('grandine', `Attenzione: ${here ? 'grandine prevista qui intorno adesso' : `grandine prevista sul percorso fra ${sayDist(d)}, verso le ${hhmm(h.at)}`}.`
     + (later ? ` Partendo alle ${hhmm(later)} la eviti.` : !here && !nav.hailTried ? ' Tocca Evita per cercare un\'altra strada.' : ''));
   clearTimeout(hailT); if (!still) hailT = setTimeout(hideHail, 40000);
 }
@@ -4369,6 +4472,9 @@ function wxSay(x) {
   if (x.chg === 'down') return 'la pioggia si attenua';
   return x.kind === 'rain' ? wxT(x).toLowerCase() : WX[x.kind].say;
 }
+// suono del tipo di tempo; la pioggia che si attenua non ne ha
+const WX_SUONO = {hail: 'grandine', ice: 'ghiaccio', snow: 'neve', storm: 'temporale', fog: 'nebbia'};
+const wxSuono = x => x.kind !== 'rain' ? WX_SUONO[x.kind] : x.chg === 'down' ? null : (x.lv != null ? x.lv : rainLv(wxMm(x))) === 2 ? 'pioggiaforte' : 'pioggia';
 function wxOnFix(v, busyVoice) {
   if (!nav.wx || !wxRouteOn) return;
   for (const x of nav.wx.spans) {
@@ -4378,7 +4484,7 @@ function wxOnFix(v, busyVoice) {
     if (d > lim) break;
     if (busyVoice && x.kind !== 'hail') return;
     x.near = true;
-    speak(x.kind === 'hail' ? `Grandine prevista fra ${sayDist(d)}.` : `Fra ${sayDist(d)}, ${wxSay(x)}.`);
+    avvisa(wxSuono(x), x.kind === 'hail' ? `Grandine prevista fra ${sayDist(d)}.` : `Fra ${sayDist(d)}, ${wxSay(x)}.`);
     return true;
   }
 }
@@ -4458,6 +4564,25 @@ function drawStrip(sNow) {
     html = `<${tag}>●</${tag}> ` + (jam.start - sNow < 30 ? `ancora ${fmtDist(jam.end - jam.start)}` : fmtDist(jam.start - sNow)) + ` · +${min} min`;
   }
   $('striplabel').innerHTML = html;   // solo numeri e testi fissi dell'app
+}
+// Coda improvvisa: strada libera e poi almeno 200 m di traffico fermo che costano un minuto o più.
+// Un avviso solo, fra 600 m e 1,5 km prima, mentre vai a più di 30 km/h; la stessa coda non si ripete per 5 minuti.
+let codaSaid = null;
+function codaOnFix(v, turnSoon) {
+  if (v < 8 || turnSoon || nav.cls[nav.seg] === 'h' || !(ttKey && graph && graph.trafficAt)) return false;
+  const lim = Math.max(600, Math.min(1500, v * 40));
+  let a = -1, b = 0, delay = 0;
+  for (let i = nav.seg + 1; i < nav.cls.length; i++) {
+    if (a < 0 && nav.cum[i] > nav.s + lim) return false;
+    if (nav.cls[i] === 'h') { if (a < 0) a = nav.cum[i]; b = nav.cum[i + 1]; delay += nav.delay[i] || 0; if (b - a >= 200 && delay >= 60) break; }
+    else if (a >= 0 && nav.cum[i + 1] - b > 100) { a = -1; delay = 0; }      // era solo un semaforo: si guarda più avanti
+  }
+  if (a < 0 || b - a < 200 || delay < 60 || a - nav.s < 100) return false;
+  const p = pointAt(a).p;
+  if (codaSaid && Date.now() - codaSaid.at < 300000 && dist(codaSaid.p, p) < 2000) return false;
+  codaSaid = {p, at: Date.now()};
+  avvisa('coda', `Coda fra ${sayDist(a - nav.s)}.`); toast(`Coda fra ${fmtDist(a - nav.s)}`, 5000);
+  return true;
 }
 // a ogni fotogramma: proietta la freccia sul percorso e disegna il pezzetto da lì al punto successivo
 function updateRouteHead() {
@@ -4761,7 +4886,7 @@ function navOnFix(f) {
     if ((f.t - nav.off > 4000 || quick) && Date.now() - nav.lastRoute > 8000 && !busy) {
       nav.hdgOff = 0;
       nav.lastRoute = Date.now(); nav.rerouting = true; updateTurn();
-      speak('Ricalcolo il percorso.');
+      avvisa(null, 'Ricalcolo il percorso.');
       const old = nav;
       planRoute(nav.dest, true, nav.mode).finally(() => { if (nav === old) { old.rerouting = false; updateTurn(); } });
     }
@@ -4772,7 +4897,7 @@ function navOnFix(f) {
   const m = nav.man[nav.k], d = m.s - nav.s;
   if (m.kind === 'arrive' && (d < 25 || dist(f.p, nav.dest.p) < 25)) {
     if (isTour()) { stopReached(); return; }
-    const name = nav.dest.name; speak('Sei arrivato a destinazione.'); stats.arrived(); markNavigated(nav.dest); const tr = tripClose(true); endNav(); showArrived(name, commuteNote(tr)); return;
+    const name = nav.dest.name; avvisa('arrivo', 'Sei arrivato a destinazione.'); stats.arrived(); markNavigated(nav.dest); const tr = tripClose(true); endNav(); showArrived(name, commuteNote(tr)); return;
   }
   const far = v > 22 ? 1000 : v > 13 ? 500 : 250, near = Math.max(35, v * 7);
   // autovelox: prima degli altri avvisi, ma lascia finire le indicazioni di svolta vicine
@@ -4783,17 +4908,22 @@ function navOnFix(f) {
   for (const x of nav.incs) {
     const dd = x.m - nav.s;
     if (x.said || dd < 0) continue;
-    if (dd <= (v > 22 ? 1500 : 600)) { x.said = true; speak(`Fra ${sayDist(Math.max(dd, 50))}, ${x.txt.split(':')[0].toLowerCase()}.`); toast(x.txt, 5000); return updateTurn(); }
+    if (dd <= (v > 22 ? 1500 : 600)) { x.said = true; avvisa(INC_SUONO[x.cat], `Fra ${sayDist(Math.max(dd, 50))}, ${x.txt.split(':')[0].toLowerCase()}.`); toast(x.txt, 5000); return updateTurn(); }
     break;
   }
+  if (codaOnFix(v, !m.said && d <= near + v * 4)) return updateTurn();
   // brutto tempo più avanti (la grandine sempre; il resto non sopra l'avviso di una svolta vicina)
   if (wxOnFix(v, d <= far)) return updateTurn();
+  // tanta strada senza indicazioni: un richiamo tenue prima della prossima manovra (a voce c'è già "Tra 1 km…")
+  const q = avvisi === 'suoni' && Date.now() - indicatoAt >= RICHIAMO_MIN * 60000 && nav.man.slice(nav.k).find(manSuono), dq = q ? q.s - nav.s : 0;
+  if (q && !q.richiamo && dq <= Math.max(500, Math.min(2000, v * 65)) && dq > near * 2) { q.richiamo = true; avvisa('richiamo'); }
   if (!m.warned && d <= far && d > near * 2) { m.warned = true; speak(`Tra ${sayDist(d)}, ${m.text.charAt(0).toLowerCase() + m.text.slice(1)}.`); }
   if (!m.said && d <= near && m.kind === 'lane') m.said = m.warned = true;   // la corsia la si dice prima, non sull'incrocio
   if (!m.said && d <= near) {
     m.said = m.warned = true;
     const nx = nav.man[nav.k + 1];
-    speak(m.text + (nx && nx.s - m.s < 120 && nx.kind !== 'arrive' ? ', poi ' + nx.text.charAt(0).toLowerCase() + nx.text.slice(1) : '') + '.');
+    const suono = manSuono(m); if (suono) indicatoAt = Date.now();
+    avvisa(suono, m.text + (nx && nx.s - m.s < 120 && nx.kind !== 'arrive' ? ', poi ' + nx.text.charAt(0).toLowerCase() + nx.text.slice(1) : '') + '.');
   }
   updateTurn();
 }
@@ -5713,7 +5843,7 @@ function openAllFavs() { renderAllFavs(); $('allfavs').classList.add('open'); }
 function closeAllFavs() { favSorting = false; $('allfavs').classList.remove('open'); }
 function renderPrefs() {
   $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn;
-  $('veloxsw').checked = veloxOn;
+  $('veloxsw').checked = veloxOn; showAvvisi();
   $('wxmap').checked = wxMapOn; $('wxmapleg').style.display = wxMapOn ? '' : 'none'; $('wxroute').checked = wxRouteOn; $('wxleg').style.display = wxRouteOn ? '' : 'none';
   for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
   if (document.activeElement !== $('key')) $('key').value = ttKey;
@@ -5723,6 +5853,28 @@ function renderPrefs() {
   $('clearhist').disabled = !history.length; $('clearhist').style.opacity = history.length ? '' : '.35';
   $('tripsn').textContent = trips.length ? `${trips.length} ${trips.length === 1 ? 'navigazione' : 'navigazioni'} · partenza e arrivo` : 'Ancora vuoto';
   renderFavs(); stats.renderInfo();
+}
+// ---- avvisi: voce, suoni o muto ----
+const VOCE_IC = '<path d="M4 9h4l5-4v14l-5-4H4z', VOCE_PIU = {voce: 'm12 .5a4 4 0 0 1 0 5M18 7a7 7 0 0 1 0 10"', suoni: '"', muto: 'M16.5 9.500l5 5M21.500 9.500l-5 5"'};
+function showAvvisi() {
+  const nota = avvisi === 'suoni' ? '<path d="M9 18V6l10-2v12M9 9.500l10-2" stroke="currentColor" stroke-width="2" fill="none"/><ellipse cx="6.500" cy="18" rx="2.800" ry="2.200" fill="currentColor"/><ellipse cx="16.500" cy="16" rx="2.800" ry="2.200" fill="currentColor"/>'
+    : `${VOCE_IC}${VOCE_PIU[avvisi]} stroke="currentColor" stroke-width="2" fill="none"/>`;
+  $('voice').querySelector('svg').innerHTML = nota; $('voice').classList.toggle('on', avvisi !== 'muto');
+  $('voice').title = 'Avvisi: ' + avvisi; $('voice').setAttribute('aria-label', 'Avvisi: ' + avvisi);
+  for (const b of document.querySelectorAll('#avvseg button')) b.classList.toggle('on', b.dataset.a === avvisi);
+  const ids = SUONI.flatMap(([, L]) => L.map(x => x[0])), n = ids.filter(audio.acceso).length;
+  $('suonin').textContent = `${n} accesi su ${ids.length}. Con l'iPhone in silenzioso non si sentono`;
+}
+function setAvvisi(a) {
+  avvisi = a; store.set('avvisi', a); if (a !== 'voce') window.speechSynthesis?.cancel();
+  audio.sessione(); audio.sblocca(); showAvvisi();
+}
+function renderSuoni() {
+  const PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+  const grp = ([f, L], i) => `<div class="grp"><h3><span>${f}</span><input class="sw" type="checkbox" id="sf-${i}" data-f="${i}" aria-label="Tutti i suoni: ${f}" ${L.some(x => audio.acceso(x[0])) ? 'checked' : ''}></h3><div class="card">`
+    + L.map(([id, n, d]) => `<div class="row"><button class="play" data-p="${id}" aria-label="Ascolta: ${n}">${PLAY}</button><label class="t" for="s-${id}"><b>${n}</b>${d ? `<small>${d}</small>` : ''}</label><input class="sw" type="checkbox" id="s-${id}" data-s="${id}" ${audio.acceso(id) ? 'checked' : ''}></div>`).join('') + '</div></div>';
+  const G = SUONI.map(grp);
+  $('sbody').innerHTML = `<div class="grp"><h3><span>Volume</span></h3><div class="card"><div class="row"><input id="svol" type="range" min="20" max="150" step="5" value="${audio.vol}" aria-label="Volume dei suoni"></div></div>${G[0]}${G[1]}${G[3]}</div><div class="grp">${G[4]}${G[2]}</div>`;
 }
 function openPrefs() { renderPrefs(); $('prefs').classList.add('open'); }
 function closePrefs() { for (const id of ['key', 'sburl', 'sbkey']) $(id).blur();
@@ -5877,6 +6029,7 @@ function unlockByTouch() {
   removeEventListener('touchend', unlockByTouch, true); removeEventListener('click', unlockByTouch, true);
   askOrient(); keepAwake();
   if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
+  audio.sblocca();
 }
 addEventListener('touchend', unlockByTouch, true); addEventListener('click', unlockByTouch, true);
 function boot() {
@@ -5998,6 +6151,14 @@ $('chips').addEventListener('click', e => { const b = e.target.closest('button')
   if (places[k]) { const add = addMode; closeSheet(); add ? addStop({...places[k], name: placeName(k)}) : goPlace(k); } else openSheet(k); });
 $('spdmap').addEventListener('change', e => { speedOn = e.target.checked; store.set('speedMap', speedOn); speedKeys = null; updateSpeed(); setTrafficLayer(); applySpeedBase(); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
+$('avvseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setAvvisi(b.dataset.a); if (avvisi === 'suoni') audio.suona('veloce', true); } });
+$('suoniopen').addEventListener('click', () => { renderSuoni(); $('suoni').classList.add('open'); });
+$('sdone').addEventListener('click', () => { $('suoni').classList.remove('open'); showAvvisi(); });
+$('sbody').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) audio.suona(b.dataset.p, true); });
+$('sbody').addEventListener('change', e => { const t = e.target, d = t.dataset;
+  if (t.id === 'svol') { audio.vol = +t.value; audio.suona('destra', true); return; }
+  if (d.s) audio.accendi([d.s], t.checked); else if (d.f) audio.accendi(SUONI[d.f][1].map(x => x[0]), t.checked);
+  const y = $('sbody').scrollTop; renderSuoni(); $('sbody').scrollTop = y; });
 $('veloxsw').addEventListener('change', e => { veloxOn = e.target.checked; store.set('velox', veloxOn); drawVelox(); veloxChip(); });
 $('shorttake').addEventListener('click', takeShortcut);
 $('wxmap').addEventListener('change', e => { wxMapOn = e.target.checked; store.set('wxMap', wxMapOn); $('wxmapleg').style.display = wxMapOn ? '' : 'none'; drawWxMap(); if (wxMapOn) loadWxMap(true); });
@@ -6022,8 +6183,9 @@ $('mode').addEventListener('click', e => { headingUp = !headingUp; saveView(); e
   if (!follow) { lastInteract = performance.now(); map.easeTo({bearing: headingUp ? shownHdg : 0, duration: 500}); } });
 $('tilt').addEventListener('click', e => { pitched = !pitched; saveView(); e.currentTarget.classList.toggle('on', pitched);
   if (!follow) { lastInteract = performance.now(); map.easeTo({pitch: pitched ? PITCH_3D : 0, duration: 500}); } });
-$('voice').addEventListener('click', e => { voiceOn = !voiceOn; store.set('voice', voiceOn); e.currentTarget.classList.toggle('on', voiceOn); if (!voiceOn) speechSynthesis?.cancel(); });
-$('voice').classList.toggle('on', voiceOn);
+$('voice').addEventListener('click', () => { setAvvisi({voce: 'suoni', suoni: 'muto', muto: 'voce'}[avvisi]);
+  toast({voce: 'Avvisi a voce', suoni: 'Avvisi con i suoni', muto: 'Avvisi muti'}[avvisi], 2000); });
+showAvvisi();
 applyView();
 renderFavs();
 // navigazione interrotta da un aggiornamento: si riparte da soli verso la stessa destinazione
