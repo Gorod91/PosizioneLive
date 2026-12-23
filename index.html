@@ -1062,7 +1062,9 @@ function chips() {
 }
 
 // ================= stato posizione =================
-let fix = null, shown = null, shownHdg = 0, compass = null;
+let fix = null, shown = null, compass = null;
+// si riparte dall'ultima direzione nota: dopo una riapertura l'auto si vede subito, girata com'era
+let shownHdg = +store.get('dir', 0) || 0, dirSaved = 0, droveAt = -1e9;
 let camBearing = 0, camPitch = 0, camZoom = 17;
 const RECENTER_ZOOM = 16; let recZoom = null;   // zoom fuori guida quando premi Ricentra
 // 3D e orientamento: due impostazioni separate, una per esplorare la mappa (di base 2D col nord in alto)
@@ -5600,8 +5602,9 @@ function onErr(e) {
   $('info').textContent = msg; toast(msg, e.code === 1 ? 0 : 6000);
 }
 function onOrient(e) {
-  if (e.webkitCompassHeading != null) compass = e.webkitCompassHeading;
-  else if (e.absolute && e.alpha != null) compass = (360 - e.alpha) % 360;
+  // la bussola indica dove punta il lato alto del telefono: in orizzontale va aggiunta la rotazione dello schermo
+  const h = e.webkitCompassHeading != null ? e.webkitCompassHeading : e.absolute && e.alpha != null ? 360 - e.alpha : null;
+  if (h != null && h >= 0) compass = (h + (window.orientation ?? screen.orientation?.angle ?? 0) + 360) % 360;
 }
 // GPS perso (galleria, sottopasso): ogni secondo si stima dove sei con l'ultima velocità GPS, il giroscopio per le curve
 // e l'accelerometro per sapere se ti sei fermato. In navigazione si avanza lungo il percorso. Al massimo 60 s
@@ -5628,7 +5631,7 @@ setInterval(drTick, 1000);
 const auto3d = (() => {
   const FRENA = -0.8, SPINTA = 1.9, PXM = 22;
   let tipo = store.get('auto', 'golf') === 'juke' ? 'juke' : 'golf';      // l'auto scelta nelle Impostazioni
-  let car = null, mod = null, known = false, hist = [], acc = 0, accT = 0, frena = false, spinge = false, sens = false, cambio = 0, freccia = 0;
+  let car = null, mod = null, prove = 0, hist = [], acc = 0, accT = 0, frena = false, spinge = false, sens = false, cambio = 0, freccia = 0;
   let cv = null, cx = null, fuoco = [], resto = 0;
   function monta() {
     const el = marker.getElement();
@@ -5640,7 +5643,7 @@ const auto3d = (() => {
   function riprova() {
     if (car) return;
     if (document.visibilityState !== 'visible') { addEventListener('visibilitychange', () => setTimeout(riprova, 500), {once: true}); return; }
-    try { monta(); } catch (e) { console.warn('auto 3D', e); }
+    try { monta(); } catch (e) { car = null; console.warn('auto 3D', e); setTimeout(riprova, 5000); }
   }
   // Freccia (-1 sinistra, 1 destra, 0 niente): da circa 5 secondi prima della svolta (almeno 35 m) a svolta fatta.
   // In rotonda a destra: subito se prendi la 1ª uscita, altrimenti solo poco prima di uscire.
@@ -5702,11 +5705,16 @@ const auto3d = (() => {
     cx.globalAlpha = 1; fuoco = fuoco.filter(f => f.t > 0);
   }
   return {
-    get on() { return !!car && known; },
+    get on() { return !!car; },
     get stato() { return {pronta: !!car, frena, spinge, acc, sens, freccia}; },
     get tipo() { return tipo; },
     scegli(t) { if (t === tipo) return; tipo = t; store.set('auto', t); if (car) smonta(); if (mod) riprova(); },
-    avvia() { import('./auto3d.js').then(m => { mod = m; monta(); }).catch(e => { car = null; console.warn('auto 3D non disponibile, resta la freccia', e); }); },
+    // se il file non arriva (rete assente all'apertura) si riprova: prima di allora c'è la freccia
+    avvia() {
+      import('./auto3d.js' + (prove ? '?r=' + prove : '')).then(m => { mod = m; riprova(); })
+        .catch(e => { console.warn('auto 3D non disponibile, per ora resta la freccia', e); if (++prove < 20) setTimeout(auto3d.avvia, Math.min(60000, 3000 * prove)); });
+    },
+    rifai() { if (car) car.rifai(); else if (mod) riprova(); },
     // accelerazione dalla velocità GPS, su circa un secondo e mezzo
     onFix(f) {
       if (f.speed == null) return;
@@ -5718,12 +5726,12 @@ const auto3d = (() => {
       frena = h.v > 1.5 && acc < (frena ? FRENA / 2 : FRENA);
       spinge = f.speed > 3 && f.acc < 40 && acc > (spinge ? SPINTA * .75 : SPINTA);
     },
-    frame(now, dt, dir) {
-      if (dir) known = true;               // prima di conoscere la direzione resta il pallino
+    // l'auto si vede sempre, anche prima di conoscere la direzione: parte da quella dell'ultima volta
+    frame(now, dt) {
       if (!car) { if (fuoco.length) fiamme(dt); return; }
       sensori(now);
       if (now - accT > 2500) frena = spinge = false;
-      mostra(known); if (!known) return;
+      mostra(true);
       const giro = ((shownHdg - map.getBearing()) % 360 + 360) % 360;
       car.disegna({giro, inclina: map.getPitch(), notte: isDark(), frena, spinge, freccia: freccia = frecciaOra(now), v: fix.speed || 0, dt});
       fiamme(dt);
@@ -5755,7 +5763,10 @@ function frame(now) {
   if (fix && shown) {
     const moving = fix.speed != null && fix.speed > 1.2, ahead = Math.min((now - fix.t)/1000, 1.6);
     const mh = moving ? (motion.hdg ?? fix.hdg) : null;
-    let target = fix.p, want = mh != null ? mh : (compass ?? shownHdg);
+    // fermo: bussola; ma se guidavi fino a poco fa (semaforo, coda) l'auto non si è girata e la bussola in auto sbaglia
+    if (fix.speed > 4) droveAt = now;
+    if (moving && now - dirSaved > 5000) { dirSaved = now; store.set('dir', Math.round(shownHdg)); }
+    let target = fix.p, want = mh != null ? mh : now - droveAt < 180000 ? (motion.hdg ?? shownHdg) : (compass ?? shownHdg);
     if (nav && fix.onRoute) {
       // aggancio alla strada: avanza lungo il percorso, curve comprese
       const sA = nav.s + (moving ? fix.speed * ahead : 0), q = pointAt(sA);
@@ -5768,7 +5779,7 @@ function frame(now) {
     marker.setLngLat([shown[1], shown[0]]); if (!auto3d.on) marker.setRotation(shownHdg);
     updateRouteHead();
     marker.getElement().classList.toggle('still', !(moving || compass != null));
-    auto3d.frame(now, dt, moving || compass != null);
+    auto3d.frame(now, dt);
     // sicurezza: se iOS si "perde" la fine del tocco, dopo 3 s fermi il dito si considera alzato
     if (touching && now - lastInteract > 3000) touching = 0;
     // in navigazione, dopo 8 secondi senza toccare la mappa, torna a seguirti
@@ -6179,27 +6190,31 @@ $('drec').addEventListener('click', e => {
 
 // ================= schermo acceso =================
 async function keepAwake() { try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch (_) {} }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); auto3d.rifai(); } });
 
 // ================= eventi =================
 let booted = false;
 // niente pagina iniziale: la mappa parte subito. Bussola, voce e schermo acceso su iPhone vogliono un tocco:
 // si sbloccano al primo tocco, ovunque sia
-let orientOn = false;
+let orientOn = false, orientNo = false;      // permesso avuto, permesso negato
 async function askOrient() {
-  if (orientOn) return;
+  if (orientOn || orientNo) return;
   try {
     if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
       // su iPhone bussola e accelerometro/giroscopio sono un solo permesso: si chiedono insieme, nello stesso tocco
       const pm = typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission ? DeviceMotionEvent.requestPermission().catch(() => '') : null;
-      if (await DeviceOrientationEvent.requestPermission() === 'granted') { addEventListener('deviceorientation', onOrient, true); orientOn = true; }
+      if (await DeviceOrientationEvent.requestPermission() === 'granted') { if (!orientOn) addEventListener('deviceorientation', onOrient, true); orientOn = true; } else orientNo = true;
       if (pm ? await pm === 'granted' : orientOn) motion.start();
     } else { addEventListener('deviceorientationabsolute', onOrient, true); orientOn = true; motion.start(); }
   } catch (_) {}
 }
+// Se il primo tocco è un trascinamento della mappa iOS rifiuta la richiesta: si riprova a ogni tocco finché non risponde
+let touched = false;
 function unlockByTouch() {
-  removeEventListener('touchend', unlockByTouch, true); removeEventListener('click', unlockByTouch, true);
-  askOrient(); keepAwake();
+  const first = !touched; touched = true;
+  askOrient().then(() => { if (orientOn || orientNo) { removeEventListener('touchend', unlockByTouch, true); removeEventListener('click', unlockByTouch, true); } });
+  if (!first) return;
+  keepAwake();
   if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
 }
 for (const t of ['touchend', 'click']) addEventListener(t, () => audio.sblocca(), {capture: true, passive: true});
@@ -6209,7 +6224,7 @@ function boot() {
   if (booted) return; booted = true;
   if (!window.isSecureContext) { toast('Apri la pagina da un indirizzo https://, altrimenti iOS blocca il GPS.', 0); return; }
   if (!('geolocation' in navigator)) { toast('Geolocalizzazione non supportata.', 0); return; }
-  if (!(typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission)) askOrient();
+  askOrient();                                                       // su iPhone senza un tocco funziona solo se il permesso c'è già
   navigator.geolocation.watchPosition(onPos, onErr, {enableHighAccuracy:true, maximumAge:0, timeout:20000});
   keepAwake();
   stradeIndice();                                                    // elenco dei riquadri pronti, in anticipo
