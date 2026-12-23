@@ -483,6 +483,7 @@ label.row{cursor:pointer}
 #themeseg,.seg{display:flex;gap:5px;padding:5px;margin:7px 16px 14px;background:#0e1116;border-radius:14px}
 #themeseg button,.seg button{flex:1;min-height:41px;font-size:16px;border-radius:10px;background:none;opacity:.75}
 #themeseg button.on,.seg button.on{background:var(--btn);opacity:1}
+#autoseg i{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:8px;vertical-align:-1px;box-shadow:0 0 0 1.5px #fff5}
 #key,#sburl,#sbkey{width:100%;box-sizing:border-box;font:18px Figtree,system-ui,sans-serif;background:#0e1116;color:#fff;border:0;border-radius:14px;padding:0 14px;min-height:51px;-webkit-user-select:text;user-select:text}
 .keyrow{display:grid;gap:7px;padding:14px 16px}
 .keyrow .st{font-size:15px;opacity:.7}
@@ -791,6 +792,8 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
       <div class="card">
         <div class="row" style="border:0;min-height:46px"><span class="t"><b>Tema</b></span></div>
         <div id="themeseg"><button data-theme="auto">Automatico</button><button data-theme="light">Chiaro</button><button data-theme="dark">Scuro</button></div>
+        <div class="row" style="border:0;min-height:46px"><span class="t"><b>La tua auto</b><small>In 3D sulla mappa, al posto della freccia</small></span></div>
+        <div id="autoseg" class="seg"><button data-auto="golf"><i style="background:#1b2f8c"></i>Golf</button><button data-auto="juke"><i style="background:#939ba0"></i>Juke</button></div>
         <label class="row"><span class="t"><b>Colori per velocità</b><small>Dal rosso (lente) al verde (veloci), anche in guida</small></span><input id="spdmap" class="sw" type="checkbox"></label>
         <div id="spdleg"><i class="live"></i><small>Colori vivi: traffico in tempo reale (serve la chiave TomTom)</small><i></i><small>Colori tenui: stima da limiti e tipo di strada</small><span><b>lenta</b><b>veloce</b></span></div>
         <label class="row"><span class="t"><b>Pioggia e neve sulla mappa</b><small id="wxinfo">Adesso, da Open-Meteo</small></span><input id="wxmap" class="sw" type="checkbox"></label>
@@ -5624,11 +5627,12 @@ setInterval(drTick, 1000);
 // prima, o senza sensori, dalla velocità GPS (un secondo dopo). Frena sotto −0,8 m/s², fiamme sopra 1,9 m/s².
 const auto3d = (() => {
   const FRENA = -0.8, SPINTA = 1.9, PXM = 22;
+  let tipo = store.get('auto', 'golf') === 'juke' ? 'juke' : 'golf';      // l'auto scelta nelle Impostazioni
   let car = null, mod = null, known = false, hist = [], acc = 0, accT = 0, frena = false, spinge = false, sens = false, cambio = 0, freccia = 0;
   let cv = null, cx = null, fuoco = [], resto = 0;
   function monta() {
     const el = marker.getElement();
-    car = mod.creaAuto(); el.append(car.canvas);
+    car = mod.creaAuto(tipo); el.append(car.canvas);
     // Safari può togliere WebGL alla pagina in secondo piano: si torna alla freccia e si ricrea l'auto
     car.canvas.addEventListener('webglcontextlost', e => { if (!car || e.target !== car.canvas) return; smonta(); setTimeout(riprova, 1000); });
   }
@@ -5700,6 +5704,8 @@ const auto3d = (() => {
   return {
     get on() { return !!car && known; },
     get stato() { return {pronta: !!car, frena, spinge, acc, sens, freccia}; },
+    get tipo() { return tipo; },
+    scegli(t) { if (t === tipo) return; tipo = t; store.set('auto', t); if (car) smonta(); if (mod) riprova(); },
     avvia() { import('./auto3d.js').then(m => { mod = m; monta(); }).catch(e => { car = null; console.warn('auto 3D non disponibile, resta la freccia', e); }); },
     // accelerazione dalla velocità GPS, su circa un secondo e mezzo
     onFix(f) {
@@ -6004,7 +6010,7 @@ function moveFav(k, d) {
 function openAllFavs() { renderAllFavs(); $('allfavs').classList.add('open'); }
 function closeAllFavs() { favSorting = false; $('allfavs').classList.remove('open'); }
 function renderPrefs() {
-  $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn;
+  $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn; showAuto();
   $('veloxsw').checked = veloxOn; showAvvisi();
   $('wxmap').checked = wxMapOn; $('wxmapleg').style.display = wxMapOn ? '' : 'none'; $('wxroute').checked = wxRouteOn; $('wxleg').style.display = wxRouteOn ? '' : 'none';
   for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
@@ -6316,6 +6322,8 @@ $('clearhist').addEventListener('click', () => { history = []; store.set('histor
 $('chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.go;
   if (b.dataset.more) { $('q').blur(); openAllFavs(); return; }
   if (places[k]) { const add = addMode; closeSheet(); add ? addStop({...places[k], name: placeName(k)}) : goPlace(k); } else openSheet(k); });
+const showAuto = () => { for (const b of document.querySelectorAll('#autoseg button')) b.classList.toggle('on', b.dataset.auto === auto3d.tipo); };
+$('autoseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { auto3d.scegli(b.dataset.auto); showAuto(); } });
 $('spdmap').addEventListener('change', e => { speedOn = e.target.checked; store.set('speedMap', speedOn); speedKeys = null; updateSpeed(); setTrafficLayer(); applySpeedBase(); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
 $('avvseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setAvvisi(b.dataset.a); if (avvisi === 'suoni') audio.suona('veloce', true); } });
