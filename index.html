@@ -2575,16 +2575,27 @@ async function buildGraph(json, onp = () => {}, chk = () => prog.check()) {
   return g;
 }
 // partenza: la strada più vicina nella direzione in cui ti muovi (così non ti fa fare inversioni a U)
-function startEdges(g, p, hdg) {
+// guide = percorso che stai seguendo: se ci sei sopra si parte da quella strada; se ne sei appena uscito, quelle dove non puoi
+// essere arrivato in così poco (la strada sopra o sotto il cavalcavia) valgono meno
+function startEdges(g, p, hdg, guide = null) {
+  let reach = null;
+  if (guide && hdg != null && guide.gid === g.gid && guide.path.length) {
+    const i = Math.min(guide.seg, guide.path.length - 1), e0 = guide.path[i];
+    const on = e => { const r = segDist(p, [g.lat[g.efrom[e]], g.lon[g.efrom[e]]], [g.lat[g.eto[e]], g.lon[g.eto[e]]]); return {e, d: r.d, frac: 1 - r.t}; };
+    const o = on(e0); if (fix?.onRoute && !guide.rerouting && o.d < 20 && Math.abs(angDiff(g.ebr[e0], hdg)) < 70) return [o];
+    const max = 150 + (fix?.speed || 0) * 1.3 * (guide.off ? (performance.now() - guide.off) / 1000 : 0);
+    reach = new Map([[e0, 0]]);
+    for (const [e, d] of reach) if (d < max) for (const n of g.adj[g.eto[e]]) if (!(reach.get(n) <= d + g.elen[e])) { reach.delete(n); reach.set(n, d + g.elen[e]); }
+  }
   const ci = Math.floor(p[0]*200), cj = Math.floor(p[1]*200);
   const cand = [];
   for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++)
     for (const v of g.grid.get(i + '_' + j) || []) for (const e of g.adj[v]) {
       if (hdg != null && Math.abs(angDiff(g.ebr[e], hdg)) > 70) continue;
       const r = segDist(p, [g.lat[g.efrom[e]], g.lon[g.efrom[e]]], [g.lat[g.eto[e]], g.lon[g.eto[e]]]);
-      cand.push({e, d: r.d, frac: 1 - r.t});
+      cand.push({e, d: r.d, frac: 1 - r.t, c: r.d + (hdg != null ? Math.abs(angDiff(g.ebr[e], hdg)) * .2 : 0) + (reach && !reach.has(e) ? 25 : 0)});
     }
-  cand.sort((a, b) => a.d - b.d);
+  cand.sort((a, b) => a.c - b.c);
   // in movimento: la strada su cui sei, nel tuo verso; da fermo: tutte quelle accanto a te, sceglie A*
   if (cand.length && cand[0].d < 40) return hdg != null ? [cand[0]] : cand.filter(c => c.d < cand[0].d + 8);
   const s = nearestNode(g, p);
@@ -3277,7 +3288,7 @@ async function planRoute(dest, reroute = false, mode = 'normal', preview = false
     if (!ttKey) prog.set('traffic', 'skip', 'nessuna chiave');
     else if (Date.now() - (graph.trafficAt || 0) > 180000) await loadTraffic(graph);
     else prog.set('traffic', 'done', 'aggiornato da poco');
-    const starts = startEdges(graph, from, moving ? fix.hdg : null), t = destGoals(graph, dest.p);
+    const starts = startEdges(graph, from, moving ? fix.hdg : null, reroute ? nav : null), t = destGoals(graph, dest.p);
     if (!starts.length || !t.edges.size) { prog.set('astar', 'err', 'nessuna strada vicina'); throw new Error('nessuna strada vicina'); }
     const res = await astarAsync(graph, starts, t, mode);
     if (!res || !res.path.length) throw new Error('percorso non trovato');
@@ -3351,7 +3362,7 @@ function startNav(dest, res) {
   syncStops(dest);
   if (previewing) closePreview(true);
   hideShortcut();
-  nav = {dest, pts, cum, ct, incs: incOnPath(g, res.path, cum), path: res.path, endT, mode: res.mode || 'normal', total: cum[cum.length-1], man: buildManeuvers(g, res.path, cum), k: 1, seg: 0, s: 0, off: 0, lastRoute: Date.now(),
+  nav = {dest, gid: g.gid, pts, cum, ct, incs: incOnPath(g, res.path, cum), path: res.path, endT, mode: res.mode || 'normal', total: cum[cum.length-1], man: buildManeuvers(g, res.path, cum), k: 1, seg: 0, s: 0, off: 0, lastRoute: Date.now(),
          // per ogni tratto: livello di traffico (h coda, s rallentato) e limite di velocità della strada
          cls: res.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : ''),
          lim: res.path.map(e => g.ways[g.eway[e]].limit), drawnSeg: -1,
@@ -3947,7 +3958,7 @@ async function refreshTrafficNav() {
     const remaining = remainingTime();
     // percorso alternativo dalla posizione attuale
     const moving = (fix.speed || 0) > 2 && fix.hdg != null;
-    const starts = startEdges(g, fix.p, moving ? fix.hdg : null), t = destGoals(g, nav.dest.p);
+    const starts = startEdges(g, fix.p, moving ? fix.hdg : null, nav), t = destGoals(g, nav.dest.p);
     if (!starts.length || !t.edges.size) return;
     const res = await astarAsync(g, starts, t);
     if (nav !== old || !res) return;
@@ -4013,7 +4024,7 @@ async function checkShortcut() {
   const old = nav, g = graph, from = fix.p.slice(), v = fix.speed || 0;
   try {
     const moving = v > 2 && fix.hdg != null;
-    const starts = startEdges(g, from, moving ? fix.hdg : null), t = destGoals(g, nav.dest.p);
+    const starts = startEdges(g, from, moving ? fix.hdg : null, nav), t = destGoals(g, nav.dest.p);
     if (!starts.length || !t.edges.size) return;
     const o = shortcutWorth(g, await astarQuiet(g, starts, t, 'shortcut'), remaining);
     if (!o || nav !== old) return;
@@ -4047,7 +4058,7 @@ async function takeShortcut() {
     busy = true;
     try {
       const moving = (fix.speed || 0) > 2 && fix.hdg != null;
-      const starts = startEdges(g, fix.p, moving ? fix.hdg : null), t = destGoals(g, nav.dest.p);
+      const starts = startEdges(g, fix.p, moving ? fix.hdg : null, nav), t = destGoals(g, nav.dest.p);
       res = starts.length && t.edges.size ? await astarQuiet(g, starts, t, 'shortcut') : null;
     } catch (_) { res = null; } finally { busy = false; }
     if (nav !== old) return hideShortcut();
@@ -4744,8 +4755,10 @@ function updateRouteHead() {
     return;
   }
   const {pts} = nav, from = Math.max(0, (nav.dispI ?? nav.seg) - 3), to = Math.min(pts.length - 2, Math.max(nav.dispI ?? 0, nav.seg) + 6);
+  // solo vicino a dove sei lungo il percorso: dove ripassa sopra sé stesso non si salta all'altro passaggio
+  const lim = 60 + (fix.speed || 0) * 2;
   let best = null;
-  for (let i = from; i <= to; i++) { const r = segDist(shown, pts[i], pts[i+1]); if (!best || r.d < best.d) best = {i, t: r.t, d: r.d}; }
+  for (let i = from; i <= to; i++) { if (nav.cum[i] > nav.s + lim || nav.cum[i + 1] < nav.s - lim) continue; const r = segDist(shown, pts[i], pts[i+1]); if (!best || r.d < best.d) best = {i, t: r.t, d: r.d}; }
   if (!best) return;
   const a = pts[best.i], b = pts[best.i + 1], p = [a[0] + (b[0] - a[0]) * best.t, a[1] + (b[1] - a[1]) * best.t];
   if (best.i !== nav.dispI) { nav.dispI = best.i; drawRoute(true); }
@@ -4940,13 +4953,40 @@ function showArrived(name, note = '') {
   $('arrive').classList.add('show');
   clearTimeout(showArrived.t); showArrived.t = setTimeout(() => $('arrive').classList.remove('show'), 10000);
 }
-function snapRoute(p) {
-  const {pts, cum} = nav; let best = null;
-  const scan = (lo, hi) => { for (let i = lo; i < hi; i++) { const r = segDist(p, pts[i], pts[i+1]);
-    if (!best || r.d < best.d) best = {d:r.d, seg:i, s: cum[i] + r.t*(cum[i+1]-cum[i])}; } };
-  scan(Math.max(0, nav.seg - 2), Math.min(pts.length - 1, nav.seg + 250));
-  if (best.d > 60) scan(0, pts.length - 1);
-  return best;
+// Dove sei lungo il percorso. Il punto più vicino non basta: negli svincoli a quadrifoglio, nei tornanti o tornando indietro
+// sulla stessa strada il percorso ripassa accanto (o sopra) a sé stesso. Quindi si cerca solo dove puoi essere arrivato
+// dall'ultima posizione, contando anche la direzione dell'auto. Più lontano si salta subito solo se in mezzo non c'è un giro
+// (la strada saltata è lunga più o meno come la linea d'aria), altrimenti dopo 3 secondi di conferme.
+function snapRoute(f, tol) {
+  const {pts, cum} = nav, p = f.p, v = f.speed || 0, h = v > 3 ? f.hdg : null, s0 = nav.s;
+  // dt = da quando sapevamo dov'eri sul percorso, gap = dall'ultima posizione (lungo se l'app era in secondo piano)
+  const dt = Math.max(0, (f.t - (nav.sT ?? f.t - 1000)) / 1000), gap = (f.t - (nav.lastT ?? f.t)) / 1000, dr = nav.drM || 0;
+  const sx = s0 + v * dt, lo = s0 - 30 - dr, hi = s0 + v * dt * 1.5 + 25 + Math.min(f.acc, 30) + dr / 2;
+  const scan = (a, b) => {
+    let best = null;
+    for (let i = 0; i < pts.length - 1; i++) {
+      if (cum[i + 1] < a) continue; if (cum[i] > b) break;
+      const L = cum[i + 1] - cum[i]; let {d, t} = segDist(p, pts[i], pts[i + 1]);
+      const s = Math.max(a, Math.min(b, cum[i] + t * L));
+      if (L && Math.abs(s - cum[i] - t * L) > .01) { t = (s - cum[i]) / L; d = dist(p, [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t]); }
+      const da = h != null && L ? Math.abs(angDiff(bearing(pts[i], pts[i + 1]), h)) : 0;
+      const c = d + Math.max(0, da - 30) * .3 + Math.max(0, Math.abs(s - sx) - 20 - v) * .05;
+      if (!best || c < best.c) best = {c, d, s, seg: i, ok: da < 60};
+    }
+    return best;
+  };
+  const near = scan(Math.max(0, lo), Math.min(nav.total, hi)) || {d: Infinity, s: s0, seg: nav.seg, ok: false};
+  if (near.d <= tol && near.ok) { nav.jump = null; return near; }
+  const far = scan(0, nav.total);
+  if (!far || !far.ok || far.d > tol || (near.d <= tol && Math.abs(far.s - near.s) < 30)) { nav.jump = null; return near; }
+  const air = dist(pointAt(s0).p, p), direct = far.s >= s0 && far.s - s0 <= air * 1.3 + 20;
+  if (!direct && gap < 10) {
+    const j = nav.jump, going = j && far.s - j.s > -15 && far.s - j.s < v * (f.t - j.last) / 1000 * 1.5 + 40;
+    nav.jump = {s: far.s, t: going ? j.t : f.t, last: f.t};
+    if (f.t - nav.jump.t < 3000) return near;
+  }
+  nav.jump = null; far.jumped = true;
+  return far;
 }
 function pointAt(s) {
   const {pts, cum} = nav; s = Math.max(0, Math.min(nav.total, s));
@@ -5013,8 +5053,8 @@ function navOnFix(f) {
   if (reachT && Date.now() - reachT > 8000 && (f.speed || 0) > 3) { reachT = 0; $('reach').classList.remove('show'); }
   if (nav.reached) return;                       // tappa raggiunta: sta arrivando il tratto dopo
   if (stoppedNear(f)) { stopReached(); return; }
-  const sn = snapRoute(f.p), v = f.speed || 0, h = motion.hdg;
-  const tol = Math.max(35, Math.min(f.acc, 60)), dtN = Math.min(2, (f.t - (nav.lastT || f.t)) / 1000); nav.lastT = f.t;
+  const tol = Math.max(35, Math.min(f.acc, 60)), sn = snapRoute(f, tol), v = f.speed || 0, h = motion.hdg;
+  const dtN = Math.min(2, (f.t - (nav.lastT || f.t)) / 1000); nav.lastT = f.t;
   // giroscopio: svolta o uscita di rotonda diversa dal percorso, la si vede prima che il GPS si allontani
   if (!f.dr && h != null && v > 3 && !nav.rerouting) {
     if (!hdgOnRoute(h, v) || earlyExit(v)) { if (!nav.hdgOff) nav.hdgOff = f.t; } else nav.hdgOff = 0;
@@ -5023,10 +5063,11 @@ function navOnFix(f) {
   // GPS debole fra i palazzi: se la direzione torna col percorso non si ricalcola per un punto sballato, si avanza a stima
   const weakOk = !quick && sn.d > tol && f.acc > 40 && !f.dr && h != null && v > 2 && f.t - (nav.weakFrom || f.t) < 20000 && hdgOnRoute(h, v);
   if (weakOk) { if (!nav.weakFrom) nav.weakFrom = f.t; } else if (!f.dr) nav.weakFrom = 0;
-  if (weakOk) { nav.s = Math.min(nav.total, nav.s + v * dtN); nav.seg = pointAt(nav.s).i; nav.off = 0; f.onRoute = true; }
+  if (weakOk) { nav.s = Math.min(nav.total, nav.s + v * dtN); nav.seg = pointAt(nav.s).i; nav.sT = f.t; nav.off = 0; f.onRoute = true; }
   else if (sn.d <= tol && !quick) {
-    nav.off = 0; if (sn.s >= nav.s - (nav.drBack ? 300 : 30)) { nav.s = sn.s; nav.seg = sn.seg; } f.onRoute = true;
-    if (!f.dr) nav.drBack = false;
+    // agganciato troppo avanti e poi corretto: tornano anche le indicazioni saltate
+    if (sn.jumped && sn.s < nav.s - 30) { nav.k = 1; for (const m of nav.man) if (m.s > sn.s + 4 && m.s <= nav.s + 4 && m.kind !== 'arrive') m.said = m.warned = false; }
+    nav.off = 0; nav.drM = f.dr ? (nav.drM || 0) + sn.s - nav.s : 0; nav.s = sn.s; nav.seg = sn.seg; nav.sT = f.t; f.onRoute = true;
   }
   else {
     f.onRoute = false;
@@ -5043,7 +5084,7 @@ function navOnFix(f) {
   // avanza alla manovra successiva
   while (nav.k < nav.man.length - 1 && nav.man[nav.k].s <= nav.s + 4) nav.k++;
   const m = nav.man[nav.k], d = m.s - nav.s;
-  if (m.kind === 'arrive' && (d < 25 || dist(f.p, nav.dest.p) < 25)) {
+  if (m.kind === 'arrive' && (d < 25 || (dist(f.p, nav.dest.p) < 25 && (d < 100 || v < 1.5)))) {
     if (isTour()) { stopReached(); return; }
     const name = nav.dest.name; avvisa('arrivo', 'Sei arrivato a destinazione.'); stats.arrived(); markNavigated(nav.dest); const tr = tripClose(true); endNav(); showArrived(name, commuteNote(tr)); return;
   }
@@ -5585,7 +5626,6 @@ function onPos(p) {
   if (motion.still && (f.speed || 0) < 2.5) { f.speed = 0; if (fix && dist(fix.p, f.p) < Math.max(15, f.acc)) f.p = fix.p.slice(); }
   // in marcia: la direzione del giroscopio (già ancorata al GPS) è senza ritardo nelle curve
   else if (motion.hdg != null && (f.speed || 0) > 2) f.hdg = motion.hdg;
-  if (nav && fix && fix.dr) nav.drBack = true;      // dopo una stima il GPS vero può riportarti un po' indietro
   gpsFix = f; fix = f;
   if (!shown) { setTimeout(prefetchCommute, 8000); setTimeout(renderDock, 0); }
   if (!shown) { shown = f.p.slice(); map.jumpTo({center:[f.p[1], f.p[0]], zoom:16}); camZoom = 16; }
