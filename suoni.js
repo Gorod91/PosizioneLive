@@ -82,7 +82,7 @@ const Suoni = (() => {
     coda: {dur: 1.5, g: 1.30, f(c, o, t) { for (const k of [0, .82]) a(k ? '' : 'lontano', () => seq(c, o, t + k, [[0, 81, 1, .2, -.9], [.09, 81, 1, .2, .9], [.2, 77, 1, .25, -.4], [.38, 70, 1.1, .4, 0]])); }},
     incidente: {dur: 1.2, g: 1.75, taglio: 5200, f(c, o, t) { [[0, 79, -.85], [.36, 79, .85], [.72, 82, 0]].forEach(([k, m, x]) => a(k ? '' : 'lontano', () => { for (const j of [0, .085, .17]) seq(c, o, t + k + j, [[0, m, .8, .16, x || -.6], [0, m + 1, .8, .16, x || .6]]); })); }},
     velox: {dur: 0.9, g: 1.15, taglio: 9000, f(c, o, t) { fuoco(c, o, t); scatto(c, o, t + .3); motorino(c, o, t + .46, .3); }},
-    veloxforte: {dur: .4, g: 1.15, taglio: 9000, f(c, o, t) { fuoco(c, o, t); }},   // come velox, senza la foto (Francesco)
+    veloxforte: {dur: 1.3, g: 1.15, taglio: 9000, f(c, o, t) { allarme(c, o, t); scatto(c, o, t + .68); motorino(c, o, t + .84, .3); }},   // oltre il limite: più bip, incalzanti, poi la stessa foto (Francesco)
     lavori: {dur: 0.6, g: 1.38, f(c, o, t) { for (const [k, m, x] of [[0, 76, -.7], [.2, 71, .7], [.31, 71, .7]]) da(x, () => { tone(c, o, t + k, hz(m - GIU), .9, .09); tone(c, o, t + k, hz(m - GIU) * 2, .3, .04); hiss(c, o, t + k, .3, .025, 'bandpass', 1500, 2); }); }},
     chiusa: {dur: 0.9, g: 1.30, f(c, o, t) { seq(c, o, t, [[0, 67, 1, .2, -.8], [.18, 67, 1, .2, .8], [.4, 60, 1.1, .5, 0]]); }},
     pioggia: {dur: 1.5, g: 1.7, taglio: 8000, f(c, o, t) { goccine(c, o, t); picchietta(c, o, t + .28, 1.15, 17, .85, 5); }},
@@ -103,6 +103,12 @@ const Suoni = (() => {
   const dado = seme => () => { seme = (seme * 16807) % 2147483647; return seme / 2147483647; };
   // macchina fotografica: i due bip della messa a fuoco, lo specchio e l'otturatore ("cia-clac"), il motorino
   function fuoco(c, o, t) { for (const k of [0, .1]) { tone(c, o, t + k, 2100, .42, .05, {a: .003}); tone(c, o, t + k, 4200, .06, .04, {a: .003}); } }
+  // sei bip in due terzetti, il secondo più acuto e più forte, appena mossi fra sinistra e destra
+  function allarme(c, o, t) {
+    [0, .085, .17, .32, .405, .49].forEach((k, i) => da(i % 2 ? .2 : -.2, () => {
+      const f = i < 3 ? 2100 : 2500, v = i < 3 ? .42 : .52;
+      tone(c, o, t + k, f, v, .07, {a: .003}); tone(c, o, t + k, f * 2, v * .2, .045, {a: .003}); }));
+  }
   function scatto(c, o, t) {
     const a = lato || -.6, b = lato || .6;     // da solo: "cia" a sinistra e "clac" a destra
     da(a, () => { hiss(c, o, t, 1.5, .012, 'bandpass', 4200, .7, .001); hiss(c, o, t, 1.3, .035, 'bandpass', 1300, 1.2, .001); tone(c, o, t, 330, .7, .045, {to: .5, a: .002}); hiss(c, o, t + .024, .7, .01, 'bandpass', 5200, .8, .001); });
