@@ -3,11 +3,12 @@
  "autovelox": [
   {
    "nome": "Montichiari Fascia d'Oro, SPBS236 Goitese km 47+841, verso Brescia e verso Mantova",
-   "lat": 45.43856,
-   "lon": 10.34864,
+   "lat": 45.43995,
+   "lon": 10.3465,
+   "limite": 90,
    "raggio": 800,
    "fonte": "Provincia di Brescia, Rilevatori fissi di velocità: https://www.provincia.brescia.it/area_letturaDocumento/7534/pagsistema.html (tarature del 23/07/2025, matricole 684 e 685)",
-   "precisione": "Punto stimato dal chilometro, errore possibile di circa 300 m. Il limite scritto nell'ordinanza 122/2022 è 90, i cartelli in OSM dicono 70 fino a poco dopo questo punto."
+   "precisione": "Limite 90 confermato da Francesco sul posto (23/12/2026), come nell'ordinanza 122/2022. Punto stimato dal chilometro e messo all'inizio del tratto a 90: errore possibile di circa 300 m."
   }
  ]
 }
