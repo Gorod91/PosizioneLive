@@ -929,6 +929,8 @@ const SUONI = [
 // e passa da un solo elemento <audio>, sbloccato al primo tocco e poi riusato (in guida i suoni partono senza tocchi).
 const audio = (() => {
   const HZ = 44100, pronti = new Map(), el = new Audio(); el.preload = 'auto';
+  // le svolte nascono spente (si riaccendono nelle Impostazioni); 'svolteOff' = già spente una volta anche a chi aveva una sua scelta salvata
+  if (!store.get('svolteOff', false)) { store.set('suoniOff', [...new Set([...store.get('suoniOff', []), 'destra', 'sinistra'])]); store.set('svolteOff', true); }
   let off = new Set(store.get('suoniOff', [])), vol = store.get('suoniForza', 150), fine = 0, turno = 0, sbloccato = false;
   function sessione() { try { if (navigator.audioSession) navigator.audioSession.type = avvisi === 'suoni' ? 'transient' : 'auto'; } catch (_) {} }
   // WAV stereo: in auto svolte dal loro lato, pioggia e tuoni tutto intorno
