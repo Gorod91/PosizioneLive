@@ -425,7 +425,7 @@ body.nav .favmk{display:none}
 #sbody .row{min-height:56px}
 #sbody .row .play{display:grid;place-items:center;flex:none;width:44px;height:44px;min-height:44px;padding:0;border-radius:50%}
 #sbody .row .play svg{width:22px;height:22px;fill:currentColor}
-#sbody .row .t small,#suonin{white-space:normal!important;line-height:1.3}
+#sbody .row .t small,#suonin,#mironota{white-space:normal!important;line-height:1.3}
 #svolv{min-width:52px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
 #svol{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--blue)}
 /* ---- storico navigazioni ---- */
@@ -805,6 +805,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
       <div class="card">
         <div id="avvseg" class="seg"><button data-a="voce">Voce</button><button data-a="suoni">Suoni</button><button data-a="muto">Muto</button></div>
         <div class="row" id="svolrow"><label for="svol"><b>Volume</b></label><input id="svol" type="range" min="50" max="300" step="10"><output id="svolv" for="svol"></output></div>
+        <div class="row" id="mirorow"><span class="t"><b>Voce Miro</b><small id="mironota" aria-live="polite"></small></span><button id="mirob"></button></div>
         <div class="row"><span class="t"><b>Suoni degli avvisi</b><small id="suonin"></small></span><button id="suoniopen">Scegli</button></div>
       </div>
       <h3>Traffico TomTom</h3>
@@ -849,6 +850,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="suoni.js"></script>
+<script src="voce.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -912,8 +914,22 @@ let itVoice = null;
 function pickVoice(){ const v = speechSynthesis.getVoices(); itVoice = v.find(x => /it[-_]IT/i.test(x.lang)) || v.find(x => /^it/i.test(x.lang)) || null; }
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 function speak(text) {
-  if (avvisi !== 'voce' || !('speechSynthesis' in window) || !text) return;
-  speechSynthesis.cancel();
+  if (avvisi !== 'voce' || !text) return;
+  zitta(); const mia = ++parlata;
+  if (!Miro.pronta) return parlaTelefono(text);
+  // con Miro: se la frase non è già pronta la si aspetta un po', poi parla la voce dell'iPhone
+  diMiro = true;
+  Miro.frase(text, 4000).then(url => {
+    if (mia !== parlata) return;             // nel frattempo c'è un avviso più nuovo
+    if (!url) throw 0;
+    return audio.dici(url);
+  }).catch(e => { if (mia === parlata && !(e && e.name === 'AbortError')) parlaTelefono(text); }).finally(() => { if (mia === parlata) diMiro = false; });
+}
+let parlata = 0, diMiro = false;             // diMiro: frase di Miro in preparazione o in corso
+const parlando = () => diMiro || ('speechSynthesis' in window && speechSynthesis.speaking);
+function zitta() { parlata++; if (diMiro) { diMiro = false; audio.taci(); } window.speechSynthesis?.cancel(); }
+function parlaTelefono(text) {
+  if (!('speechSynthesis' in window)) return;
   const u = new SpeechSynthesisUtterance(text); u.lang = 'it-IT'; if (itVoice) u.voice = itVoice; u.rate = 1.02;
   speechSynthesis.speak(u);
 }
@@ -934,7 +950,7 @@ const audio = (() => {
   // le svolte nascono spente (si riaccendono nelle Impostazioni); 'svolteOff' = già spente una volta anche a chi aveva una sua scelta salvata
   if (!store.get('svolteOff', false)) { store.set('suoniOff', [...new Set([...store.get('suoniOff', []), 'destra', 'sinistra'])]); store.set('svolteOff', true); }
   let off = new Set(store.get('suoniOff', [])), vol = store.get('suoniForza', 150), fine = 0, turno = 0, libero = false, bloccato = null, zitto = '';   // libero: l'iPhone lascia suonare senza un tocco; bloccato: suono appena rifiutato, in attesa di un tocco
-  function sessione() { try { if (navigator.audioSession) navigator.audioSession.type = avvisi === 'suoni' ? 'transient' : 'auto'; } catch (_) {} }
+  function sessione() { try { if (navigator.audioSession) navigator.audioSession.type = avvisi === 'suoni' || (avvisi === 'voce' && Miro.pronta) ? 'transient' : 'auto'; } catch (_) {} }
   // WAV stereo: in auto svolte dal loro lato, pioggia e tuoni tutto intorno
   function wav(buf) {
     const L = buf.getChannelData(0), D = buf.getChannelData(1), n = L.length * 4, b = new DataView(new ArrayBuffer(44 + n));
@@ -977,14 +993,22 @@ const audio = (() => {
   }
   return {
     suona, sessione,
+    // frase di Miro: finisce quando è stata detta
+    async dici(url) {
+      sessione(); el.src = url;
+      try { await el.play(); libero = true; }
+      catch (e) { if (e.name === 'NotAllowedError') { libero = false; toast('Tocca lo schermo per sentire la voce', 6000); } throw e; }
+      await new Promise(ok => { const fine = () => { for (const t of ['ended', 'pause', 'error', 'emptied']) el.removeEventListener(t, fine); ok(); }; for (const t of ['ended', 'pause', 'error', 'emptied']) el.addEventListener(t, fine); });
+    },
+    taci() { el.pause(); },
     // a ogni tocco finché non riesce (il primo può essere un trascinamento, che per l'iPhone non vale): suona l'avviso
     // rimasto bloccato se è recente, altrimenti un attimo di silenzio; da lì in poi l'elemento può suonare da solo
     sblocca() {
-      if (avvisi !== 'suoni' || typeof Suoni === 'undefined' || libero || !el.paused) return;
+      if (!(avvisi === 'suoni' && typeof Suoni !== 'undefined') && !(avvisi === 'voce' && Miro.pronta) || libero || !el.paused) return;
       const b = bloccato; bloccato = null;
       if (b && Date.now() - b.at < 15000) { suona(b.id); return; }
       sessione(); el.src = zitto = zitto || wav({getChannelData: () => new Float32Array(HZ / 20)});
-      el.play().then(() => { libero = true; preparaTutti(); }, () => {});
+      el.play().then(() => { libero = true; if (avvisi === 'suoni') preparaTutti(); }, () => {});
     },
     // tornati dallo sfondo: il permesso potrebbe non valere più, si rinnova al prossimo tocco
     rinnova() { libero = false; },
@@ -2131,7 +2155,7 @@ function veloxOnFix(v, turnSoon) {
     if (x.said || d < 0) continue;
     if (d > veloxFar(v)) break;
     if (Date.now() - (veloxSaid.get(x.n) || 0) < 180000) { x.said = true; continue; }
-    if (d > v * 8 && (turnSoon || ('speechSynthesis' in window && speechSynthesis.speaking))) return false;
+    if (d > v * 8 && (turnSoon || parlando())) return false;
     x.said = true; veloxSaid.set(x.n, Date.now());
     veloxAlert(x, d, veloxOver(x, v));
     return true;
@@ -5118,6 +5142,7 @@ function navOnFix(f) {
     const name = nav.dest.name; avvisa('arrivo', 'Sei arrivato a destinazione.'); stats.arrived(); markNavigated(nav.dest); const tr = tripClose(true); endNav(); showArrived(name, commuteNote(tr)); return;
   }
   const far = v > 22 ? 1000 : v > 13 ? 500 : 250, near = Math.max(35, v * 7);
+  preparaVoce(m, d, v, far);
   // autovelox: prima degli altri avvisi, ma lascia finire le indicazioni di svolta vicine
   if (veloxOnFix(v, !m.said && d <= near + v * 4)) { nav.veloxAt = f.t; return updateTurn(); }
   // appena detto un autovelox, gli avvisi che possono aspettare non lo interrompono
@@ -5135,15 +5160,31 @@ function navOnFix(f) {
   // tanta strada senza indicazioni: un richiamo tenue prima della prossima manovra (a voce c'è già "Tra 1 km…")
   const q = avvisi === 'suoni' && Date.now() - indicatoAt >= RICHIAMO_MIN * 60000 && nav.man.slice(nav.k).find(manSuono), dq = q ? q.s - nav.s : 0;
   if (q && !q.richiamo && dq <= Math.max(500, Math.min(2000, v * 65)) && dq > near * 2) { q.richiamo = true; avvisa(manSuono(q) === 'sinistra' ? 'richiamosx' : 'richiamo', '', {t: q.ramp ? 'Fra poco esci' : 'Fra poco svolti', m: q.s, per: 20000}); }
-  if (!m.warned && d <= far && d > near * 2) { m.warned = true; speak(`Tra ${sayDist(d)}, ${m.text.charAt(0).toLowerCase() + m.text.slice(1)}.`); }
+  if (!m.warned && d <= far && d > near * 2) { m.warned = true; speak(fraseTra(d, m)); }
   if (!m.said && d <= near && m.kind === 'lane') m.said = m.warned = true;   // la corsia la si dice prima, non sull'incrocio
   if (!m.said && d <= near) {
     m.said = m.warned = true;
-    const nx = nav.man[nav.k + 1];
     const suono = manSuono(m); if (suono) indicatoAt = Date.now();
-    avvisa(suono, m.text + (nx && nx.s - m.s < 120 && nx.kind !== 'arrive' ? ', poi ' + nx.text.charAt(0).toLowerCase() + nx.text.slice(1) : '') + '.');
+    avvisa(suono, fraseSvolta(nav.k));
   }
   updateTurn();
+}
+
+const minusc = t => t.charAt(0).toLowerCase() + t.slice(1);
+const fraseTra = (d, m) => `Tra ${sayDist(d)}, ${minusc(m.text)}.`;
+function fraseSvolta(k) {
+  const m = nav.man[k], nx = nav.man[k + 1];
+  return m.text + (nx && nx.s - m.s < 120 && nx.kind !== 'arrive' ? ', poi ' + minusc(nx.text) : '') + '.';
+}
+// con Miro le frasi si preparano prima: la prossima svolta, il suo "Tra … metri" quando ci si avvicina, quella dopo
+function preparaVoce(m, d, v, far) {
+  if (avvisi !== 'voce' || !Miro.pronta) return;
+  const T = [];
+  if (!m.said && m.kind !== 'arrive' && m.kind !== 'lane') T.push(fraseSvolta(nav.k));
+  if (!m.warned && d > far) T.push(fraseTra(far - v / 2, m));     // detto alla prima posizione sotto "far": di solito mezzo secondo dopo
+  const nx = nav.man[nav.k + 1]; if (nx && nx.kind !== 'arrive' && nx.kind !== 'lane') T.push(fraseSvolta(nav.k + 1));
+  T.push('Ricalcolo il percorso.', 'Percorso ricalcolato.', 'Sei arrivato a destinazione.');
+  Miro.prepara(T);
 }
 
 // ================= statistiche anonime dei percorsi =================
@@ -6113,14 +6154,25 @@ function showAvvisi() {
   $('voice').querySelector('svg').innerHTML = nota; $('voice').classList.toggle('on', avvisi !== 'muto');
   $('voice').title = 'Avvisi: ' + avvisi; $('voice').setAttribute('aria-label', 'Avvisi: ' + avvisi);
   for (const b of document.querySelectorAll('#avvseg button')) b.classList.toggle('on', b.dataset.a === avvisi);
-  $('svol').value = audio.vol; $('svolv').textContent = audio.vol + '%'; $('svolrow').style.display = avvisi === 'suoni' ? '' : 'none';
+  $('svol').value = audio.vol; $('svolv').textContent = audio.vol + '%'; $('svolrow').style.display = avvisi === 'suoni' ? '' : 'none'; showMiro();
   const ids = SUONI.flatMap(([, L]) => L.map(x => x[0])), n = ids.filter(audio.acceso).length;
   $('suonin').textContent = `${n} accesi su ${ids.length}. Con l'iPhone in silenzioso non si sentono`;
 }
 function setAvvisi(a) {
-  avvisi = a; store.set('avvisi', a); if (a !== 'voce') window.speechSynthesis?.cancel();
+  avvisi = a; store.set('avvisi', a); if (a === 'voce') Miro.accendi(); else { zitta(); Miro.spegni(); }
   audio.sessione(); audio.sblocca(); showAvvisi();
 }
+// riga della voce Miro nelle Impostazioni: si vede solo con "Voce"
+function showMiro() {
+  const [nota, tasto] = {
+    assente: ['Esce dalle casse con CarPlay. Si scarica una volta, meglio col Wi-Fi', 'Scarica 48 MB'],
+    scarica: [`Scaricamento: ${Miro.quota}%. Tieni aperta l'app`, ''], avvia: ['Si sta preparando…', ''], pronta: ['Attiva. Se tarda, parla la voce dell\'iPhone', 'Ascolta'],
+    errore: [`Non disponibile: ${Miro.errore}. Parla la voce dell'iPhone`, 'Riprova']
+  }[Miro.stato] || ['', ''];
+  $('mirorow').style.display = avvisi === 'voce' && nota ? '' : 'none';
+  $('mironota').textContent = nota; $('mirob').textContent = tasto; $('mirob').style.display = tasto ? '' : 'none';
+}
+Miro.suCambio = showMiro;
 function renderSuoni() {
   const PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
   const grp = ([f, L], i) => `<div class="grp"><h3><span>${f}</span><input class="sw" type="checkbox" id="sf-${i}" data-f="${i}" aria-label="Tutti i suoni: ${f}" ${L.some(x => audio.acceso(x[0])) ? 'checked' : ''}></h3><div class="card">`
@@ -6289,6 +6341,7 @@ function unlockByTouch() {
   keepAwake();
   if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
 }
+if (avvisi === 'voce') setTimeout(() => { if (avvisi === 'voce') Miro.accendi(); }, 3000);     // dopo la mappa, che all'avvio ha la precedenza
 for (const t of ['touchend', 'click']) addEventListener(t, () => audio.sblocca(), {capture: true, passive: true});
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') audio.rinnova(); });
 addEventListener('touchend', unlockByTouch, true); addEventListener('click', unlockByTouch, true);
@@ -6305,7 +6358,7 @@ function boot() {
   requestAnimationFrame(t => { lastFrame = t; frame(t); });
 }
 // il tocco che fa comparire Termina non deve anche premerlo
-$('stop').addEventListener('click', () => { if (performance.now() - ctlSince < 600) return; if (nav && fix && dist(fix.p, nav.dest.p) < 150) { markNavigated(nav.dest); tripClose(true); } endNav('Navigazione terminata'); if ('speechSynthesis' in window) speechSynthesis.cancel(); });
+$('stop').addEventListener('click', () => { if (performance.now() - ctlSince < 600) return; if (nav && fix && dist(fix.p, nav.dest.p) < 150) { markNavigated(nav.dest); tripClose(true); } endNav('Navigazione terminata'); zitta(); });
 $('close').addEventListener('click', closeSheet);
 $('q').addEventListener('input', e => { clearTimeout(searchT); const q = e.target.value.trim();
   if (q.length < 3) { showHistory(); return; } searchT = setTimeout(() => search(q), 350); });
@@ -6446,6 +6499,7 @@ $('mode').addEventListener('click', e => { headingUp = !headingUp; saveView(); e
   if (!follow) { lastInteract = performance.now(); map.easeTo({bearing: headingUp ? shownHdg : 0, duration: 500}); } });
 $('tilt').addEventListener('click', e => { pitched = !pitched; saveView(); e.currentTarget.classList.toggle('on', pitched);
   if (!follow) { lastInteract = performance.now(); map.easeTo({pitch: pitched ? PITCH_3D : 0, duration: 500}); } });
+$('mirob').addEventListener('click', () => { if (Miro.pronta) speak('Fra duecento metri, gira a destra in via Milano.'); else Miro.accendi(true); });
 $('voice').addEventListener('click', () => { setAvvisi({voce: 'suoni', suoni: 'muto', muto: 'voce'}[avvisi]);
   toast({voce: 'Avvisi a voce', suoni: 'Avvisi con i suoni', muto: 'Avvisi muti'}[avvisi], 2000); });
 showAvvisi();
