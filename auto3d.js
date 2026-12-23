@@ -262,7 +262,7 @@ function skin(arches, vernice = M.paint) {
       if (vZona > 1.5 && vZona < 2.5) totalEmissiveRadiance += mix(vec3(.90, .96, 1.) * uLed, ambra * 7., step(.001, fr)) * gLit.r + vec3(.90, .96, 1.) * gLit.g * uLens * 1.6;
       else if (vZona > 2.5) {
         float on = fr > 0. ? gLit.b * (1. - smoothstep(fr - .08, fr + .02, (abs(vObj.z) - .52) / .37)) : 0.;
-        totalEmissiveRadiance += vec3(1., .055, .035) * (gLit.r * uTail + gLit.g * uStop * .8) * (1. - on) + ambra * 9. * on;
+        totalEmissiveRadiance += vec3(1., .055, .035) * (gLit.r * uTail + gLit.g * uStop * .8) * (1. - on) + ambra * 16. * on;
       }`);
   };
   m.customProgramCacheKey = () => 'skin' + arches; return m;
@@ -449,9 +449,12 @@ const stops = [...[1, -1].map(s => glow(RED, juke ? -2.06 : -2.12, juke ? 0.93 :
 // frecce: una fila di piccoli bagliori lungo la striscia, accesi uno dopo l'altro verso l'esterno, e uno davanti
 const AMBER = [[0, 'rgba(255,158,24,1)'], [.35, 'rgba(255,130,0,.75)'], [1, 'rgba(255,121,0,0)']];
 const amber = [-1, 1].map(s => [0, 1, 2, 3, 4, 5, 6].map(i => {
-  const q = i / 6, g = juke ? glow(AMBER, -1.93 + 0.14 * q, 0.915 + 0.012 * q, s * (0.755 + 0.10 * q), 0.34) : glow(AMBER, -2.12 + 0.36 * q * q, 0.857 + 0.024 * q, s * (0.55 + 0.33 * q), 0.38);
-  g.material.opacity = juke ? 0.35 : 0.6; g.renderOrder = 10; g.userData.at = juke ? 0 : 0.05 + q * 0.9; return g;
+  const q = i / 6, g = juke ? glow(AMBER, -1.93 + 0.14 * q, 0.915 + 0.012 * q, s * (0.755 + 0.10 * q), 0.46) : glow(AMBER, -2.12 + 0.36 * q * q, 0.857 + 0.024 * q, s * (0.55 + 0.33 * q), 0.50);
+  g.material.opacity = juke ? 0.5 : 0.8; g.renderOrder = 10; g.userData.at = juke ? 0 : 0.05 + q * 0.9; return g;
 }));
+// alone largo attorno al fanale: è quello che si nota alla misura della navigazione; cresce con la striscia
+const HALO = [[0, 'rgba(255,150,20,.85)'], [.35, 'rgba(255,128,0,.42)'], [1, 'rgba(255,121,0,0)']];
+const amberH = [-1, 1].map(s => { const g = glow(HALO, juke ? -1.98 : -2.06, juke ? 0.93 : 0.875, s * (juke ? 0.80 : 0.74), 1.35); g.renderOrder = 9.5; return g; });
 const amberF = [-1, 1].map(s => { const g = glow(AMBER, juke ? 1.95 : 2.02, juke ? 0.955 : 0.72, s * (juke ? 0.66 : 0.76), 0.6); g.renderOrder = 10; return g; });
 // un lampeggio: la striscia scorre dall'interno verso l'esterno, resta accesa e si spegne tutta insieme (75 al minuto)
 // Tempi: 0,4 s accesa e 0,4 s spenta (brevetto Audi US20130127612, stesso gruppo); la norma UN R50 vuole la striscia piena entro 0,2 s
@@ -482,7 +485,7 @@ return {
     beam.visible = notte; front.forEach(s => s.visible = notte); stops.forEach(s => s.visible = frena);
     M.led.emissiveIntensity = notte ? 7.5 : 5; M.lens.emissiveIntensity = notte ? 4.5 : 2.5;
     M.tailLed.emissiveIntensity = frena ? 9 : notte ? 4 : 1.7; M.brakeLed.emissiveIntensity = frena ? 14 : 0;
-    [turn.x, turn.y].forEach((t, i) => { side[i].emissiveIntensity = t ? 6 : 0; amberF[i].visible = t > 0; amber[i].forEach(g => g.visible = t > 0 && t >= g.userData.at); });
+    [turn.x, turn.y].forEach((t, i) => { side[i].emissiveIntensity = t ? 6 : 0; amberF[i].visible = amberH[i].visible = t > 0; amberH[i].material.opacity = Math.min(1, t); amber[i].forEach(g => g.visible = t > 0 && t >= g.userData.at); });
     renderer.render(scene, camera); return true;
   },
   rifai() { key = ''; },
