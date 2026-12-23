@@ -363,8 +363,9 @@ const stops = [...[1, -1].map(s => glow(RED, -2.12, 0.88, s * 0.70, 1.5)), glow(
 const AMBER = [[0, 'rgba(255,158,24,1)'], [.35, 'rgba(255,130,0,.75)'], [1, 'rgba(255,121,0,0)']];
 const amber = [-1, 1].map(s => [0, 1, 2, 3, 4, 5, 6].map(i => { const q = i / 6, g = glow(AMBER, -2.12 + 0.36 * q * q, 0.857 + 0.024 * q, s * (0.55 + 0.33 * q), 0.38); g.material.opacity = 0.6; g.renderOrder = 10; g.userData.at = 0.05 + q * 0.9; return g; }));
 const amberF = [-1, 1].map(s => { const g = glow(AMBER, 2.02, 0.72, s * 0.76, 0.6); g.renderOrder = 10; return g; });
-// un lampeggio: la striscia scorre dall'interno verso l'esterno, resta accesa e si spegne tutta insieme (86 al minuto)
-const LAMPO = 0.70, SCORRE = 0.24, ACCESA = 0.42;
+// un lampeggio: la striscia scorre dall'interno verso l'esterno, resta accesa e si spegne tutta insieme (75 al minuto)
+// Tempi: 0,4 s accesa e 0,4 s spenta (brevetto Audi US20130127612, stesso gruppo); la norma UN R50 vuole la striscia piena entro 0,2 s
+const LAMPO = 0.80, SCORRE = 0.20, ACCESA = 0.40;
 const FOV = 18, DIST = LATO / PX_M / 2 / Math.tan(FOV * Math.PI / 360), camera = new THREE.PerspectiveCamera(FOV, 1, 5, 120), RAD = Math.PI / 180;
 let key = '', lean = 0, verso = 0, fase = 0;
 return {
