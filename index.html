@@ -38,9 +38,9 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb400;outline-offse
 /* ---- pannelli: verticale ---- */
 #side{display:contents}
 /* riquadro della svolta: misure FISSE e uguali in verticale e orizzontale (Francesco): icona a sinistra, a destra la distanza
-   e sotto le corsie, che valgono per questa svolta. La svolta dopo ("Poi") sta in una fascia scura in fondo, sotto la barra di
-   avvicinamento, così non si confonde con quella attuale. Quando lo spazio manca si stringe il resto della colonna (fitSide), non l'indicazione */
-#turn{--ic:92px;position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));display:none;grid-template-columns:var(--ic) auto;column-gap:8px;align-items:center;align-content:center;padding:10px 16px 9px 10px;border-radius:21px;background:var(--green);box-shadow:0 7px 23px rgba(0,0,0,.35)}
+   e sotto le corsie, che valgono per questa svolta. La svolta dopo ("Poi") sta sempre in una fascia scura unita in
+   fondo, a qualunque distanza (Francesco): sopra la svolta attuale, sotto la successiva. Quando lo spazio manca si stringe il resto della colonna (fitSide), non l'indicazione */
+#turn{--ic:92px;position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));display:none;grid-template-columns:var(--ic) auto;column-gap:8px;align-items:center;align-content:center;padding:10px 16px 10px 10px;border-radius:21px;background:var(--green);box-shadow:0 7px 23px rgba(0,0,0,.35)}
 body.nav #turn{display:grid}
 #turn .row{display:contents}
 #ticon{width:var(--ic);height:var(--ic);grid-area:1/1/3/2;overflow:visible;transform-origin:50% 45.2%}
@@ -97,7 +97,7 @@ body.nav:not(.ctl) #btns #stop{display:none}
 #turn.reroute #ticon{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 /* manovra successiva e barra di avvicinamento */
-#then{display:none;grid-area:4/1/5/3;align-items:center;justify-content:center;gap:8px;margin:7px -16px -9px -10px;padding:3px 12px;border-radius:0 0 21px 21px;background:#0000006b;font-size:18px;line-height:1;font-weight:700;white-space:nowrap}
+#then{display:none;grid-area:3/1/4/3;align-items:center;justify-content:center;gap:8px;margin:8px -16px -10px -10px;padding:3px 12px;border-radius:0 0 21px 21px;background:#0000006b;font-size:18px;line-height:1;font-weight:700;white-space:nowrap}
 #then.show{display:flex}
 #thenicon{width:36px;height:36px;flex:none}
 #thendist{opacity:.85;font-variant-numeric:tabular-nums}
@@ -105,9 +105,6 @@ body.nav:not(.ctl) #btns #stop{display:none}
 #lanes{display:none;grid-area:2/2/3/3;justify-self:start;max-width:100%;box-sizing:border-box;margin-top:4px}
 #lanes.show{display:block}
 #lanes svg{display:block;max-width:100%;height:auto;max-height:46px}
-#tbar{grid-area:3/1/4/3;margin:4px 0 0 6px;height:5px;border-radius:2px;background:#ffffff33;overflow:hidden;opacity:0;transition:opacity .3s}
-#tbar.show{opacity:1}
-#tbar i{display:block;height:100%;width:0;background:#fff;border-radius:2px}
 #turn{position:fixed}
 /* limite di velocità */
 #spdrow{display:flex;align-items:center;gap:9px;justify-content:center}
@@ -150,7 +147,7 @@ body.nav #overview{display:grid!important}
 #planfoot{display:flex;justify-content:space-between;align-items:center;font-size:15px;opacity:.9}
 #planfoot button{min-height:46px;font-size:16px}
 @media (orientation:landscape){#plan{left:calc(50% + var(--side)/2)}}
-@media (prefers-reduced-motion:reduce){#recenter,#arrive,#turn,#tbar,#plan{transition:none}#turn.reroute #ticon{animation:none}#plansteps li.run .ic{animation:none}}
+@media (prefers-reduced-motion:reduce){#recenter,#arrive,#turn,#plan{transition:none}#turn.reroute #ticon{animation:none}#plansteps li.run .ic{animation:none}}
 /* striscia del traffico: i prossimi 50 km (o fino all'arrivo), tu a sinistra */
 #strip{position:fixed;left:16px;right:16px;bottom:calc(var(--hudh,calc(101px + env(safe-area-inset-bottom))) + 8px);z-index:2;display:none;pointer-events:none}
 body.nav #strip.on{display:block}
@@ -680,7 +677,6 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
     <div class="row"><svg id="ticon" viewBox="3 5 42 42"></svg><div id="tdist"></div></div>
     <div id="ttext"></div>
     <div id="lanes"></div>
-    <div id="tbar"><i></i></div>
     <div id="then"><span>Poi</span><svg id="thenicon" viewBox="3 5 42 42"></svg><span id="thendist"></span></div>
   </div>
   <!-- avvisi meteo: in orizzontale stanno nella colonna, sotto le indicazioni (Francesco); in verticale restano sulla mappa -->
@@ -4952,7 +4948,7 @@ function updateTurn() {
     $('turn').classList.add('reroute'); $('turn').classList.remove('soon');
     $('ticon').innerHTML = '<circle cx="24" cy="24" r="15" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="70 30" stroke-linecap="round"/>';
     $('tdist').textContent = ''; $('ttext').textContent = 'Ricalcolo il percorso…';
-    $('then').classList.remove('show'); $('tbar').classList.remove('show');
+    $('then').classList.remove('show');
     return;
   }
   $('turn').classList.remove('reroute');
@@ -4966,14 +4962,11 @@ function updateTurn() {
   if ($('lanes')._k !== lk) { $('lanes')._k = lk; $('lanes').innerHTML = m.lanes ? lanesSvg(m.lanes) : ''; $('lanes').classList.toggle('show', !!m.lanes); }
   $('turn').classList.toggle('soon', d < 200 && m.kind !== 'arrive');
   $('ttext').textContent = m.text;
-  // subito dopo c'è un'altra manovra? la si anticipa nella fascia in fondo al riquadro, con i metri fra le due svolte
+  // sotto, sempre la manovra dopo (anche l'arrivo), con la strada che separa le due
   const nx = nav.man[nav.k + 1];
-  const thenOn = !!nx && m.kind !== 'arrive' && nx.s - m.s < 300;
+  const thenOn = !!nx && m.kind !== 'arrive';
   $('then').classList.toggle('show', thenOn);
   if (thenOn) { $('thenicon').innerHTML = iconSvg(nx); $('thendist').textContent = 'dopo ' + fmtDist(nx.s - m.s); }
-  // barra che si riempie negli ultimi 300 m prima della manovra
-  $('tbar').classList.toggle('show', d < 300 && m.kind !== 'arrive');
-  $('tbar').firstElementChild.style.width = Math.max(0, Math.min(100, (1 - d/300) * 100)) + '%';
   // limite di velocità della strada su cui sei
   const lim = nav.lim[Math.min(nav.seg, nav.lim.length - 1)] || 0, kmh = (fix?.speed || 0) * 3.6;
   $('limit').textContent = lim ? Math.round(lim) : ''; $('limit').classList.toggle('show', !!lim);
