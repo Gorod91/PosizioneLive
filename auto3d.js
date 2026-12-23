@@ -17,6 +17,8 @@ const scene = new THREE.Scene();
   const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(env, 0.04).texture; pm.dispose();
 }
 const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x6a7060, 1.2), sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(12, 22, 8); scene.add(hemi, sun);
+// ambra delle frecce: luce a circa 590 nm, il giallo ambra ammesso dalla norma europea (x 0,575 y 0,42), in valori lineari
+const AMBRA = new THREE.Color().setRGB(1, 0.19, 0, THREE.LinearSRGBColorSpace);
 const M = {
   paint: new THREE.MeshPhysicalMaterial({ color: 0x14236e, metalness: 0.5, roughness: 0.27, clearcoat: 1, clearcoatRoughness: 0.08 }),
   gloss: new THREE.MeshPhysicalMaterial({ color: 0x0c0d10, roughness: 0.15, clearcoat: 1 }),
@@ -24,7 +26,7 @@ const M = {
   chrome: new THREE.MeshStandardMaterial({ color: 0xdfe4ea, metalness: 1, roughness: 0.12 }),
   rim: new THREE.MeshStandardMaterial({ color: 0x5a5f67, metalness: 0.85, roughness: 0.3 }),
   tire: new THREE.MeshStandardMaterial({ color: 0x1b1c1f, roughness: 0.85 }),
-  indicator: new THREE.MeshStandardMaterial({ color: 0xffb347 }),
+  indicator: new THREE.MeshStandardMaterial({ color: 0xffb347, emissive: AMBRA, emissiveIntensity: 0 }),
   brakeLed: new THREE.MeshStandardMaterial({ color: 0x3a0606, emissive: 0xff1208, emissiveIntensity: 0 }),
   led: { emissiveIntensity: 5 }, lens: { emissiveIntensity: 2.5 }, tailLed: { emissiveIntensity: 1.7 },   // letti da skin()
 };
@@ -134,6 +136,9 @@ const red = (p, w, ch, col) => { cLit.strokeStyle = ch; cLit.lineWidth = w; cLit
 red(line([[0.52, 0.858], [0.88, 0.925]]), 0.052, '#010', '#6a0a0e'); red(line([[0.55, 0.838], [0.88, 0.838]]), 0.02, '#010', '#6a0a0e');
 for (const p of [[[0.452, 0.845], [0.49, 0.866], [0.708, 0.897]], [[0.452, 0.840], [0.60, 0.833], [0.708, 0.832]],
   [[0.748, 0.908], [0.80, 0.916], [0.872, 0.924]], [[0.748, 0.869], [0.81, 0.872], [0.872, 0.876]], [[0.748, 0.830], [0.81, 0.829], [0.872, 0.829]]]) red(line(p), 0.0155, '#f60', '#ff4038');
+// freccia dinamica: striscia fra le due barre (canale blu); la barretta di mezzo all'esterno è rossa e diventa ambra
+red(line([[0.53, 0.850], [0.62, 0.859], [0.708, 0.866]]), 0.017, '#00f', '#7a1c10');
+red(line([[0.748, 0.869], [0.81, 0.872], [0.872, 0.876]]), 0.0165, '#f6f', '#ff4038');
 stroke(line([[0.728, 0.79], [0.728, 0.98]]), 0.008, GAP, 0, 0.8);
 layers.forEach(c => c.restore());
 // paraurti: targa, catarifrangenti, diffusore e terminali
@@ -143,6 +148,7 @@ fill(poly([[0.222, 0.427], [0.26, 0.427], [0.26, 0.535], [0.222, 0.535]]), '#1f4
 fill(poly([[0.66, 0.415, 0.006], [0.80, 0.437, 0.006], [0.80, 0.462, 0.006], [0.66, 0.437, 0.006]]), '#8a0c10', 0.1, 0.2);
 fill(poly([[-0.02, 0.15], [0.92, 0.15], [0.92, 0.30, 0.03], [0.70, 0.345, 0.04], [0.40, 0.33, 0.05], [-0.02, 0.33]]), BLACK, 0.1, 0.5);
 
+const turn = new THREE.Vector2(0, 0);
 const texOf = (c, srgb) => { const t = new THREE.CanvasTexture(c.canvas); t.flipY = false; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
 const tCol = texOf(cCol, true), tFin = texOf(cFin), tLit = texOf(cLit);
 // vernice + disegni; "zona": 0 nessun disegno, 1 fianco, 2 muso, 3 coda. "archi": buca i passaruota
@@ -151,11 +157,11 @@ function skin(arches) {
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, { tCol: { value: tCol }, tFin: { value: tFin }, tLit: { value: tLit },
       uLed: { get value() { return M.led.emissiveIntensity; } }, uLens: { get value() { return M.lens.emissiveIntensity; } },
-      uTail: { get value() { return M.tailLed.emissiveIntensity; } }, uStop: { get value() { return M.brakeLed.emissiveIntensity; } } });
+      uTail: { get value() { return M.tailLed.emissiveIntensity; } }, uStop: { get value() { return M.brakeLed.emissiveIntensity; } }, uFr: { value: turn } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float zona; varying float vZona; varying vec3 vObj;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvZona = zona; vObj = position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D tCol, tFin, tLit; uniform float uLed, uLens, uTail, uStop; varying float vZona; varying vec3 vObj; vec4 gCol; vec3 gFin, gLit;`)
+      uniform sampler2D tCol, tFin, tLit; uniform float uLed, uLens, uTail, uStop; uniform vec2 uFr; varying float vZona; varying vec3 vObj; vec4 gCol; vec3 gFin, gLit;`)
       .replace('#include <map_fragment>', `
       ${arches ? `if (abs(vObj.z) > 0.5 && min(distance(vObj.xy, vec2(${AXF}, ${WR})), distance(vObj.xy, vec2(${AXR}, ${WR}))) < ${ARCH}) discard;` : ''}
       vec2 uS = vec2(vObj.x * 465. + 1023., 698. - vObj.y * 465.) / ${TS}.;
@@ -170,8 +176,13 @@ function skin(arches) {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, gFin.g, gCol.a);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness, gFin.r, gCol.a);')
       .replace('#include <emissivemap_fragment>', `
-      if (vZona > 1.5 && vZona < 2.5) totalEmissiveRadiance += vec3(.90, .96, 1.) * (gLit.r * uLed + gLit.g * uLens * 1.6);
-      else if (vZona > 2.5) totalEmissiveRadiance += vec3(1., .055, .035) * (gLit.r * uTail + gLit.g * uStop * .8);`);
+      // uFr: quanto è scorsa la freccia (x sinistra, y destra; 0 spenta, 1 striscia intera)
+      float fr = vObj.z < 0. ? uFr.x : uFr.y; vec3 ambra = vec3(1., .19, 0.);
+      if (vZona > 1.5 && vZona < 2.5) totalEmissiveRadiance += mix(vec3(.90, .96, 1.) * uLed, ambra * 7., step(.001, fr)) * gLit.r + vec3(.90, .96, 1.) * gLit.g * uLens * 1.6;
+      else if (vZona > 2.5) {
+        float on = fr > 0. ? gLit.b * (1. - smoothstep(fr - .08, fr + .02, (abs(vObj.z) - .52) / .37)) : 0.;
+        totalEmissiveRadiance += vec3(1., .055, .035) * (gLit.r * uTail + gLit.g * uStop * .8) * (1. - on) + ambra * 9. * on;
+      }`);
   };
   m.customProgramCacheKey = () => 'skin' + arches; return m;
 }
@@ -274,7 +285,7 @@ for (const [x, y, k] of [[1, 0.693, 0], [-1, 0.80, NU]]) {
   r.position.set(p[0] + x * 0.004, y, 0); r.rotation.z = -x * (Math.PI / 2 - (x > 0 ? 0.42 : -0.05)); body.add(r);
 }
 // maniglie, specchietti, terminali di scarico
-const exhaustTips = [];
+const exhaustTips = [], side = [];     // side: frecce negli specchietti, sinistra e destra
 for (const s of [1, -1]) {
   for (const x of [-0.17, -1.13]) {
     const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.016, 0.17, 6, 12), M.paint); m.rotation.z = Math.PI / 2; m.scale.z = 0.9;
@@ -289,7 +300,7 @@ for (const s of [1, -1]) {
   const m = new THREE.Mesh(g, M.paint); m.position.set(0.60, 1.035, s * 0.945); body.add(m);
   const low = m.clone(); low.material = M.gloss; low.scale.set(0.97, 0.5, 0.97); low.position.y -= 0.036; body.add(low);
   box(0.05, 0.035, 0.22, M.gloss, 0.60, 0.985, s * 0.83, body);
-  box(0.012, 0.007, 0.13, M.indicator, 0.642, 1.012, s * 0.95, body);
+  side[s > 0 ? 1 : 0] = M.indicator.clone(); box(0.012, 0.007, 0.13, side[s > 0 ? 1 : 0], 0.642, 1.012, s * 0.95, body);
   // terminali trapezoidali
   const t = new THREE.Shape(); t.moveTo(-0.095, 0.03); t.lineTo(0.095, 0.03); t.lineTo(0.075, -0.028); t.lineTo(-0.08, -0.028); t.closePath();
   const hole = new THREE.Path(); hole.moveTo(-0.08, 0.019); hole.lineTo(0.08, 0.019); hole.lineTo(0.064, -0.018); hole.lineTo(-0.068, -0.018); hole.closePath(); t.holes.push(hole);
@@ -348,14 +359,26 @@ const WHITE = [[0, 'rgba(255,255,255,.95)'], [.25, 'rgba(225,238,255,.5)'], [1, 
 const front = [1, -1].map(s => glow(WHITE, 2.10, 0.70, s * 0.70, 1.0));
 const stops = [...[1, -1].map(s => glow(RED, -2.12, 0.88, s * 0.70, 1.5)), glow(RED, -1.95, 1.34, 0, 0.8)];
 
+// frecce: una fila di piccoli bagliori lungo la striscia, accesi uno dopo l'altro verso l'esterno, e uno davanti
+const AMBER = [[0, 'rgba(255,158,24,1)'], [.35, 'rgba(255,130,0,.75)'], [1, 'rgba(255,121,0,0)']];
+const amber = [-1, 1].map(s => [0, 1, 2, 3, 4, 5, 6].map(i => { const q = i / 6, g = glow(AMBER, -2.12 + 0.36 * q * q, 0.857 + 0.024 * q, s * (0.55 + 0.33 * q), 0.38); g.material.opacity = 0.6; g.renderOrder = 10; g.userData.at = 0.05 + q * 0.9; return g; }));
+const amberF = [-1, 1].map(s => { const g = glow(AMBER, 2.02, 0.72, s * 0.76, 0.6); g.renderOrder = 10; return g; });
+// un lampeggio: la striscia scorre dall'interno verso l'esterno, resta accesa e si spegne tutta insieme (86 al minuto)
+const LAMPO = 0.70, SCORRE = 0.24, ACCESA = 0.42;
 const FOV = 18, DIST = LATO / PX_M / 2 / Math.tan(FOV * Math.PI / 360), camera = new THREE.PerspectiveCamera(FOV, 1, 5, 120), RAD = Math.PI / 180;
-let key = '', lean = 0;
+let key = '', lean = 0, verso = 0, fase = 0;
 return {
   canvas: renderer.domElement,
+  // freccia = -1 sinistra, 1 destra, 0 niente
   // giro = direzione rispetto all'alto dello schermo (gradi, orario); inclina = inclinazione della mappa
-  disegna({ giro, inclina, notte, frena, spinge, v = 0, dt = 0 }) {
+  disegna({ giro, inclina, notte, frena, spinge, freccia = 0, v = 0, dt = 0 }) {
     lean += ((frena ? -0.045 : spinge ? 0.03 : 0) - lean) * (1 - Math.exp(-dt / 0.15));
-    const k = [giro.toFixed(1), inclina.toFixed(1), notte, frena, lean.toFixed(3)].join();
+    // il lampeggio iniziato si finisce sempre, poi si cambia lato o si smette
+    fase += dt;
+    if (!verso || fase >= LAMPO) { fase = verso ? fase % LAMPO : 0; if (verso !== freccia) fase = 0; verso = freccia; }
+    const luce = !verso || fase >= ACCESA ? 0 : Math.max(0.05, Math.min(1, fase / SCORRE));
+    turn.set(verso < 0 ? luce : 0, verso > 0 ? luce : 0);
+    const k = [giro.toFixed(1), inclina.toFixed(1), notte, frena, lean.toFixed(3), verso, luce.toFixed(2)].join();
     if (k === key) return false;              // niente di nuovo: non si spreca batteria
     key = k;
     car.rotation.y = -giro * RAD; body.rotation.z = lean;
@@ -366,6 +389,7 @@ return {
     beam.visible = notte; front.forEach(s => s.visible = notte); stops.forEach(s => s.visible = frena);
     M.led.emissiveIntensity = notte ? 10 : 5; M.lens.emissiveIntensity = notte ? 6 : 2.5;
     M.tailLed.emissiveIntensity = frena ? 9 : notte ? 4 : 1.7; M.brakeLed.emissiveIntensity = frena ? 14 : 0;
+    [turn.x, turn.y].forEach((t, i) => { side[i].emissiveIntensity = t ? 6 : 0; amberF[i].visible = t > 0; amber[i].forEach(g => g.visible = t >= g.userData.at); });
     renderer.render(scene, camera); return true;
   },
   chiudi() { renderer.dispose(); renderer.forceContextLoss(); },
