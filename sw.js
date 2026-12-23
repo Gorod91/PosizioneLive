@@ -3,7 +3,7 @@
 // Resta una copia in cache, usata solo offline. Mappe, strade e traffico (altri siti) non passano di qui;
 // nemmeno i riquadri delle strade pubblicati con l'app (cartella strade/), che l'app salva già in IndexedDB.
 const CACHE = 'navigatore-v1';
-const SHELL = ['./', 'index.html', 'auto3d.js', 'suoni.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png'];
+const SHELL = ['./', 'index.html', 'auto3d.js', 'lib/three-0.170.0.module.min.js', 'suoni.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}).then(() => self.skipWaiting()));

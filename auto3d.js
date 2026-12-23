@@ -1,7 +1,7 @@
 // Le auto di Francesco (Golf 7.5 blu e Nissan Juke grigia, stilizzate e senza marchi) come segnaposto del navigatore.
 // Si disegna con Three.js in un riquadro trasparente suo, sopra la mappa: index.html chiama disegna() e, se qui
 // qualcosa non va (niente rete o WebGL), resta la freccia. Prototipo: file del progetto auto3d/auto_3d.html.
-import * as THREE from 'https://unpkg.com/three@0.170.0/build/three.module.min.js';
+import * as THREE from './lib/three-0.170.0.module.min.js';      // nel sito, non su unpkg: così resta anche senza rete
 
 export const LATO = 320, PX_M = 22;      // lato del riquadro (px) e pixel per metro dell'auto: misura sempre uguale
 
@@ -458,7 +458,7 @@ const amberF = [-1, 1].map(s => { const g = glow(AMBER, juke ? 1.95 : 2.02, juke
 // La Juke non ha la freccia dinamica: si accende tutta insieme.
 const LAMPO = 0.80, SCORRE = 0.20, ACCESA = 0.40;
 const FOV = 18, DIST = LATO / PX_M / 2 / Math.tan(FOV * Math.PI / 360), camera = new THREE.PerspectiveCamera(FOV, 1, 5, 120), RAD = Math.PI / 180;
-let key = '', lean = 0, verso = 0, fase = 0;
+let key = '', eta = 0, lean = 0, verso = 0, fase = 0;
 return {
   canvas: renderer.domElement,
   // freccia = -1 sinistra, 1 destra, 0 niente
@@ -471,8 +471,9 @@ return {
     const luce = !verso || fase >= ACCESA ? 0 : juke ? 1.2 : Math.max(0.05, Math.min(1, fase / SCORRE));
     turn.set(verso < 0 ? luce : 0, verso > 0 ? luce : 0);
     const k = [giro.toFixed(1), inclina.toFixed(1), notte, frena, lean.toFixed(3), verso, luce.toFixed(2)].join();
-    if (k === key) return false;              // niente di nuovo: non si spreca batteria
-    key = k;
+    // niente di nuovo: non si spreca batteria. Una volta al secondo si ridisegna comunque, perché iOS può svuotare il riquadro
+    eta += dt; if (k === key && eta < 1) return false;
+    key = k; eta = 0;
     car.rotation.y = -giro * RAD; body.rotation.z = lean;
     for (const w of wheels) w.w.userData.spin.rotation.z -= v * dt / WR;
     const p = inclina * RAD; camera.position.set(-Math.sin(p) * DIST, Math.cos(p) * DIST, 0); camera.up.set(Math.cos(p), Math.sin(p), 0); camera.lookAt(0, 0, 0);
@@ -484,6 +485,7 @@ return {
     [turn.x, turn.y].forEach((t, i) => { side[i].emissiveIntensity = t ? 6 : 0; amberF[i].visible = t > 0; amber[i].forEach(g => g.visible = t > 0 && t >= g.userData.at); });
     renderer.render(scene, camera); return true;
   },
+  rifai() { key = ''; },
   chiudi() { renderer.dispose(); renderer.forceContextLoss(); },
 };
 }
