@@ -1,0 +1,13 @@
+{
+ "_nota": "Autovelox fissi che in OpenStreetMap mancano, aggiunti a mano da fonti ufficiali. Ognuno vale solo finché OSM non ne ha uno entro 'raggio' metri: a quel punto si usa quello di OSM. Senza 'limite' vale quello della strada in OSM. Controlla tutti e due i sensi di marcia, salvo strade a senso unico.",
+ "autovelox": [
+  {
+   "nome": "Montichiari Fascia d'Oro, SPBS236 Goitese km 47+841, verso Brescia e verso Mantova",
+   "lat": 45.43856,
+   "lon": 10.34864,
+   "raggio": 800,
+   "fonte": "Provincia di Brescia, Rilevatori fissi di velocità: https://www.provincia.brescia.it/area_letturaDocumento/7534/pagsistema.html (tarature del 23/07/2025, matricole 684 e 685)",
+   "precisione": "Punto stimato dal chilometro, errore possibile di circa 300 m. Il limite scritto nell'ordinanza 122/2022 è 90, i cartelli in OSM dicono 70 fino a poco dopo questo punto."
+  }
+ ]
+}
