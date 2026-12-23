@@ -5,6 +5,8 @@ Prende i nodi highway=speed_camera e gli apparecchi (ruolo "device") delle relaz
 velocità (maxspeed) o velocità media (average_speed, Tutor). Le telecamere dei semafori sono escluse.
 Ogni punto viene appoggiato alla strada che controlla, così l'app può capire se è davvero sul tuo percorso.
 
+Quelli che in OSM mancano si aggiungono a mano in strumenti/autovelox_manuali.json.
+
 Solo l'Italia: in Svizzera, Germania e Francia le app che avvisano degli autovelox sono vietate.
 
 Uso: autovelox.py estratto.osm.pbf italy.poly uscita.json [rapporto.md area1.poly,area2.poly,...]
@@ -14,7 +16,7 @@ Uscita: {"creato": ms, "v": [[lat, lon, direzione, verso, limite, tipo], ...]}
   verso      1 = controlla solo chi va in quella direzione, 0 = non si sa o tutte e due
   limite     km/h (0 = non scritto)      tipo  0 = autovelox, 1 = Tutor (velocità media)
 """
-import json, math, re, sys, time
+import json, math, os, re, sys, time
 from collections import Counter, defaultdict
 
 import osmium
@@ -24,6 +26,7 @@ from shapely.prepared import prep
 from costruisci_strade import ALL, read_poly
 
 SPEED = {'maxspeed': 0, 'average_speed': 1}
+MANUALI = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'autovelox_manuali.json')
 MAX_D = 60       # m: oltre, la strada controllata non si sa
 KY = 111195.0
 CELL = .002      # gradi: griglia per cercare i tratti di strada vicini
@@ -130,6 +133,13 @@ def main(pbf, poly, uscita, rapporto=None, aree=''):
             continue                      # solo semaforo, altezza, distanza...
         if italia.contains(Point(c[1], c[0])):
             cams[i] = c
+    for k, m in enumerate(json.load(open(MANUALI, encoding='utf-8'))['autovelox']):
+        p = (m['lat'], m['lon'])
+        if any(math.hypot(*metri(p, c)) < m['raggio'] for i, c in cams.items() if i > 0):
+            print('a mano: ora in OSM c\'è, uso quello:', m['nome'])
+            continue
+        cams[-1 - k] = (*p, {'maxspeed': str(m.get('limite', ''))}, time.gmtime().tm_year)
+        print('a mano: aggiunto', m['nome'])
     seg = tratti(pbf, {x for c in cams.values() for x in intorno(c)})
 
     righe, conta, anni = [], Counter(), Counter()
