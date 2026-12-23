@@ -1142,6 +1142,34 @@ function roadWidthExpr(cls) {
   ZS.forEach((z, i) => out.push(z, ['match', cls, ...Object.keys(ws).flatMap(c => [c, +ws[c][i].toFixed(2)]), +ws.minor[i].toFixed(2)]));
   return out;
 }
+// ---- strade private o chiuse a tutti ----
+// Nei riquadri della mappa le strade con access=private|no su OpenStreetMap hanno access = 'no' (le due cose non si
+// distinguono); il percorso le evita già (vedi ACC). Qui si vedono: fondo spento e tratteggio al centro, colori che non
+// si confondono con traffico e velocità. Vie minori e accessi hanno livelli loro, SOTTO le strade pubbliche dello stile,
+// così agli incroci non le coprono; ponti, gallerie e strade grandi (rare) prendono solo il colore.
+const PRIV = ['==', ['get', 'access'], 'no'];
+const PRIV_COL = {light: {road: '#d3c6cf', dash: '#a88fa1'}, dark: {road: '#4a4350', dash: '#94869c'}};
+const ROAD_FILL = L => L['source-layer'] === 'transportation' && L.type === 'line' &&
+  !/^priv-|casing|rail|path|pedestrian|ferry|aerialway|pier|subtle|hatching|dashline/.test(L.id);
+const privColor = c => ['case', PRIV, PRIV_COL[styleNow === 'dark' ? 'dark' : 'light'].road, c];
+function privateRoads() {
+  const col = PRIV_COL[styleNow === 'dark' ? 'dark' : 'light'], roads = map.getStyle().layers.filter(ROAD_FILL);
+  const minor = roads.filter(L => /^(road_service_track|road_minor|highway_minor)$/.test(L.id));
+  // sotto la prima strada pubblica disegnata a terra (le gallerie vengono prima)
+  const before = (roads.find(L => !/^tunnel/.test(L.id)) || {}).id;
+  for (const L of roads) if (!minor.includes(L)) {
+    const c = map.getPaintProperty(L.id, 'line-color');
+    if (typeof c === 'string') map.setPaintProperty(L.id, 'line-color', privColor(c));
+  }
+  const add = (L, id, paint, layout) => map.addLayer({id, type: 'line', source: L.source, 'source-layer': L['source-layer'],
+    minzoom: L.minzoom || 0, filter: ['all', L.filter, PRIV], layout: {'line-join': 'round', ...layout}, paint}, before);
+  for (const L of minor) add(L, 'priv-' + L.id, {'line-color': col.road, 'line-width': L.paint['line-width']}, {'line-cap': 'round'});
+  for (const L of minor) {
+    const w = ['interpolate', ['linear'], ['zoom'], ...[13, 14, 15, 16, 17, 18, 20].flatMap(z => [z, (evalZoomW(L.paint['line-width'], z) || 0) * .3])];
+    add(L, 'priv-dash-' + L.id, {'line-color': col.dash, 'line-width': w, 'line-dasharray': [2.5, 2]}, {'line-cap': 'butt'});
+    map.setFilter(L.id, ['all', L.filter, ['!', PRIV]]);
+  }
+}
 function setTrafficLayer() {
   // non isStyleLoaded(): dentro style.load è falso (le sorgenti dell'app appena aggiunte stanno ancora caricando) e il traffico non compariva mai all'avvio
   if (!map || !map.getLayer('route-casing')) return;
@@ -1262,6 +1290,7 @@ function initMap() {
         else if (sl === 'transportation' && L.type === 'line' && /minor|service|street|track|path/.test(L.id) && !/casing|rail|path|track/.test(L.id)) set(L.id, 'line-color', '#ffffff');
       }
     } catch (_) {}
+    try { privateRoads(); } catch (_) {}
     map.addSource('acc', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
     map.addLayer({id:'acc', type:'fill', source:'acc', paint:{'fill-color':'#0a5cff','fill-opacity':.13}});
     map.addSource('route', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
@@ -2128,9 +2157,9 @@ function applySpeedBase() {
   const kmh = ['case', ['==', ['get', 'ramp'], 1], 50, ['match', ['get', 'class'], 'motorway', 110, 'trunk', 80, 'primary', 50,
     'secondary', 45, 'tertiary', 40, 'minor', 30, 'service', 15, 'track', 15, 30]];
   for (const L of map.getStyle().layers) {
-    if (L['source-layer'] !== 'transportation' || L.type !== 'line' || /casing|rail|path|pedestrian|ferry|aerialway|pier|subtle|hatching|dashline/.test(L.id)) continue;
+    if (!ROAD_FILL(L)) continue;
     if (!baseRoadColor.has(L.id)) baseRoadColor.set(L.id, map.getPaintProperty(L.id, 'line-color'));
-    try { map.setPaintProperty(L.id, 'line-color', speedOn ? SPEED_COLOR(kmh, pal) : baseRoadColor.get(L.id)); } catch (_) {}
+    try { map.setPaintProperty(L.id, 'line-color', speedOn ? privColor(SPEED_COLOR(kmh, pal)) : baseRoadColor.get(L.id)); } catch (_) {}
   }
 }
 const SPEED_LV = [[13, 'L'], [10.5, 'M'], [8.5, 'P'], [6.5, 'T']];
