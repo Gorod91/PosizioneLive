@@ -233,7 +233,7 @@ body.hailon #wxnow{display:none!important}
   #side.k3 #lanes{margin-top:2px}#side.k3 #lanes svg{max-height:36px}}
 #wxleg{padding:0 16px 14px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;opacity:.85}
 #wxleg span{display:flex;align-items:center;gap:6px}
-#wxleg i{width:18px;height:6px;border-radius:3px;box-shadow:0 0 0 1.5px #1a1e24}
+#wxleg i{width:11px;height:11px;border-radius:50%;box-shadow:0 0 0 1.5px #1a1e24}
 /* in guida: autovelox fisso o Tutor in arrivo; #avviso: coda, incidente, lavori, strada chiusa, richiamo, strada più veloce */
 :is(#velox,#avviso){position:fixed;left:12px;bottom:calc(var(--hudh,90px) + 44px + env(safe-area-inset-bottom));display:none;grid-template-columns:auto 1fr;column-gap:11px;align-items:center;padding:7px 18px 7px 9px;border-radius:20px;
   background:var(--panel);box-shadow:0 5px 16px rgba(0,0,0,.4);border:3px solid #ff9500;font-size:20px;z-index:3;max-width:calc(100vw - 24px)}
@@ -4044,7 +4044,7 @@ setInterval(checkShortcut, 15000);
 // all'ora in cui ci passerai. In Italia del nord e centro Europa usa ICON-D2 del servizio meteo tedesco, l'unico che
 // prevede la GRANDINE (codici 96/99; altrove si vede solo "temporale"). Grandine: avviso grande e a voce prima di partire
 // e in guida (anche a 5 km), tasto Evita (A* la paga come una ZTL) e, da fermo, l'orario di partenza che la evita.
-// Gelicidio, neve, temporale, nebbia e pioggia (anche debole, scelta di Francesco): tratti colorati sul percorso, a voce a ~2 km.
+// Gelicidio, neve, temporale, nebbia e pioggia (anche debole, scelta di Francesco): icona sul percorso dove comincia, tenda 3D, etichetta e a voce a ~2 km.
 let wxMapOn = store.get('wxMap', true), wxRouteOn = store.get('wxRoute', true);
 const WX_EVERY = 10 * 60000, HAIL_PEN = 1800, HAIL_R = 3500;
 const WX = {
@@ -4449,12 +4449,8 @@ function addWxLayers() {
   if (!map.getLayer('wx3d')) map.addLayer(wx3dLayer(), 'route-casing');   // sotto il percorso: la tua strada resta sopra la tenda
   map.addSource('wx', {type: 'geojson', data: {type: 'FeatureCollection', features: []},
     attribution: '<a href="https://open-meteo.com/" target="_blank">Meteo Open-Meteo</a>'});
-  // striscia colorata al centro del percorso (col bordo scuro) dove è previsto brutto tempo, e l'icona all'inizio
-  map.addLayer({id: 'wx-case', type: 'line', source: 'wx', filter: ['==', ['geometry-type'], 'LineString'], layout: {'line-cap': 'round', 'line-join': 'round'},
-    paint: {'line-color': '#1a1e24', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 17, 8]}}, 'arrow-casing');
-  map.addLayer({id: 'wx-line', type: 'line', source: 'wx', filter: ['==', ['geometry-type'], 'LineString'], layout: {'line-cap': 'round', 'line-join': 'round'},
-    paint: {'line-color': ['get', 'c'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.6, 17, 5]}}, 'arrow-casing');
-  map.addLayer({id: 'wx-icon', type: 'symbol', source: 'wx', filter: ['==', ['geometry-type'], 'Point'],
+  // solo l'icona dove comincia il brutto tempo: la linea del percorso resta tutta blu (la striscia colorata al centro la faceva sembrare più sottile)
+  map.addLayer({id: 'wx-icon', type: 'symbol', source: 'wx',
     layout: {'icon-image': ['concat', 'wx-', ['get', 'k']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 8, .8, 15, 1.1], 'icon-allow-overlap': true,
              'symbol-sort-key': ['get', 'o']}});
   drawWx();
@@ -4464,8 +4460,6 @@ function drawWx() {
   const f = [];
   if (nav && nav.wx && wxRouteOn) nav.wx.spans.forEach((x, i) => {
     if (x.s1 < nav.s) return;
-    const w = WX[x.kind], line = routeSlice(Math.max(x.s0, nav.s), x.s1).map(p => [p[1], p[0]]);
-    if (line.length > 1) f.push({type: 'Feature', properties: {c: w.c}, geometry: {type: 'LineString', coordinates: line}});
     if (x.s0 > nav.s + 150) {   // icona solo dove il brutto tempo comincia più avanti (non sotto la freccia)
       const q = pointAt(x.s0).p;
       f.push({type: 'Feature', properties: {k: x.kind, o: x.kind === 'hail' ? 999 : i}, geometry: {type: 'Point', coordinates: [q[1], q[0]]}});
