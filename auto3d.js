@@ -353,10 +353,12 @@ const beam = floor(4.9, 6.2, tex(256, 256, x => {
     x.restore();
   }
 }), 2.02 + 2.45, 0.012, -1);
+beam.material.opacity = 0.7;                     // fascio e bagliore attenuati: a piena forza erano troppo
 // bagliori attorno alle luci
 const glow = (stops, x, y, z, k) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(128, 128, radial(stops)), transparent: true, depthWrite: false, toneMapped: false })); s.position.set(x, y, z); s.scale.setScalar(k); s.renderOrder = 9; body.add(s); return s; };
 const WHITE = [[0, 'rgba(255,255,255,.95)'], [.25, 'rgba(225,238,255,.5)'], [1, 'rgba(200,225,255,0)']], RED = [[0, 'rgba(255,90,70,.95)'], [.3, 'rgba(255,25,15,.55)'], [1, 'rgba(255,0,0,0)']];
-const front = [1, -1].map(s => glow(WHITE, 2.10, 0.70, s * 0.70, 1.0));
+const front = [1, -1].map(s => glow(WHITE, 2.10, 0.70, s * 0.70, 0.85));
+front.forEach(s => { s.material.opacity = 0.75; });
 const stops = [...[1, -1].map(s => glow(RED, -2.12, 0.88, s * 0.70, 1.5)), glow(RED, -1.95, 1.34, 0, 0.8)];
 
 // frecce: una fila di piccoli bagliori lungo la striscia, accesi uno dopo l'altro verso l'esterno, e uno davanti
@@ -388,7 +390,7 @@ return {
     hemi.intensity = notte ? 0.7 : 1.2; sun.intensity = notte ? 0.8 : 2.2; scene.environmentIntensity = notte ? 0.45 : 0.6;
     shade.scale.set(notte ? 1 : .92, notte ? 1 : .8, 1); shade.material.opacity = notte ? 1 : .6;   // di giorno solo un filo d'ombra
     beam.visible = notte; front.forEach(s => s.visible = notte); stops.forEach(s => s.visible = frena);
-    M.led.emissiveIntensity = notte ? 10 : 5; M.lens.emissiveIntensity = notte ? 6 : 2.5;
+    M.led.emissiveIntensity = notte ? 7.5 : 5; M.lens.emissiveIntensity = notte ? 4.5 : 2.5;
     M.tailLed.emissiveIntensity = frena ? 9 : notte ? 4 : 1.7; M.brakeLed.emissiveIntensity = frena ? 14 : 0;
     [turn.x, turn.y].forEach((t, i) => { side[i].emissiveIntensity = t ? 6 : 0; amberF[i].visible = t > 0; amber[i].forEach(g => g.visible = t >= g.userData.at); });
     renderer.render(scene, camera); return true;
