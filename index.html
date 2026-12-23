@@ -421,6 +421,7 @@ body.nav .favmk{display:none}
 /* ---- suoni degli avvisi ---- */
 #sbody .grp h3{display:flex;align-items:center;justify-content:space-between;opacity:1}
 #sbody .grp h3 span{opacity:.55}
+#sultimo{margin:0 7px 10px;font-size:15px;opacity:.65}
 #sbody .row{min-height:56px}
 #sbody .row .play{display:grid;place-items:center;flex:none;width:44px;height:44px;min-height:44px;padding:0;border-radius:50%}
 #sbody .row .play svg{width:22px;height:22px;fill:currentColor}
@@ -834,6 +835,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
 
 <div id="suoni" role="dialog" aria-label="Suoni degli avvisi">
   <div id="shead"><h2>Suoni</h2><button id="sdone">Fine</button></div>
+  <p class="note" id="sultimo"></p>
   <div id="sbody"></div>
 </div>
 
@@ -928,7 +930,7 @@ const audio = (() => {
   const HZ = 44100, pronti = new Map(), el = new Audio(); el.preload = 'auto';
   // le svolte nascono spente (si riaccendono nelle Impostazioni); 'svolteOff' = già spente una volta anche a chi aveva una sua scelta salvata
   if (!store.get('svolteOff', false)) { store.set('suoniOff', [...new Set([...store.get('suoniOff', []), 'destra', 'sinistra'])]); store.set('svolteOff', true); }
-  let off = new Set(store.get('suoniOff', [])), vol = store.get('suoniForza', 150), fine = 0, turno = 0, sbloccato = false;
+  let off = new Set(store.get('suoniOff', [])), vol = store.get('suoniForza', 150), fine = 0, turno = 0, libero = false, bloccato = null, zitto = '';   // libero: l'iPhone lascia suonare senza un tocco; bloccato: suono appena rifiutato, in attesa di un tocco
   function sessione() { try { if (navigator.audioSession) navigator.audioSession.type = avvisi === 'suoni' ? 'transient' : 'auto'; } catch (_) {} }
   // WAV stereo: in auto svolte dal loro lato, pioggia e tuoni tutto intorno
   function wav(buf) {
@@ -958,17 +960,31 @@ const audio = (() => {
       const url = await prepara(id), resto = quando - performance.now();
       if (resto > 0) await new Promise(r => setTimeout(r, resto));
       if (prova && mio !== turno) return;
-      sessione(); el.src = url; sbloccato = true; await el.play();
-    } catch (_) {}
+      sessione(); el.src = url; await el.play();
+      libero = true; bloccato = null;
+      if (!prova) store.set('suonoUltimo', {id, at: Date.now(), ok: true});
+    } catch (e) {
+      if (prova || !e || e.name === 'AbortError') return;      // interrotto da un altro suono: non è un blocco
+      store.set('suonoUltimo', {id, at: Date.now(), ok: false});
+      if (e.name !== 'NotAllowedError') return;
+      // pagina appena ricaricata (aggiornamento in guida) e mai toccata: parte al primo tocco
+      libero = false; fine = 0; bloccato = {id, at: Date.now()};
+      toast('Tocca lo schermo per sentire i suoni', 6000);
+    }
   }
   return {
     suona, sessione,
-    // da chiamare dentro un tocco: un attimo di silenzio, e da lì in poi l'elemento può suonare da solo
+    // a ogni tocco finché non riesce (il primo può essere un trascinamento, che per l'iPhone non vale): suona l'avviso
+    // rimasto bloccato se è recente, altrimenti un attimo di silenzio; da lì in poi l'elemento può suonare da solo
     sblocca() {
-      if (avvisi !== 'suoni' || typeof Suoni === 'undefined') return;
-      if (!sbloccato) { sbloccato = true; sessione(); const z = new Float32Array(HZ / 20); el.src = wav({getChannelData: () => z}); el.play().catch(() => { sbloccato = false; }); }
-      preparaTutti();
+      if (avvisi !== 'suoni' || typeof Suoni === 'undefined' || libero || !el.paused) return;
+      const b = bloccato; bloccato = null;
+      if (b && Date.now() - b.at < 15000) { suona(b.id); return; }
+      sessione(); el.src = zitto = zitto || wav({getChannelData: () => new Float32Array(HZ / 20)});
+      el.play().then(() => { libero = true; preparaTutti(); }, () => {});
     },
+    // tornati dallo sfondo: il permesso potrebbe non valere più, si rinnova al prossimo tocco
+    rinnova() { libero = false; },
     acceso: id => !off.has(id === 'richiamosx' ? 'richiamo' : id),
     accendi(ids, on) { for (const id of ids) on ? off.delete(id) : off.add(id); store.set('suoniOff', [...off]); },
     get vol() { return vol; },
@@ -6021,6 +6037,9 @@ function renderSuoni() {
   const grp = ([f, L], i) => `<div class="grp"><h3><span>${f}</span><input class="sw" type="checkbox" id="sf-${i}" data-f="${i}" aria-label="Tutti i suoni: ${f}" ${L.some(x => audio.acceso(x[0])) ? 'checked' : ''}></h3><div class="card">`
     + L.map(([id, n, d]) => `<div class="row"><button class="play" data-p="${id}" aria-label="Ascolta: ${n}">${PLAY}</button><label class="t" for="s-${id}"><b>${n}</b>${d ? `<small>${d}</small>` : ''}</label><input class="sw" type="checkbox" id="s-${id}" data-s="${id}" ${audio.acceso(id) ? 'checked' : ''}></div>`).join('') + '</div></div>';
   const G = SUONI.map(grp);
+  // per capire se in guida i suoni partono davvero
+  const u = store.get('suonoUltimo', null), un = u && (SUONI.flatMap(x => x[1]).find(x => x[0] === (u.id === 'richiamosx' ? 'richiamo' : u.id)) || [])[1];
+  $('sultimo').textContent = un ? `Ultimo suono in guida: ${un}, ${new Date(u.at).toLocaleString('it-IT', {weekday: 'short', hour: '2-digit', minute: '2-digit'})}${u.ok ? '' : ' (bloccato dal telefono)'}` : 'Nessun suono in guida finora';
   $('sbody').innerHTML = `<div class="grp">${G[0]}${G[1]}${G[3]}</div><div class="grp">${G[4]}${G[2]}</div>`;
 }
 function openPrefs() { renderPrefs(); $('prefs').classList.add('open'); }
@@ -6176,8 +6195,9 @@ function unlockByTouch() {
   removeEventListener('touchend', unlockByTouch, true); removeEventListener('click', unlockByTouch, true);
   askOrient(); keepAwake();
   if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
-  audio.sblocca();
 }
+for (const t of ['touchend', 'click']) addEventListener(t, () => audio.sblocca(), {capture: true, passive: true});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') audio.rinnova(); });
 addEventListener('touchend', unlockByTouch, true); addEventListener('click', unlockByTouch, true);
 function boot() {
   if (booted) return; booted = true;
