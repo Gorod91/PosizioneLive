@@ -2443,12 +2443,21 @@ async function speedTile(k) {
   speedTiles.set(k, out);
   while (speedTiles.size > 16) speedTiles.delete(speedTiles.keys().next().value);
 }
-// segmenti del traffico TomTom già scaricati per lo schermo, in una griglia di ~55 m: [[a, b, rotta, km/h o -1 se chiusa]]
-function speedTraffic() {
+// entro quanti metri una linea TomTom vale per una strada: con la mappa lontana almeno un pixel, perché lì le linee di TomTom sono semplificate
+function trafMaxD() {
+  const z = map.getZoom();
+  return z >= 13 ? 20 : Math.max(35, 40075016 * Math.cos(map.getCenter().lat * D2R) / (512 * 2 ** z));
+}
+const trafKey = (la, lo) => la * 1e6 + lo;   // casella della griglia: numero, non testo (sono tante)
+// segmenti del traffico TomTom già scaricati per lo schermo, in una griglia: N caselle per grado (~55 m da vicino, più larghe
+// da lontano, sempre almeno maxD). Ogni segmento va solo nelle caselle che attraversa: con la mappa lontana è lungo chilometri
+// e riempire tutto il rettangolo che lo contiene faceva milioni di caselle, cioè l'app chiusa da iOS per troppa memoria.
+// Caselle: [[a, b, rotta, km/h o -1 se chiusa]]
+function speedTraffic(N) {
   if (!ttKey || !map.getSource('trafspeed')) return null;
   let fs; try { fs = map.querySourceFeatures('trafspeed', {sourceLayer: 'Traffic flow'}); } catch (_) { return null; }
   if (!fs.length) return null;
-  const grid = new Map(), add = (k, s) => { let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(s); };
+  const grid = new Map(), add = (k, s) => { const c = grid.get(k); if (c) c.push(s); else grid.set(k, [s]); };
   for (const F of fs) {
     const g = F.geometry, p = F.properties || {};
     const kmh = p.road_closure ? -1 : Number(p.traffic_level);
@@ -2456,8 +2465,12 @@ function speedTraffic() {
     for (const line of g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [])
       for (let i = 1; i < line.length; i++) {
         const a = [line[i-1][1], line[i-1][0]], b = [line[i][1], line[i][0]], s = [a, b, bearing(a, b), kmh];
-        for (let la = Math.floor(Math.min(a[0], b[0]) * 2000); la <= Math.floor(Math.max(a[0], b[0]) * 2000); la++)
-          for (let lo = Math.floor(Math.min(a[1], b[1]) * 2000); lo <= Math.floor(Math.max(a[1], b[1]) * 2000); lo++) add(la + '_' + lo, s);
+        const [p0, p1] = a[0] <= b[0] ? [a, b] : [b, a], y0 = p0[0] * N, y1 = p1[0] * N, x0 = p0[1] * N, x1 = p1[1] * N;
+        const xAt = y => y1 > y0 ? x0 + (x1 - x0) * Math.max(0, Math.min(1, (y - y0) / (y1 - y0))) : x0;
+        for (let la = Math.floor(y0); la <= Math.floor(y1); la++) {   // riga per riga, da dove il segmento entra a dove esce
+          const u = y1 > y0 ? xAt(la) : x0, w = y1 > y0 ? xAt(la + 1) : x1;
+          for (let lo = Math.floor(Math.min(u, w)); lo <= Math.floor(Math.max(u, w)); lo++) add(trafKey(la, lo), s);
+        }
       }
   }
   return grid;
@@ -2465,14 +2478,14 @@ function speedTraffic() {
 // v = stima in km/h, r = velocità attuale / stima, t = 0 senza traffico, 1 con, 2 chiusa
 function speedGeo() {
   const f = [], seen = new Set();   // una strada che tocca più riquadri sta in ognuno: si disegna una volta
-  const tg = map && speedOn ? speedTraffic() : null, maxD = map && map.getZoom() >= 13 ? 20 : 35;
+  const maxD = map ? trafMaxD() : 35, N = 2000 * 35 / Math.max(35, maxD), tg = map && speedOn && speedKeys ? speedTraffic(N) : null;
   // velocità del traffico per un tratto di strada OSM: la linea TomTom più vicina con la stessa direzione (nei due
   // sensi: le due carreggiate di TomTom stanno ai lati della strada; vince la più lenta, cioè chi è in coda)
   const live = (p, q) => {
     const m = [(p[1] + q[1]) / 2, (p[0] + q[0]) / 2], h = bearing([p[1], p[0]], [q[1], q[0]]);
-    const ci = Math.floor(m[0] * 2000), cj = Math.floor(m[1] * 2000);
+    const ci = Math.floor(m[0] * N), cj = Math.floor(m[1] * N);
     let best = null, bd = maxD;
-    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const s of tg.get(i + '_' + j) || []) {
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const s of tg.get(trafKey(i, j)) || []) {
       const ad = Math.abs(angDiff(h, s[2])); if (Math.min(ad, 180 - ad) > 35) continue;
       const d = segDist(m, s[0], s[1]).d;
       if (d < bd - 3 || (d < bd + 3 && best && s[3] < best[3])) { bd = Math.min(bd, d); best = s; }
@@ -2503,7 +2516,11 @@ async function updateSpeed() {
   if (!map || !map.getSource('speed') || id === speedKeys) return;
   speedBusy = true;
   try {
-    await Promise.all(keys.map(k => speedTile(k).catch(() => {})));
+    // quattro alla volta: aperto, un riquadro grande occupa decine di MB, e da lontano ne servono fino a 12
+    for (let i = 0; i < keys.length; i += 4) {
+      await Promise.all(keys.slice(i, i + 4).map(k => speedTile(k).catch(() => {})));
+      if (speedAgain && speedKeysNow().join(',') !== id) return;   // intanto la mappa si è spostata: si riparte da lì
+    }
     speedKeys = id; map.getSource('speed')?.setData(speedGeo());
   } finally { speedBusy = false; if (speedAgain) { speedAgain = false; updateSpeed(); } }
 }
