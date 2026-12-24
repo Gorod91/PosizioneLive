@@ -400,11 +400,9 @@ body.nav .favmk{display:none}
 #statsintro .btns{display:flex;gap:12px;margin-top:12px}
 #statsintro .btns button{flex:1}
 .card .note{margin:0;padding:5px 16px 14px;font-size:14px;opacity:.55}
-#spdleg{padding:2px 16px 14px;font-size:13px}
-#spdleg i{display:block;height:9px;border-radius:5px;margin-top:6px;background:linear-gradient(90deg,#f0a8a3,#f8c493 19%,#f6e08c 38%,#c9e3a3 63%,#a2d3ab)}
-#spdleg i.live{background:linear-gradient(90deg,#d32f2f,#f57c00 19%,#f9c80e 38%,#8bc34a 63%,#2e8b3d)}
-#spdleg small{display:block;margin-top:4px;opacity:.6}
-#spdleg span{display:flex;justify-content:space-between;margin-top:5px;opacity:.6}
+#spdleg{padding:2px 16px 14px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px}
+#spdleg span{display:inline-flex;align-items:center;gap:6px;opacity:.75}
+#spdleg i{width:26px;height:9px;border-radius:5px;box-shadow:0 0 0 1px #0004}
 .row button+button{margin-left:-4px}
 /* ---- impostazioni ---- */
 #prefs,#trips,#allfavs,#suoni{position:fixed;inset:0;background:var(--bg);z-index:6;display:flex;flex-direction:column;transform:translateX(100%);visibility:hidden;transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s .28s;
@@ -796,8 +794,8 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
         <div id="autoseg" class="seg"><button data-auto="golf"><i style="background:#1b2f8c"></i>Golf</button><button data-auto="juke"><i style="background:#939ba0"></i>Juke</button></div>
         <div class="row" style="min-height:46px"><span class="t"><b>Rilievi in 3D</b><small>Quante volte l'altezza vera</small></span></div>
         <div id="rilseg" class="seg"><button data-x="0">Spenti</button><button data-x="1">1x</button><button data-x="2">2x</button><button data-x="3">3x</button></div>
-        <label class="row"><span class="t"><b>Colori per velocità</b><small>Dal rosso (lente) al verde (veloci), anche in guida</small></span><input id="spdmap" class="sw" type="checkbox"></label>
-        <div id="spdleg"><i class="live"></i><small>Colori vivi: traffico in tempo reale (serve la chiave TomTom)</small><i></i><small>Colori tenui: stima da limiti e tipo di strada</small><span><b>lenta</b><b>veloce</b></span></div>
+        <label class="row"><span class="t"><b>Strade per velocità</b><small>Più chiare le più veloci</small></span><input id="spdmap" class="sw" type="checkbox"></label>
+        <div id="spdleg"><span><i style="background:#fff"></i>veloce</span><span><i style="background:#b9bdc3"></i>principale</span><span><i style="background:#7c8087"></i>locale</span><span><i style="background:#d98f45"></i>rallentata</span><span><i style="background:#c2483f"></i>coda</span></div>
         <label class="row"><span class="t"><b>Pioggia e neve sulla mappa</b><small id="wxinfo">Adesso, da Open-Meteo</small></span><input id="wxmap" class="sw" type="checkbox"></label>
         <div id="wxmapleg"><i></i><span><b>debole</b><b>forte</b></span><span class="k"><em style="background:#cfe0ff"></em>neve<em style="background:#8c939c"></em>nebbia<em style="background:#e03ad8"></em>grandine</span></div>
         <label class="row"><span class="t"><b>Meteo sul percorso</b><small>Avviso grandine, neve e nebbia</small></span><input id="wxroute" class="sw" type="checkbox"></label>
@@ -1277,13 +1275,13 @@ maplibregl.Marker.prototype._updateOpacity = function () { this._element.style.o
 
 // ================= mappa =================
 function trafficTiles(kind = 'relative') { return [`https://api.tomtom.com/traffic/map/4/tile/flow/${kind}/{z}/{x}/{y}.pbf?key=${encodeURIComponent(ttKey)}`]; }
-// stessa scala dal rosso (lento) al verde (veloce) per la stima e per il traffico vero, in km/h:
-// colori vivi = traffico in tempo reale, colori tenui = stima (più chiari col tema chiaro, più spenti con lo scuro)
-const SPEED_STOPS = [10, 25, 40, 60, 90];
-const SPEED_PAL = {vivid: ['#d32f2f', '#f57c00', '#f9c80e', '#8bc34a', '#2e8b3d'],
-                   light: ['#f0a8a3', '#f8c493', '#f6e08c', '#c9e3a3', '#a2d3ab'],
-                   dark: ['#7d4643', '#8a6140', '#857845', '#5d7547', '#3e6a4b']};
-const SPEED_COLOR = (v, pal = 'vivid') => ['interpolate', ['linear'], v, ...SPEED_STOPS.flatMap((k, i) => [k, SPEED_PAL[pal][i]])];
+// Strade in grigio, tre gradini: più sono veloci più spiccano (scelta di Francesco, 24/12/2026: prima la scala dal rosso al
+// verde riempiva la mappa e il percorso rallentato, arancione, si confondeva con le strade vicine). Arancione e rosso
+// restano solo per il traffico: riga sottile e spenta sulle altre strade, viva e bordata di blu sul percorso.
+const ROAD_GRAY = {light: ['#ffffff', '#f3f0ea', '#d9d4ca'], dark: ['#e3e8ee', '#98a1ad', '#4d5560']};   // veloce, principale, locale
+const FAST_KMH = 62, MAIN_KMH = 43;   // velocità stimate (wayKmh) da cui una strada è veloce o principale
+const JAM_COL = {light: ['#d98f45', '#c2483f'], dark: ['#c07a3a', '#b8483f']};   // rallentata, in coda
+const JAM_SLOW = .7, JAM_STOP = .35;   // velocità attuale / stima, stesse soglie del percorso
 // Larghezza delle strade dello stile della mappa, per classe (motorway, trunk, …, minor, service, link), così i colori
 // coprono esattamente la strada originale invece di starci sopra come una linea in più. Le espressioni dello stile
 // (interpolate/step sullo zoom, già allargate ×2,1 in style.load) si campionano a vari zoom.
@@ -1362,20 +1360,20 @@ function setTrafficLayer() {
     // colori per velocità accesi: il traffico diventa la velocità vera (TomTom "absolute", traffic_level in km/h).
     // Le linee di TomTom hanno un disegno loro, spostato rispetto alle strade della mappa (si vedeva da vicino): non si
     // disegnano (livello invisibile, serve solo a far scaricare i riquadri), le loro velocità si agganciano alle strade
-    // OSM del livello 'speed' (speedTraffic), che le mostra in colori vivi dentro la strada originale.
+    // OSM del livello 'speed' (speedTraffic), e le code compaiono nel livello 'speed-jam'.
     map.addSource('trafspeed', {type: 'vector', tiles: trafficTiles('absolute'), minzoom: 0, maxzoom: 22});
     map.addLayer({id: 'trafspeed', type: 'line', source: 'trafspeed', 'source-layer': 'Traffic flow',
-      paint: {'line-width': 1, 'line-opacity': 0}}, speedBefore && map.getLayer(speedBefore) ? speedBefore : 'route-casing');
+      paint: {'line-width': 1, 'line-opacity': 0}}, speedBefore && map.getLayer(speedBefore) ? speedBefore : 'route-halo');
     trafDirty = true;
     return;
   }
+  const jam = JAM_COL[styleNow === 'dark' ? 'dark' : 'light'], lvl = ['to-number', ['get','traffic_level'], 1];
   map.addSource('traffic', {type:'vector', tiles: trafficTiles(), minzoom: 0, maxzoom: 22});
   map.addLayer({id:'traffic', type:'line', source:'traffic', 'source-layer':'Traffic flow',
-    filter: ['<', ['to-number', ['get','traffic_level'], 1], 0.85],
+    filter: ['<', lvl, JAM_SLOW],
     layout: {'line-join':'round','line-cap':'round'},
     paint: {'line-width': ['interpolate',['linear'],['zoom'],10,1.5,16,5],
-            'line-color': ['interpolate',['linear'],['to-number',['get','traffic_level'],1], 0,'#8b0000', .35,'#e6261f', .6,'#ff8c00', .85,'#ffc400'],
-            'line-opacity': .85}}, 'route-casing');
+            'line-color': ['step', lvl, jam[1], JAM_STOP, jam[0]]}}, 'route-halo');
 }
 // tema della mappa: chiaro, scuro o automatico (segue la modalità scura dell'iPhone)
 let theme = store.get('theme', 'auto');
@@ -1477,7 +1475,8 @@ function initMap() {
     map.addSource('acc', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
     map.addLayer({id:'acc', type:'fill', source:'acc', paint:{'fill-color':'#0a5cff','fill-opacity':.13}});
     map.addSource('route', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
-    // percorso colorato col traffico: blu scorrevole, arancione rallentato, rosso coda
+    // percorso sempre blu con un bordo bianco, così si riconosce anche in mezzo alle code; il traffico è una riga al centro:
+    // arancione rallentato, rosso coda
     // larghezza del percorso: px come sempre; davanti alle corsie (t > 0) scende fino a m metri × sc, dentro la corsia
     const routeW = (px, m) => { const at = z => z <= 10 ? px[0] : px[0] + (px[1] - px[0]) * Math.min(1, (z - 10) / 7);
       return ['interpolate',['linear'],['zoom'],...[10,14,16,17,18,19,20,22].flatMap(z => [z, ['case',['has','t'],
@@ -1486,17 +1485,17 @@ function initMap() {
     map.addSource('route-next', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
     map.addLayer({id:'next-casing', type:'line', source:'route-next', layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color':'#0640b8','line-width':routeW([4.5,13], 3.5)}});
     map.addLayer({id:'next-line', type:'line', source:'route-next', layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color':'#9cc1ff','line-width':routeW([2.7,9], 2.3)}});
-    map.addLayer({id:'route-casing', type:'line', source:'route', layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':['match',['get','c'],'h','#7d0e0e','s','#a85a00','#0640b8'],'line-width':routeW([5,16], 3.5)}});
-    map.addLayer({id:'route-line', type:'line', source:'route', layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':['match',['get','c'],'h','#e6261f','s','#ff9500','#3d8bff'],'line-width':routeW([3,11], 2.3)}});
     // "testa" del percorso: il pezzetto dalla freccia al prossimo punto della strada, ridisegnato a ogni fotogramma
     // così la linea si consuma in modo continuo dietro di te (il resto si aggiorna solo quando passi un punto)
     map.addSource('route-head', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
-    map.addLayer({id:'head-casing', type:'line', source:'route-head', layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':['match',['get','c'],'h','#7d0e0e','s','#a85a00','#0640b8'],'line-width':routeW([5,16], 3.5)}});
-    map.addLayer({id:'head-line', type:'line', source:'route-head', layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':['match',['get','c'],'h','#e6261f','s','#ff9500','#3d8bff'],'line-width':routeW([3,11], 2.3)}});
+    // un livello alla volta per tutti e due: così dove la testa tocca il resto il bordo dell'una non taglia il blu dell'altro
+    for (const [k, color, width, more] of [
+      ['-halo', '#ffffff', routeW([8,23], 4)],
+      ['-casing', '#0640b8', routeW([6,18], 3.5)],
+      ['-line', '#2f7dff', routeW([3.4,14], 2.5)],
+      ['-core', ['match',['get','c'],'h','#e6261f','#ff9500'], routeW([1.5,6.5], 1.1), {filter: ['in',['get','c'],['literal',['h','s']]]}],
+    ]) for (const [id, src] of [['route', 'route'], ['head', 'route-head']])
+      map.addLayer({id: id + k, type:'line', source: src, layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color': color, 'line-width': width}, ...more});
     // scorciatoia proposta: tratteggio verde sopra il percorso, finché l'avviso è aperto
     map.addSource('shortcut', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
     map.addLayer({id:'shortcut-casing', type:'line', source:'shortcut', layout:{'line-join':'round','line-cap':'round'},
@@ -1515,16 +1514,16 @@ function initMap() {
     map.addSource('lanes', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
     // dove la strada della mappa è troppo stretta per le corsie si allarga come una strada vera (raccordo a imbuto, stesso
     // colore e bordo della strada della mappa: vedi laneRoadColors), senza sfumature
-    map.addLayer({id:'lane-road-edge', type:'fill', source:'lanes', filter:kind('edge'), paint:{'fill-color':dk ? '#1c1e22' : '#c8c4bc'}}, 'route-casing');
-    map.addLayer({id:'lane-road', type:'fill', source:'lanes', filter:kind('road'), paint:{'fill-color':dk ? '#585d65' : '#ffffff'}}, 'route-casing');
+    map.addLayer({id:'lane-road-edge', type:'fill', source:'lanes', filter:kind('edge'), paint:{'fill-color':dk ? '#1c1e22' : '#c8c4bc'}}, 'route-halo');
+    map.addLayer({id:'lane-road', type:'fill', source:'lanes', filter:kind('road'), paint:{'fill-color':dk ? '#585d65' : '#ffffff'}}, 'route-halo');
     map.addLayer({id:'lane-ok', type:'line', source:'lanes', filter:kind('ok'), layout:{'line-join':'round','line-cap':'butt'},
-      paint:{'line-width':mS(3.6),'line-color':'#3d8bff','line-opacity':dk ? .42 : .28}}, 'route-casing');
+      paint:{'line-width':mS(3.6),'line-color':'#3d8bff','line-opacity':dk ? .42 : .28}}, 'route-halo');
     map.addLayer({id:'lane-sep', type:'line', source:'lanes', filter:kind('sep'), layout:{'line-cap':'butt'},
-      paint:{'line-width':mS(.5),'line-dasharray':[7,8],'line-color':paintC,'line-opacity':.92}}, 'route-casing');
+      paint:{'line-width':mS(.5),'line-dasharray':[7,8],'line-color':paintC,'line-opacity':.92}}, 'route-halo');
     map.addLayer({id:'lane-stop', type:'line', source:'lanes', filter:kind('stop'), layout:{'line-cap':'butt'},
-      paint:{'line-color':paintC,'line-width':mS(.8),'line-opacity':.95}}, 'route-casing');
+      paint:{'line-color':paintC,'line-width':mS(.8),'line-opacity':.95}}, 'route-halo');
     map.addLayer({id:'lane-mark', type:'line', source:'lanes', filter:['all',kind('mark'),['==',['get','ok'],0]], layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':paintC,'line-opacity':.6,'line-width':mS(.55)}}, 'route-casing');
+      paint:{'line-color':paintC,'line-opacity':.6,'line-width':mS(.55)}}, 'route-halo');
     map.addLayer({id:'lane-mark-ok', type:'line', source:'lanes', filter:['all',kind('mark'),['==',['get','ok'],1]], layout:{'line-join':'round','line-cap':'round'},
       paint:{'line-color':'#ffffff','line-width':mS(.65)}});
     // freccia della prossima manovra, disegnata sulla strada. Davanti alle corsie (ln = 1) è larga in metri, quanto
@@ -1939,11 +1938,11 @@ function addHistLayers() {
   map.addSource('hist', {type: 'geojson', data: histGeo()});
   const navd = ['>', ['get', 'n'], 0];
   // area di tocco più larga del pallino, invisibile
-  map.addLayer({id: 'hist-hit', type: 'circle', source: 'hist', paint: {'circle-radius': 18, 'circle-color': '#000', 'circle-opacity': 0}}, 'route-casing');
+  map.addLayer({id: 'hist-hit', type: 'circle', source: 'hist', paint: {'circle-radius': 18, 'circle-color': '#000', 'circle-opacity': 0}}, 'route-halo');
   map.addLayer({id: 'hist-dot', type: 'circle', source: 'hist', layout: {'circle-sort-key': ['get', 'n']},
     paint: {'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, ['case', navd, 5, 3], 15, ['case', navd, 9, 5.5]],
             'circle-color': ['case', navd, '#ff8a00', '#5b6b85'], 'circle-opacity': ['case', navd, 1, .8],
-            'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['case', navd, 2.5, 1.5]}}, 'route-casing');
+            'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['case', navd, 2.5, 1.5]}}, 'route-halo');
   // nomi su tutti i pallini, sopra le scritte della mappa (altrimenti queste li coprivano e sparivano)
   map.addLayer({id: 'hist-label', type: 'symbol', source: 'hist', minzoom: 11,
     layout: {'text-field': ['get', 'name'], 'text-size': ['case', navd, 13, 11.5], 'text-font': ['Noto Sans Bold'],
@@ -1961,9 +1960,9 @@ function markNavigated(dest) {
 }
 function addZtlLayers() {
   map.addSource('ztl', {type: 'geojson', data: ztlGeo || {type: 'FeatureCollection', features: []}});
-  map.addLayer({id: 'ztl-fill', type: 'fill', source: 'ztl', paint: {'fill-color': ['case', ['==', ['get', 'on'], 1], '#e6261f', '#8a8f98'], 'fill-opacity': ['case', ['==', ['get', 'on'], 1], .14, .06]}}, 'route-casing');
+  map.addLayer({id: 'ztl-fill', type: 'fill', source: 'ztl', paint: {'fill-color': ['case', ['==', ['get', 'on'], 1], '#e6261f', '#8a8f98'], 'fill-opacity': ['case', ['==', ['get', 'on'], 1], .14, .06]}}, 'route-halo');
   map.addLayer({id: 'ztl-line', type: 'line', source: 'ztl', layout: {'line-join': 'round'},
-    paint: {'line-color': ['case', ['==', ['get', 'on'], 1], '#c4161c', '#6b717b'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 16, 3], 'line-dasharray': [3, 2]}}, 'route-casing');
+    paint: {'line-color': ['case', ['==', ['get', 'on'], 1], '#c4161c', '#6b717b'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 16, 3], 'line-dasharray': [3, 2]}}, 'route-halo');
   map.addLayer({id: 'ztl-label', type: 'symbol', source: 'ztl', minzoom: 13,
     layout: {'text-field': ['get', 'lab'], 'text-size': 12, 'text-font': ['Noto Sans Bold'], 'symbol-placement': 'point'},
     paint: {'text-color': ['case', ['==', ['get', 'on'], 1], '#a10f14', '#4a4f57'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}});
@@ -2322,38 +2321,46 @@ function veloxOnFix(v, turnSoon) {
   return false;
 }
 // ---- colori per velocità (si accende nelle Impostazioni) ----
-// Ogni strada tinta secondo la velocità che si tiene di solito (wayKmh: limite e tipo di strada, la stessa stima
-// usata per i percorsi), dal rosso (lenta) al verde (veloce), in colori tenui perché è una stima.
-// Dal 21/12/2026 (richiesta di Francesco) si colora la strada originale: le strade dello stile prendono il colore della
+// Ogni strada in un grigio secondo la velocità che si tiene di solito (wayKmh: limite e tipo di strada, la stessa stima
+// usata per i percorsi): più chiara e netta = più veloce (ROAD_GRAY).
+// Si colora la strada originale (richiesta di Francesco, 21/12/2026): le strade dello stile prendono il colore della
 // classe (applySpeedBase) e sopra, larga uguale e sotto i nomi, la stima più precisa dai riquadri (limiti veri).
-// Con la chiave TomTom sopra c'è la velocità vera del traffico (setTrafficLayer), stessa scala ma in colori vivi.
+// Con la chiave TomTom, al centro delle strade rallentate o in coda c'è una riga arancione o rossa ('speed-jam').
 // Dati dagli stessi riquadri dei percorsi, scegliendo il livello secondo lo zoom (L da vicino, poi M, P, T);
 // anche in guida (richiesta di Francesco, 21/12/2026).
-let trafDirty = false, speedOn = store.get('speedMap', false), speedKeys = null, speedBusy = false, speedAgain = false, speedBefore = null;
+let trafDirty = false, speedOn = store.get('speedMap', true), speedKeys = null, speedBusy = false, speedAgain = false, speedBefore = null;
 const speedTiles = new Map();   // riquadro → [[id way, kmh, classe, [[lon, lat]…]]], gli ultimi usati
 const baseRoadColor = new Map();   // colori originali delle strade dello stile, per rimetterli
 // tipo di strada OSM → classe delle strade della mappa (per la larghezza)
 const HW_CLS = h => /_link$/.test(h) ? 'link' : /^(motorway|trunk|primary|secondary|tertiary|service)$/.test(h) ? h : 'minor';
 // strade dello stile (riempimento, non bordi): colore per classe se i colori per velocità sono accesi
 function applySpeedBase() {
-  const pal = styleNow === 'dark' ? 'dark' : 'light';
-  const kmh = ['case', ['==', ['get', 'ramp'], 1], 50, ['match', ['get', 'class'], 'motorway', 110, 'trunk', 80, 'primary', 50,
-    'secondary', 45, 'tertiary', 40, 'minor', 30, 'service', 15, 'track', 15, 30]];
+  const [fast, main, local] = ROAD_GRAY[styleNow === 'dark' ? 'dark' : 'light'];
+  const col = ['case', ['==', ['get', 'ramp'], 1], main, ['match', ['get', 'class'], ['motorway', 'trunk'], fast, ['primary', 'secondary'], main, local]];
   for (const L of map.getStyle().layers) {
     if (!ROAD_FILL(L)) continue;
     if (!baseRoadColor.has(L.id)) baseRoadColor.set(L.id, map.getPaintProperty(L.id, 'line-color'));
-    try { map.setPaintProperty(L.id, 'line-color', speedOn ? privColor(SPEED_COLOR(kmh, pal)) : baseRoadColor.get(L.id)); } catch (_) {}
+    try { map.setPaintProperty(L.id, 'line-color', speedOn ? privColor(col) : baseRoadColor.get(L.id)); } catch (_) {}
   }
 }
 const SPEED_LV = [[13, 'L'], [10.5, 'M'], [8.5, 'P'], [6.5, 'T']];
 function addSpeedLayer() {
-  // i colori vanno sotto il primo livello di scritte dello stile (nomi delle vie, frecce dei sensi unici)
-  speedBefore = (map.getStyle().layers.find(L => L.type === 'symbol') || {}).id || 'route-casing';
+  // sopra le strade a terra ma sotto le scritte che le seguono (nomi delle vie, frecce dei sensi unici). Non il primo livello
+  // di scritte in assoluto: nello stile scuro è il nome dei laghi, sotto le strade, e il traffico restava coperto.
+  const ls = map.getStyle().layers, after = f => { const i = ls.findLastIndex(f); return (ls.slice(i + 1).find(L => L.type === 'symbol') || {}).id || 'route-halo'; };
+  speedBefore = after(L => ROAD_FILL(L) && !/^bridge/.test(L.id));
+  const mode = styleNow === 'dark' ? 'dark' : 'light', [fast, main, local] = ROAD_GRAY[mode], jam = JAM_COL[mode];
   baseRoadColor.clear(); applySpeedBase();
   map.addSource('speed', {type: 'geojson', data: speedGeo(), tolerance: .5});
   map.addLayer({id: 'speed', type: 'line', source: 'speed', layout: {'line-join': 'round', 'line-cap': 'round'},
-    paint: {'line-color': ['case', ['==', ['get', 't'], 2], '#4a0a0a', ['==', ['get', 't'], 1], SPEED_COLOR(['get', 'v']), SPEED_COLOR(['get', 'v'], styleNow === 'dark' ? 'dark' : 'light')],
+    paint: {'line-color': ['case', ['==', ['get', 't'], 2], '#6b1a1a', ['>=', ['get', 'v'], FAST_KMH], fast,
+              ['any', ['>=', ['get', 'v'], MAIN_KMH], ['in', ['get', 'c'], ['literal', ['trunk', 'primary', 'secondary']]]], main, local],
             'line-width': roadWidthExpr(['get', 'c'])}}, speedBefore);
+  // le code sopra anche ai ponti
+  map.addLayer({id: 'speed-jam', type: 'line', source: 'speed', filter: ['all', ['==', ['get', 't'], 1], ['<', ['get', 'r'], JAM_SLOW]],
+    layout: {'line-join': 'round', 'line-cap': 'round'},
+    paint: {'line-color': ['step', ['get', 'r'], jam[1], JAM_STOP, jam[0]],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 14, 2, 16, 4, 18, 8]}}, after(ROAD_FILL));
   speedKeys = null; updateSpeed();
 }
 // riquadri sullo schermo per lo zoom attuale; se sono troppi si passa al livello con strade più grandi
@@ -2401,6 +2408,7 @@ function speedTraffic() {
   }
   return grid;
 }
+// v = stima in km/h, r = velocità attuale / stima, t = 0 senza traffico, 1 con, 2 chiusa
 function speedGeo() {
   const f = [], seen = new Set();   // una strada che tocca più riquadri sta in ognuno: si disegna una volta
   const tg = map && speedOn ? speedTraffic() : null, maxD = map && map.getZoom() >= 13 ? 20 : 35;
@@ -2419,18 +2427,18 @@ function speedGeo() {
   };
   for (const k of speedKeys ? speedKeys.split(',') : []) for (const [id, v, cl, c] of speedTiles.get(k) || []) {
     if (seen.has(id)) continue; seen.add(id);
-    if (!tg) { f.push({type: 'Feature', properties: {v, c: cl, t: 0}, geometry: {type: 'LineString', coordinates: c}}); continue; }
+    if (!tg) { f.push({type: 'Feature', properties: {v, r: 1, c: cl, t: 0}, geometry: {type: 'LineString', coordinates: c}}); continue; }
     // la strada si spezza dove cambia la velocità del traffico (o dove TomTom non ha dati: lì resta la stima)
     let run = [c[0]], cur;
     for (let i = 1; i < c.length; i++) {
       const x = live(c[i-1], c[i]), key = x == null ? 'e' : x < 0 ? 'x' : String(Math.round(x));
       if (cur !== undefined && key !== cur) {
-        f.push({type: 'Feature', properties: {v: cur === 'e' ? v : cur === 'x' ? 0 : +cur, c: cl, t: cur === 'e' ? 0 : cur === 'x' ? 2 : 1}, geometry: {type: 'LineString', coordinates: run}});
+        f.push({type: 'Feature', properties: {v, r: cur === 'e' ? 1 : cur === 'x' ? 0 : +cur / v, c: cl, t: cur === 'e' ? 0 : cur === 'x' ? 2 : 1}, geometry: {type: 'LineString', coordinates: run}});
         run = [c[i-1]];
       }
       cur = key; run.push(c[i]);
     }
-    f.push({type: 'Feature', properties: {v: cur === 'e' ? v : cur === 'x' ? 0 : +cur, c: cl, t: cur === 'e' ? 0 : cur === 'x' ? 2 : 1}, geometry: {type: 'LineString', coordinates: run}});
+    f.push({type: 'Feature', properties: {v, r: cur === 'e' ? 1 : cur === 'x' ? 0 : +cur / v, c: cl, t: cur === 'e' ? 0 : cur === 'x' ? 2 : 1}, geometry: {type: 'LineString', coordinates: run}});
   }
   return {type: 'FeatureCollection', features: f};
 }
@@ -3019,7 +3027,7 @@ function addIncLayers() {
   map.addSource('inc', {type: 'geojson', data: incGeo});
   const col = ['match', ['get', 'cat'], 1, '#e6261f', 8, '#c4161c', 7, '#ff8c00', '#e0a000'];
   map.addLayer({id: 'inc-line', type: 'line', source: 'inc', filter: ['==', ['geometry-type'], 'LineString'], layout: {'line-join': 'round', 'line-cap': 'butt'},
-    paint: {'line-color': col, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 16, 6], 'line-dasharray': [1.5, 1]}}, 'route-casing');
+    paint: {'line-color': col, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 16, 6], 'line-dasharray': [1.5, 1]}}, 'route-halo');
   map.addLayer({id: 'inc-dot', type: 'circle', source: 'inc', minzoom: 11,
     filter: ['==', ['geometry-type'], 'Point'], paint: {'circle-radius': 6, 'circle-color': col, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2}});
   map.addLayer({id: 'inc-label', type: 'symbol', source: 'inc', minzoom: 14,
@@ -4362,7 +4370,7 @@ function wxColor(steps, v) {
 }
 function drawWxMap() {
   if (!map || !map.getLayer('route-casing')) return;
-  const below = ['speed', 'trafspeed-case', 'trafspeed', 'traffic', 'route-casing'].find(id => map.getLayer(id));
+  const below = ['speed', 'trafspeed-case', 'trafspeed', 'traffic', 'route-halo'].find(id => map.getLayer(id));
   if (!wxMapOn || !wxGrid) {
     for (const id of ['wxmap', 'wxmap-icon']) if (map.getLayer(id)) map.removeLayer(id);
     return;
@@ -4405,7 +4413,7 @@ function drawWxMap() {
   if (ps) ps.setData(fc); else map.addSource('wxpts', {type: 'geojson', data: fc});
   if (!map.getLayer('wxmap-icon')) map.addLayer({id: 'wxmap-icon', type: 'symbol', source: 'wxpts',
     layout: {'icon-image': ['concat', 'wx-', ['get', 'k']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 7, .7, 13, 1], 'icon-padding': 10,
-             'symbol-sort-key': ['get', 'o']}}, 'route-casing');
+             'symbol-sort-key': ['get', 'o']}}, 'route-halo');
   wxMapVis();
 }
 // un simbolo ogni ~120 px circa (a ogni zoom), più ogni picco di grandine e temporale anche se piccolo
@@ -4691,7 +4699,7 @@ function wx3dLayer() {
 }
 function addWxLayers() {
   wxIcons();
-  if (!map.getLayer('wx3d')) map.addLayer(wx3dLayer(), 'route-casing');   // sotto il percorso: la tua strada resta sopra la tenda
+  if (!map.getLayer('wx3d')) map.addLayer(wx3dLayer(), 'route-halo');   // sotto il percorso: la tua strada resta sopra la tenda
   map.addSource('wx', {type: 'geojson', data: {type: 'FeatureCollection', features: []},
     attribution: '<a href="https://open-meteo.com/" target="_blank">Meteo Open-Meteo</a>'});
   // solo l'icona dove comincia il brutto tempo: la linea del percorso resta tutta blu (la striscia colorata al centro la faceva sembrare più sottile)
