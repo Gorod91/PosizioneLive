@@ -1032,9 +1032,12 @@ function avvisa(id, text, vista) {
 const AVV = (() => {
   const ico = (sfondo, s) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="58" height="58" viewBox="0 0 48 48"><g fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">${sfondo}${s}</g></svg>`);
   const quadro = c => `<rect x="2" y="2" width="44" height="44" rx="12" fill="${c}" stroke="none"/>`, tri = c => `<path d="M24 5 45 42H3z" fill="${c}" stroke="${c}"/>`;
-  const auto = y => `<path d="M17 ${y}h14l3 5H14z" fill="#fff" stroke="none"/><rect x="11" y="${y + 4.500}" width="26" height="6" rx="2" fill="#fff" stroke="none"/>`;   // una dietro l'altra
+  // coda: come il segnale europeo A 31, triangolo bianco bordato di rosso con tre auto in fila viste da dietro (il bordo si disegna per ultimo)
+  const auto = (x, y, k) => { const d = 'M-7-2v-4.200q0-1 .8-1.600l1.700-3.600q.5-1.100 1.700-1.100h5.600q1.200 0 1.700 1.100l1.700 3.600q.8.6.8 1.600V-2h-1V0h-2.700v-2h-6.600V0H-6v-2z';
+    return `<g transform="translate(${x} ${y})scale(${k})" stroke="none"><path d="${d}" stroke="#fff" stroke-width="2"/><path d="${d}" fill="#111"/><path d="M-4.700-7.600h9.400l-1.300-2.900q-.2-.4-.7-.4h-5.400q-.5 0-.7.400z" fill="#fff"/></g>`; };
+  const bordo = (c, w, f) => `<path d="M24 5.500 44.500 41.500h-41z" fill="${f}" stroke="${c}" stroke-width="${w}"/>`;
   return {
-    coda: {c: 'rosso', i: ico(quadro('#e6261f'), auto(5.500) + auto(18.500) + auto(31.500))},
+    coda: {c: 'rosso', i: ico(bordo('#fff', 6.4, '#fff'), auto(19.7, 30.8, .62) + auto(24.4, 34.4, .74) + auto(30.3, 38.6, .9) + bordo('#c8141d', 4.200, 'none'))},
     incidente: {c: 'rosso', i: ico(quadro('#e6261f'), '<path d="M24 8l4 9 9-4-4 9 8 5-9 2 1 9-9-5-9 5 1-9-9-2 8-5-4-9 9 4z" fill="#fff" stroke-width="1"/>')},
     lavori: {c: '', i: ico(tri('#ff9500'), '<path d="M24 18v11M24 35.500v.5" stroke="#111"/>')},
     chiusa: {c: 'rosso', i: ico('<circle cx="24" cy="24" r="22" fill="#d7191f" stroke="none"/>', '<path d="M13 24h22" stroke-width="8" stroke-linecap="butt"/>')},
