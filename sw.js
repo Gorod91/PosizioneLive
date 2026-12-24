@@ -4,7 +4,7 @@
 // nemmeno i riquadri delle strade pubblicati con l'app (cartella strade/), che l'app salva già in IndexedDB,
 // e i file grandi della voce Miro (cartella voce/).
 const CACHE = 'navigatore-v1';
-const SHELL = ['./', 'index.html', 'auto3d.js', 'lib/three-0.170.0.module.min.js', 'suoni.js', 'voce.js', 'voce/worker.js', 'voce/ort.js', 'voce/fonemi.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png'];
+const SHELL = ['./', 'index.html', 'auto3d.js', 'lib/three-0.170.0.module.min.js', 'suoni.js', 'ponti3d.js', 'voce.js', 'voce/worker.js', 'voce/ort.js', 'voce/fonemi.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}).then(() => self.skipWaiting()));
