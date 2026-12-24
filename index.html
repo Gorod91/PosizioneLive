@@ -794,6 +794,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
         <div id="themeseg"><button data-theme="auto">Automatico</button><button data-theme="light">Chiaro</button><button data-theme="dark">Scuro</button></div>
         <div class="row" style="border:0;min-height:46px"><span class="t"><b>La tua auto</b><small>In 3D sulla mappa, al posto della freccia</small></span></div>
         <div id="autoseg" class="seg"><button data-auto="golf"><i style="background:#1b2f8c"></i>Golf</button><button data-auto="juke"><i style="background:#939ba0"></i>Juke</button></div>
+        <label class="row"><span class="t"><b>Rilievi in 3D</b><small>Strade in salita e in discesa</small></span><input id="rilsw" class="sw" type="checkbox"></label>
         <label class="row"><span class="t"><b>Colori per velocità</b><small>Dal rosso (lente) al verde (veloci), anche in guida</small></span><input id="spdmap" class="sw" type="checkbox"></label>
         <div id="spdleg"><i class="live"></i><small>Colori vivi: traffico in tempo reale (serve la chiave TomTom)</small><i></i><small>Colori tenui: stima da limiti e tipo di strada</small><span><b>lenta</b><b>veloce</b></span></div>
         <label class="row"><span class="t"><b>Pioggia e neve sulla mappa</b><small id="wxinfo">Adesso, da Open-Meteo</small></span><input id="wxmap" class="sw" type="checkbox"></label>
@@ -1117,6 +1118,161 @@ let nav = null;          // navigazione attiva
 let graph = null;        // grafo stradale in memoria
 let pending = null;      // destinazione da confermare (pressione lunga)
 
+// ================= rilievi 3D =================
+// Colline e montagne vere (terreno di MapLibre): strade, percorso, corsie e frecce sono stesi sopra il rilievo, quindi salgono e scendono.
+// Quote da Terrain Tiles (AWS Open Data; in Europa EU-DEM, una quota ogni 25 m), senza chiave. Le altezze sono accentuate, perché
+// con quelle vere una salita al 7% quasi non si nota: ×2,2 fra le colline, scendendo fino a ×1,5 in alta montagna, dove di più
+// i versanti diventerebbero muri e coprirebbero la strada (vedi altezza()).
+// In pianura, o con la mappa in 2D, il terreno è spento: la mappa resta identica a prima e non consuma di più.
+const rilievi = (() => {
+  const URL_QUOTE = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+  const DISLIVELLO = 40;   // DISLIVELLO: metri fra il punto più basso e il più alto nei dintorni per accendere il 3D
+  const SORG = {type: 'raster-dem', tiles: [URL_QUOTE], encoding: 'terrarium', tileSize: 256, maxzoom: 12,
+    attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank">Rilievi: Terrain Tiles, EU-DEM Copernicus</a>'};
+  const PIATTI = {background: 1, fill: 1, line: 1, raster: 1, hillshade: 1};   // livelli che MapLibre stende sul terreno
+  let on = store.get('rilievi', true), vicini = false, meta = 2, k = 0, ordine = null, zoomSteso = 0, salita = 0;
+
+  // --- dintorni: c'è dislivello? riquadri di quote a zoom 10 (un punto ogni ~100 m), letti a parte perché servono anche a 3D spento
+  const quote = new Map();
+  function riquadro(x, y) {
+    const key = x + '/' + y; let q = quote.get(key);
+    if (q) return q.h;
+    quote.set(key, q = {h: null});
+    if (quote.size > 24) quote.delete(quote.keys().next().value);
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      const c = document.createElement('canvas'); c.width = c.height = 256;
+      const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(im, 0, 0);
+      const d = g.getImageData(0, 0, 256, 256).data, h = new Float32Array(65536);
+      for (let i = 0; i < 65536; i++) h[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
+      q.h = h; guarda();
+    };
+    im.onerror = () => setTimeout(() => quote.delete(key), 30000);   // senza rete si riprova dopo
+    im.src = URL_QUOTE.replace('{z}', 10).replace('{x}', x).replace('{y}', y);
+    return null;
+  }
+  // differenza di quota nel raggio r (metri) attorno al centro della mappa; null finché mancano i dati
+  function dislivello(c, r) {
+    const m = maplibregl.MercatorCoordinate.fromLngLat(c), W = 256 * 1024, X = m.x * W, Y = m.y * W, R = r * m.meterInMercatorCoordinateUnits() * W;
+    let lo = 1e9, hi = -1e9, manca = false;
+    for (let j = -8; j <= 8; j++) for (let i = -8; i <= 8; i++) {
+      if (i * i + j * j > 64) continue;
+      const x = Math.floor(X + i * R / 8), y = Math.floor(Y + j * R / 8), h = riquadro(x >> 8, y >> 8);
+      if (!h) { manca = true; continue; }
+      const q = Math.max(0, h[(y & 255) * 256 + (x & 255)]); if (q < lo) lo = q; if (q > hi) hi = q;
+    }
+    return hi - lo >= DISLIVELLO || !manca ? hi - lo : null;
+  }
+
+  // quanto accentuare, dal dislivello nei dintorni: 2,2 fino a 150 m, 1,5 da 900 m in su
+  const altezza = d => 2.2 - .7 * Math.min(1, Math.max(0, Math.log(Math.max(1, d) / 150) / Math.log(6)));
+
+  // --- livelli: MapLibre stende in una volta sola solo i livelli "piatti" vicini fra loro. Con il terreno acceso percorso e
+  // strade vanno quindi tutti sotto scritte, case e icone; quando si spegne torna l'ordine di prima.
+  function ordina() {
+    const ids = map.getLayersOrder(), piatto = id => PIATTI[map.getLayer(id).type], f = ids.findIndex(id => !piatto(id));
+    if (f < 0) return;
+    const giu = ids.slice(f).filter(piatto); if (!giu.length) return;
+    if (!ordine) ordine = ids;
+    for (const id of giu) map.moveLayer(id, ids[f]);
+  }
+  function riordina() {
+    if (!ordine) return;
+    const ids = map.getLayersOrder(), era = new Set(ordine), want = ordine.filter(id => map.getLayer(id));
+    ids.forEach((id, i) => { if (!era.has(id)) want.splice(i ? want.indexOf(ids[i - 1]) + 1 : 0, 0, id); });   // aggiunti nel frattempo
+    ordine = null;
+    for (let i = want.length - 1; i >= 0; i--) map.moveLayer(want[i], want[i + 1]);
+  }
+
+  // le case in 3D starebbero sopra il percorso e lo coprirebbero: sul rilievo si disegna la loro pianta, stesa come le strade
+  let case3d = [], piante = [];
+  function caseStese(si) {
+    if (si) {
+      const L = map.getStyle().layers.filter(l => l['source-layer'] === 'building');
+      case3d = L.filter(l => l.type === 'fill-extrusion').map(l => l.id);
+      if (case3d.length) piante = L.filter(l => l.type === 'fill').map(l => [l.id, l.minzoom ?? 0, l.maxzoom ?? 24]);
+    }
+    for (const id of case3d) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', si ? 'none' : 'visible');
+    for (const [id, a, b] of piante) if (map.getLayer(id)) map.setLayerZoomRange(id, a, si ? 24 : b);
+    if (!si) case3d = piante = [];
+  }
+
+  function accendi() {
+    if (!map.getSource('quote3d')) map.addSource('quote3d', SORG);
+    ordina(); caseStese(true); k = .001;
+    map.setTerrain({source: 'quote3d', exaggeration: k});
+    // Le strade stese sono immagini, una per riquadro. Schermi molto fitti (iPhone): più punti, altrimenti sarebbero sfocate.
+    // La memoria grafica resta sotto quella di serie: al massimo 20 riquadri e un solo buffer di profondità per tutti.
+    const P = map.painter, T = map.terrain, R = P.renderToTexture;
+    if (devicePixelRatio > 2) T.qualityFactor = 3;
+    R.destruct(); const N = P.renderToTexture = new R.constructor(P, T), crea = R.pool._createObject;
+    N.pool = new R.pool.constructor(P.context, 20, T.sourceCache.tileSize * T.qualityFactor);
+    let fondo = null;
+    N.pool._createObject = function (id) {
+      const o = crea.call(this, id), d = o.fbo.depthAttachment;
+      if (fondo) { const suo = d.get(); d.set(fondo); P.context.gl.deleteRenderbuffer(suo); } else fondo = d.get();
+      return o;
+    };
+  }
+  function via() {   // subito, senza dissolvenza: anche prima di cambiare stile
+    if (map.terrain) map.setTerrain(null);
+    k = 0; salita = 0; caseStese(false); riordina();
+  }
+  // ombre dei versanti, sotto le strade: senza, su una mappa a tinta unita il rilievo non si distingue
+  function ombre() {
+    const c = on && vicini;
+    if (!c) { if (map.getLayer('ombre')) map.setLayoutProperty('ombre', 'visibility', 'none'); return; }
+    if (map.getLayer('ombre')) { map.setLayoutProperty('ombre', 'visibility', 'visible'); return; }
+    if (!map.getSource('quote2d')) map.addSource('quote2d', {...SORG, attribution: undefined});
+    const dk = styleNow === 'dark', prima = map.getStyle().layers.find(L => L['source-layer'] === 'transportation' || L['source-layer'] === 'building' || L.type === 'symbol');
+    map.addLayer({id: 'ombre', type: 'hillshade', source: 'quote2d', paint: {'hillshade-exaggeration': dk ? .5 : .45, 'hillshade-illumination-anchor': 'map',
+      'hillshade-shadow-color': dk ? '#000000' : '#3b3a45', 'hillshade-highlight-color': dk ? '#8a98ad' : '#fffdf5', 'hillshade-accent-color': dk ? '#0b0d10' : '#5a554d'}}, prima && prima.id);
+  }
+  // ogni secondo: serve il 3D qui?
+  function guarda() {
+    if (!map || !map.getSource('route')) return;   // stile non ancora pronto
+    if (on) {
+      const c = map.getCenter(), mpp = 40075016 * Math.cos(c.lat * D2R) / (512 * 2 ** map.getZoom()), box = map.getContainer();
+      const d = dislivello(c, Math.min(60000, Math.max(2000, mpp * Math.max(box.clientWidth, box.clientHeight))));
+      if (d != null) { vicini = d >= (vicini ? DISLIVELLO * .6 : DISLIVELLO); meta = altezza(d); }
+    }
+    ombre();
+    if (map.terrain) ordina();   // livelli aggiunti dopo (traffico, meteo…)
+  }
+  return {
+    get on() { return on; },
+    get stato() { return {on, vicini, acceso: !!(map && map.terrain), k, salita}; },
+    scegli(v) { on = v; store.set('rilievi', v); guarda(); },
+    guarda, via,
+    // a ogni fotogramma: il rilievo cresce e si abbassa piano, mai di scatto
+    frame(dt) {
+      const vuole = on && vicini && map.getPitch() > (map.terrain ? 5 : 10);
+      if (!map.terrain) { if (vuole && map.getSource('route') && !map.isEasing()) accendi(); return; }
+      if (k < .01 && vuole && !map.isSourceLoaded('quote3d')) return;   // si alza quando le quote sono arrivate
+      const a = vuole ? meta : 0;
+      if (k !== a) {
+        k += (a - k) * (1 - Math.exp(-dt / (vuole && k > 1.4 ? 4 : .4))); if (Math.abs(a - k) < .004) k = a;   // ai ritocchi in viaggio si arriva in vari secondi
+        if (!k) { via(); return; }
+        map.terrain.exaggeration = k; map.painter.terrainFacilitator.dirty = true; map.triggerRepaint();
+      }
+      // le strade stese sono immagini: cambiando zoom si ridisegnano, così la larghezza resta giusta
+      const z = map.getZoom(); if (Math.abs(z - zoomSteso) > .12) { zoomSteso = z; map.terrain.sourceCache.freeRtt(); }
+    },
+    // metri (già esagerati) sopra il centro della mappa, per i disegni 3D dell'app: semafori e tenda del meteo
+    alto(lon, lat) { return map.terrain ? map.queryTerrainElevation([lon, lat]) || 0 : 0; },
+    // punto a terra sotto un pixel, senza interrogare la scheda grafica (map.unproject col terreno la ferma a ogni chiamata)
+    aTerra(x, y) { return map.transform.pointLocation(new maplibregl.Point(x, y)); },
+    // pendenza della strada sotto l'auto in gradi, come si vede sulla mappa: anche l'auto si inclina
+    pendenza(p, h, dt) {
+      let g = 0;
+      if (map.terrain) { const a = move(p, 25, h), b = move(p, -25, h); g = Math.atan((rilievi.alto(a[1], a[0]) - rilievi.alto(b[1], b[0])) / 50) / D2R; }
+      return salita += (Math.max(-18, Math.min(18, g)) - salita) * (1 - Math.exp(-dt / .5));
+    },
+  };
+})();
+// i segnaposto restano pieni anche dietro una montagna; di serie MapLibre li sbiadisce leggendo la scheda grafica per ognuno
+maplibregl.Marker.prototype._updateOpacity = function () { this._element.style.opacity = this._opacity; };
+
 // ================= mappa =================
 function trafficTiles(kind = 'relative') { return [`https://api.tomtom.com/traffic/map/4/tile/flow/${kind}/{z}/{x}/{y}.pbf?key=${encodeURIComponent(ttKey)}`]; }
 // stessa scala dal rosso (lento) al verde (veloce) per la stima e per il traffico vero, in km/h:
@@ -1229,7 +1385,7 @@ function applyTheme() {
   const want = isDark() && !darkFailed ? 'dark' : 'light';
   document.documentElement.classList.toggle('mapdark', want === 'dark');
   if (want === styleNow || !map) return;
-  styleNow = want; map.setStyle(STYLE[want], {diff: false});   // senza "diff" riparte style.load e i livelli dell'app vengono rimessi
+  rilievi.via(); styleNow = want; map.setStyle(STYLE[want], {diff: false});   // senza "diff" riparte style.load e i livelli dell'app vengono rimessi
 }
 darkQ.addEventListener?.('change', applyTheme);
 // Fonti della mappa (© OpenStreetMap…): MapLibre le richiude solo trascinando la mappa col dito, quindi in guida restavano
@@ -1265,6 +1421,7 @@ function initMap() {
   map.on('moveend', updateSigns);
   setInterval(updateSigns, 2000);   // inizio/fine guida e nuovi percorsi anche a mappa ferma
   map.on('moveend', updateSpeed);
+  map.on('moveend', rilievi.guarda); setInterval(rilievi.guarda, 1000);
   map.on('sourcedata', e => { if (e.sourceId === 'trafspeed' && e.tile) trafDirty = true; });
   setInterval(() => { if (trafDirty && speedOn) { trafDirty = false; speedRedraw(); } }, 1500);
   setInterval(updateSpeed, 2000);   // colori per velocità: spenti all'inizio della guida, riaccesi alla fine
@@ -1954,31 +2111,31 @@ function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat]
       const add=(a,b,ka=1,kb=1)=>[a[0]*ka+b[0]*kb,a[1]*ka+b[1]*kb,a[2]*ka+b[2]*kb];
       // ogni lanterna guarda verso di te: verso il punto della mappa in basso al centro dello schermo (dove c'è la tua freccia),
       // così quelle a destra si girano un po' a sinistra e viceversa
-      const cw=map.getCanvas().clientWidth, ch=map.getCanvas().clientHeight, me=map.unproject([cw/2, ch*.8]);
+      const cw=map.getCanvas().clientWidth, ch=map.getCanvas().clientHeight, me=rilievi.aTerra(cw/2, ch*.8);
       let u0,f0,r0;
       const face=pos=>{ const mLon=s3lon(pos[1]); let hx=(me.lng-pos[0])*mLon, hy=(me.lat-pos[1])*S3_LAT, l=Math.hypot(hx,hy);
         const hc=[-Math.sin(br),-Math.cos(br)], h0=l>1?[hx/l+hc[0],hy/l+hc[1]]:hc, l0=Math.hypot(...h0)||1, h=[h0[0]/l0,h0[1]/l0,0];   // a metà fra la telecamera e te: si gira, ma le luci restano ben visibili
         u0=add([0,0,1],h,Math.cos(tl),-Math.sin(tl)); f0=add([0,0,1],h,Math.sin(tl),Math.cos(tl));
         r0=[f0[1]*u0[2]-f0[2]*u0[1],f0[2]*u0[0]-f0[0]*u0[2],f0[0]*u0[1]-f0[1]*u0[0]]; };   // r = f × u
-      const toMerc=(mc,s,v)=>[mc.x+s*v[0],mc.y-s*v[1],s*v[2]];
+      const toMerc=(mc,s,v)=>[mc.x+s*v[0],mc.y-s*v[1],mc.z+s*v[2]];
       const sx=P=>{const m=matrix,x=m[0]*P[0]+m[4]*P[1]+m[8]*P[2]+m[12],w=m[3]*P[0]+m[7]*P[1]+m[11]*P[2]+m[15];return x/w;};
       const basis=phi=>{const c=Math.cos(phi),sn=Math.sin(phi);return {u:add(u0,r0,c,sn),r:add(r0,u0,c,-sn),f:f0};};
       const mat=(mc,s,B)=>{ const cy=Math.cos(YAW),sy=Math.sin(YAW), r=add(B.r,B.f,cy,sy), f=add(B.f,B.r,cy,-sy), u=B.u;
-        return {W:([s*r[0],-s*r[1],s*r[2],0, s*f[0],-s*f[1],s*f[2],0, s*u[0],-s*u[1],s*u[2],0, mc.x,mc.y,0,1]),
+        return {W:([s*r[0],-s*r[1],s*r[2],0, s*f[0],-s*f[1],s*f[2],0, s*u[0],-s*u[1],s*u[2],0, mc.x,mc.y,mc.z,1]),
                 N:new Float32Array([...r,...f,...u])}; };
       // disegno dal più lontano al più vicino
       const list=[];
       for(const p of sema3dPts){ if(!sema3dNear.has(p.v)) continue; const q=map.project(p.node); if(q.x<-150||q.x>cw+150||q.y<-150||q.y>ch+300) continue;   // solo quelli sullo schermo
-        const pos=roadside(p.from,p.node,6*k*fz,22*k*fz*sideOf(p)); list.push({pos,mc:maplibregl.MercatorCoordinate.fromLngLat(pos,0),d:-map.project(pos).y}); }
+        const pos=roadside(p.from,p.node,6*k*fz,22*k*fz*sideOf(p)); list.push({pos,mc:maplibregl.MercatorCoordinate.fromLngLat(pos,rilievi.alto(...pos)),d:-map.project(pos).y}); }
       list.sort((a,b)=>b.d-a.d);
       for(const {pos,mc} of list){ const s=mc.meterInMercatorCoordinateUnits()*E; face(pos);
         // il palo deve restare dritto sullo schermo: giro attorno all'asse di vista finché la cima sta sopra la base
-        const x0=sx([mc.x,mc.y,0]), g=phi=>sx(toMerc(mc,s,add([0,0,0],basis(phi).u,0,1.6)))-x0;
+        const x0=sx([mc.x,mc.y,mc.z]), g=phi=>sx(toMerc(mc,s,add([0,0,0],basis(phi).u,0,1.6)))-x0;
         let p0=0,p1=.1,g0=g(p0),g1=g(p1);
         for(let i=0;i<4&&Math.abs(g1-g0)>1e-9;i++){const p2=p1-g1*(p1-p0)/(g1-g0);p0=p1;g0=g1;p1=Math.max(-.8,Math.min(.8,p2));g1=g(p1);}
         const A=mat(mc,s,basis(p1));
         // ombra: sempre piatta a terra
-        const S0=[s,0,0,0, 0,-s,0,0, 0,0,s,0, mc.x,mc.y,0,1];
+        const S0=[s,0,0,0, 0,-s,0,0, 0,0,s,0, mc.x,mc.y,mc.z,1];
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.uniformMatrix4fv(gl.getUniformLocation(prog,'M'),false,mulW(S0));gl.uniformMatrix3fv(gl.getUniformLocation(prog,'Nm'),false,A.N);
         gl.drawArrays(gl.TRIANGLES,SH,COUNT-SH);
@@ -4511,12 +4668,12 @@ function wx3dLayer() {
       for (const x of spans) {
         const F = wxFrontLines(x), Hpx = x.kind === 'fog' ? 110 : x.kind === 'storm' ? 140 : x.kind === 'rain' ? 125 + 10 * (x.lv || 0) : 125, Hm = Hpx * mpp * um, D = [];
         for (const L of F.lines) {
-          const P = L.l.map(q => { const c = maplibregl.MercatorCoordinate.fromLngLat([q[1], q[0]]); return [c.x - O.x, c.y - O.y]; });
+          const P = L.l.map(q => { const c = maplibregl.MercatorCoordinate.fromLngLat([q[1], q[0]]); return [c.x - O.x, c.y - O.y, rilievi.alto(q[1], q[0]) * um]; });
           for (let i = 0; i < P.length - 1; i++) {
             const f0 = Math.max(0, 1 - L.dist[i] / WX3D_R) ** .6, f1 = Math.max(0, 1 - L.dist[i + 1] / WX3D_R) ** .6; if (!f0 && !f1) continue;
             const u0 = L.cum[i] / mpp, u1 = L.cum[i + 1] / mpp, g0 = L.cross == null ? 999 : (L.cum[i] - L.cross) / mpp, g1 = L.cross == null ? 999 : (L.cum[i + 1] - L.cross) / mpp;
-            const A = [P[i][0], P[i][1], 0, u0, 0, f0, g0], B = [P[i + 1][0], P[i + 1][1], 0, u1, 0, f1, g1];
-            const At = [P[i][0], P[i][1], Hm, u0, 1, f0, g0], Bt = [P[i + 1][0], P[i + 1][1], Hm, u1, 1, f1, g1];
+            const A = [...P[i], u0, 0, f0, g0], B = [...P[i + 1], u1, 0, f1, g1];
+            const At = [P[i][0], P[i][1], P[i][2] + Hm, u0, 1, f0, g0], Bt = [P[i + 1][0], P[i + 1][1], P[i + 1][2] + Hm, u1, 1, f1, g1];
             D.push(...A, ...B, ...Bt, ...A, ...Bt, ...At);
           }
         }
@@ -5795,7 +5952,7 @@ const auto3d = (() => {
   }
   function fiamme(dt) {
     if (spinge) for (resto += dt * 60; resto > 1; resto--) {
-      const [x, y] = schermo(-2.2 - Math.random() * .3, (Math.random() < .5 ? -1 : 1) * .6 + (Math.random() - .5) * .2), q = map.unproject([x, y]);
+      const [x, y] = schermo(-2.2 - Math.random() * .3, (Math.random() < .5 ? -1 : 1) * .6 + (Math.random() - .5) * .2), q = rilievi.aTerra(x, y);
       const t = Math.random() < .3 ? 1.6 + Math.random() * .8 : .5 + Math.random() * .5;   // qualcuna resta accesa sulla strada
       fuoco.push({q, t, max: t, r: 7 + Math.random() * 7});
     }
@@ -5843,7 +6000,9 @@ const auto3d = (() => {
       if (now - accT > 2500) frena = spinge = false;
       mostra(true);
       const giro = ((shownHdg - map.getBearing()) % 360 + 360) % 360;
-      car.disegna({giro, inclina: map.getPitch(), notte: isDark(), frena, spinge, freccia: freccia = frecciaOra(now), v: fix.speed || 0, dt});
+      // in salita l'auto si vede più dall'alto, in discesa più da dietro, come la strada su cui sta
+      const inclina = Math.max(0, map.getPitch() - rilievi.pendenza(shown, shownHdg, dt) * Math.cos(giro * D2R));
+      car.disegna({giro, inclina, notte: isDark(), frena, spinge, freccia: freccia = frecciaOra(now), v: fix.speed || 0, dt});
       fiamme(dt);
     },
   };
@@ -5926,6 +6085,7 @@ function frame(now) {
       map.jumpTo({center:[center[1], center[0]], bearing:camBearing, pitch:camPitch, zoom:camZoom, padding:camPad});
     }
   }
+  rilievi.frame(dt);
   updateGpsState(now);
   requestAnimationFrame(frame);
 }
@@ -6134,7 +6294,7 @@ function moveFav(k, d) {
 function openAllFavs() { renderAllFavs(); $('allfavs').classList.add('open'); }
 function closeAllFavs() { favSorting = false; $('allfavs').classList.remove('open'); }
 function renderPrefs() {
-  $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn; showAuto();
+  $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn; $('rilsw').checked = rilievi.on; showAuto();
   $('veloxsw').checked = veloxOn; showAvvisi();
   $('wxmap').checked = wxMapOn; $('wxmapleg').style.display = wxMapOn ? '' : 'none'; $('wxroute').checked = wxRouteOn; $('wxleg').style.display = wxRouteOn ? '' : 'none';
   for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
@@ -6464,6 +6624,7 @@ $('chips').addEventListener('click', e => { const b = e.target.closest('button')
   if (places[k]) { const add = addMode; closeSheet(); add ? addStop({...places[k], name: placeName(k)}) : goPlace(k); } else openSheet(k); });
 const showAuto = () => { for (const b of document.querySelectorAll('#autoseg button')) b.classList.toggle('on', b.dataset.auto === auto3d.tipo); };
 $('autoseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { auto3d.scegli(b.dataset.auto); showAuto(); } });
+$('rilsw').addEventListener('change', e => rilievi.scegli(e.target.checked));
 $('spdmap').addEventListener('change', e => { speedOn = e.target.checked; store.set('speedMap', speedOn); speedKeys = null; updateSpeed(); setTrafficLayer(); applySpeedBase(); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
 $('avvseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setAvvisi(b.dataset.a); if (avvisi === 'suoni') audio.suona('veloce', true); } });
@@ -6573,7 +6734,7 @@ addEventListener('resize', () => setTimeout(fixViewport, 120));
 initMap();
 boot();
 // esposto solo per i test
-window.__nav = {stats, motion, auto3d, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get stops(){ return stops; }, addStop, get tourBest(){ return tourBest; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
+window.__nav = {stats, motion, auto3d, rilievi, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get stops(){ return stops; }, addStop, get tourBest(){ return tourBest; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
 }
 </script>
 </body>
