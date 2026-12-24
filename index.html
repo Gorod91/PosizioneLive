@@ -837,6 +837,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
         <div id="autoseg" class="seg"><button data-auto="golf"><i style="background:#1b2f8c"></i>Golf</button><button data-auto="juke"><i style="background:#939ba0"></i>Juke</button></div>
         <div class="row" style="min-height:46px"><span class="t"><b>Rilievi in 3D</b><small>Quante volte l'altezza vera</small></span></div>
         <div id="rilseg" class="seg"><button data-x="0">Spenti</button><button data-x="1">1x</button><button data-x="2">2x</button><button data-x="3">3x</button></div>
+        <label class="row"><span class="t"><b>Ponti e cavalcavia in 3D</b><small>Con la mappa inclinata, da vicino</small></span><input id="swpon" class="sw" type="checkbox"></label>
         <label class="row"><span class="t"><b>Strade per velocità</b><small>Più chiare le più veloci</small></span><input id="spdmap" class="sw" type="checkbox"></label>
         <div id="spdleg"><span><i style="background:#fff"></i>veloce</span><span><i style="background:#b9bdc3"></i>principale</span><span><i style="background:#7c8087"></i>locale</span><span><i style="background:#d98f45"></i>rallentata</span><span><i style="background:#c2483f"></i>coda</span></div>
         <label class="row"><span class="t"><b>Pioggia e neve sulla mappa</b><small id="wxinfo">Adesso, da Open-Meteo</small></span><input id="wxmap" class="sw" type="checkbox"></label>
@@ -893,6 +894,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="suoni.js"></script>
+<script src="ponti3d.js"></script>
 <script src="voce.js"></script>
 <script>
 {
@@ -1601,6 +1603,7 @@ function initMap() {
     if (nav) { nav.drawnSeg = -1; nav.arrowK = -1; drawRoute(true); }
     if (stops.length) drawStops();
     if (fix) map.getSource('acc').setData(circle(fix.p, fix.acc));
+    ponti3d.stile(map);
   });
   map.on('error', e => {
     if (e?.error?.status === 403 || e?.error?.status === 401) toast('Chiave TomTom non valida');
@@ -1658,7 +1661,7 @@ function initMap() {
 }
 
 // ================= decodifica vector tile (MVT) minimale =================
-function mvtDecode(buf) {
+function mvtDecode(buf, solo) {   // solo: nome dell'unico livello che serve (gli altri si saltano)
   const b = new Uint8Array(buf), layers = [];
   let pos = 0;
   const varint = () => { let r = 0, s = 0, x; do { x = b[pos++]; r += (x & 0x7f) * 2**s; s += 7; } while (x & 0x80); return r; };
@@ -1685,7 +1688,7 @@ function mvtDecode(buf) {
     const L = {name:'', extent:4096, keys:[], values:[], feats:[]};
     while (pos < lend) {
       const k2 = varint(), f = k2 >> 3, t = k2 & 7;
-      if (f === 1) { const l = varint(); L.name = str(pos + l); pos += l; }
+      if (f === 1) { const l = varint(); L.name = str(pos + l); pos += l; if (solo && L.name !== solo) pos = lend; }
       else if (f === 3) { const l = varint(); L.keys.push(str(pos + l)); pos += l; }
       else if (f === 4) { const e = varint() + pos; L.values.push(readValue(e)); pos = e; }
       else if (f === 5) L.extent = varint();
@@ -2178,7 +2181,7 @@ function sema3dLayer(){   // disegna sema3dPts: [{node:[lon,lat], from:[lon,lat]
       // disegno dal più lontano al più vicino
       const list=[];
       for(const p of sema3dPts){ if(!sema3dNear.has(p.v)) continue; const q=map.project(p.node); if(q.x<-150||q.x>cw+150||q.y<-150||q.y>ch+300) continue;   // solo quelli sullo schermo
-        const pos=roadside(p.from,p.node,6*k*fz,22*k*fz*sideOf(p)); list.push({pos,mc:maplibregl.MercatorCoordinate.fromLngLat(pos,rilievi.alto(...pos)),d:-map.project(pos).y}); }
+        const pos=roadside(p.from,p.node,6*k*fz,22*k*fz*sideOf(p)); list.push({pos,mc:maplibregl.MercatorCoordinate.fromLngLat(pos,rilievi.alto(...pos)+ponti3d.su(p.node[0],p.node[1],bearing([p.from[1],p.from[0]],[p.node[1],p.node[0]]))),d:-map.project(pos).y}); }
       list.sort((a,b)=>b.d-a.d);
       for(const {pos,mc} of list){ const s=mc.meterInMercatorCoordinateUnits()*E; face(pos);
         // il palo deve restare dritto sullo schermo: giro attorno all'asse di vista finché la cima sta sopra la base
@@ -4939,7 +4942,7 @@ function drawRoute(force) {
   nav.drawnSeg = q.i;
   const feats = []; let cur = null, c = null;
   // davanti a un incrocio con le corsie disegnate la linea si sposta, con una curva dolce, nella corsia da prendere
-  const sh = nav.laneShift;
+  const sh = nav.laneShift, su = ponti3d.tratti();   // su: tratti disegnati sui ponti 3D, qui si saltano
   for (let i = q.head ? q.i + 1 : q.i; i < nav.pts.length - 1; i++) {
     const a = !q.head && i === q.i ? q.p : nav.pts[i], b = nav.pts[i+1], ci = nav.cls[i] || '';
     if (!cur || ci !== c) { cur = [[a[1], a[0]]]; c = ci; feats.push({type:'Feature', properties:{c}, geometry:{type:'LineString', coordinates: cur}}); }
@@ -4958,6 +4961,19 @@ function drawRoute(force) {
         prev = p; ps = s1;
       }
       continue;
+    }
+    if (su.length) {
+      const s0 = !q.head && i === q.i ? nav.s : nav.cum[i], s1 = nav.cum[i + 1], T = su.filter(t => t[1] > s0 && t[0] < s1);
+      if (T.length) {
+        for (const [t0, t1] of T) {
+          if (t0 > s0) { const p = pointAt(t0).p; cur.push([p[1], p[0]]); }
+          else if (cur.length === 1) feats.pop();
+          const p = pointAt(Math.min(t1, s1)).p; cur = [[p[1], p[0]]];
+          if (t1 < s1) feats.push({type:'Feature', properties:{c}, geometry:{type:'LineString', coordinates: cur}}); else cur = null;
+        }
+        if (cur) cur.push([b[1], b[0]]);
+        continue;
+      }
     }
     cur.push([b[1], b[0]]);
   }
@@ -5021,6 +5037,7 @@ function updateRouteHead() {
   const src = map.getSource('route-head');
   if (!src) return;
   if (!nav || !fix || !fix.onRoute) {
+    if (nav) nav.sTesta = null;
     if (nav && nav.dispI != null) { nav.dispI = null; drawRoute(true); }
     if (src._headOn) { src.setData({type:'FeatureCollection', features:[]}); src._headOn = false; }
     return;
@@ -5035,15 +5052,21 @@ function updateRouteHead() {
   if (best.i !== nav.dispI) { nav.dispI = best.i; drawRoute(true); }
   const sNow = nav.cum[best.i] + (nav.cum[best.i + 1] - nav.cum[best.i]) * best.t;
   if (Math.abs(sNow - (nav.stripS ?? -1e9)) > 20) { nav.stripS = sNow; drawStrip(sNow); }
-  let coords = [[p[1], p[0]], [b[1], b[0]]];
-  const sEnd = nav.cum[best.i + 1];
+  nav.sTesta = sNow;
+  const sEnd = nav.cum[best.i + 1], su = ponti3d.tratti().find(t => t[1] > sNow && t[0] < sEnd);
+  let coords = [[p[1], p[0]], [b[1], b[0]]], corsia = false;
   if ((nav.laneShift && sEnd > nav.laneShift.z0 && sNow < nav.laneShift.z3) || inArrow(sNow, sEnd)) {   // anche il pezzetto davanti all'auto segue la linea
-    coords = [];
+    coords = []; corsia = true;
     for (let s = sNow; s < sEnd; s += 2) { const r = linePt(s); coords.push([r[1], r[0]]); }
     const r = linePt(sEnd); coords.push([r[1], r[0]]);
   }
   const lt = laneThin(sNow), hp = {c: nav.cls[best.i] || ''};
   if (lt > .01) Object.assign(hp, {t: +lt.toFixed(2), sc: nav.laneShift.sc});   // stretta come la linea nella corsia
+  if (su && !corsia) {   // sui ponti la disegna ponti3d.js: a terra resta solo il pezzo prima (o, già sopra, quello dopo)
+    const s0 = su[0] > sNow ? sNow : Math.min(su[1], sEnd), s1 = su[0] > sNow ? su[0] : sEnd, A = pointAt(s0).p, B = pointAt(s1).p;
+    if (s1 - s0 <= .5) { if (src._headOn) { src.setData({type:'FeatureCollection', features:[]}); src._headOn = false; } return; }
+    coords = [[A[1], A[0]], [B[1], B[0]]];
+  }
   src.setData({type:'Feature', properties: hp, geometry:{type:'LineString', coordinates: coords}});
   src._headOn = true;
 }
@@ -6009,6 +6032,7 @@ const auto3d = (() => {
   // punto a terra davanti (f) e a destra (r) dell'auto, in metri dell'auto → pixel sullo schermo
   function schermo(f, r) {
     const o = map.project([shown[1], shown[0]]), a = (shownHdg - map.getBearing()) * D2R, c = Math.cos(map.getPitch() * D2R);
+    o.y += autoSu;
     return [o.x + (f * Math.sin(a) + r * Math.cos(a)) * PXM, o.y - (f * Math.cos(a) - r * Math.sin(a)) * PXM * c];
   }
   function fiamme(dt) {
@@ -6069,6 +6093,54 @@ const auto3d = (() => {
   };
 })();
 
+// ================= ponti e cavalcavia in 3D (ponti3d.js) =================
+// larghezza e colore delle strade come nello stile della mappa, così l'impalcato continua la strada: [classe per la larghezza, gradino di grigio]
+const PONTE_CLS = {motorway: ['motorway', 0], mlink: ['link', 1], primary: ['primary', 1], secondary: ['secondary', 1], link: ['link', 1], minor: ['minor', 2],
+  service: ['service', 2], trunk: ['trunk', 0], tertiary: ['tertiary', 2], privata: ['service', 2]};
+let rotta3d = {id: 0}, code3d = {dati: null, seg: []};
+let autoSu = 0;          // pixel di cui l'auto è alzata sul ponte (negativi = in su)
+const ponti3d = creaPonti3D({
+  mvtDecode, scuro: () => styleNow === 'dark', inclinata: () => (pitched || map.getPitch() > 3) && !(overview && map.getPitch() < 1),
+  esagera: () => rilievi.altezza,
+  stileStrade: (cls, z) => cls.map(c => {
+    const dk = styleNow === 'dark';
+    if (c === 'rail') return {bordo: Math.max(2.5, 6 * 2 ** (z - 17)), dentro: Math.max(1.5, 4.5 * 2 ** (z - 17)), colore: dk ? [.24, .25, .28] : [.62, .61, .60]};
+    const [wc, g] = PONTE_CLS[c], id = ROAD_W_LAYERS[wc].find(i => map.getLayer(i)), w = id && evalZoomW(map.getPaintProperty(id, 'line-width'), z) || 6;
+    const cid = id && [id + '_casing', id.replace('_inner', '_casing')].find(i => i !== id && map.getLayer(i)), b = cid && evalZoomW(map.getPaintProperty(cid, 'line-width'), z);
+    const col = c === 'privata' ? PRIV_COL[dk ? 'dark' : 'light'].road : speedOn ? ROAD_GRAY[dk ? 'dark' : 'light'][g] : coloreBase(id);
+    return {dentro: w, bordo: Math.max(w + 1.5, b || w + 2), colore: rgb3(col)};
+  }),
+  percorso: () => {
+    if (!nav || !nav.pts || !nav.cls) return null;
+    if (rotta3d.pts !== nav.pts || rotta3d.cls !== nav.cls) rotta3d = {id: rotta3d.id + 1, pts: nav.pts, cls: nav.cls, cum: nav.cum};
+    return rotta3d;
+  },
+  sAdesso: () => nav ? nav.sTesta ?? nav.s : 0,
+  percorsoCambiato: () => { if (nav && map.getSource('route')) drawRoute(true); },
+  // bordo bianco, bordo blu, blu, riga del traffico: come routeW
+  larghezzaPercorso: () => { const k = Math.max(0, Math.min(1, (map.getZoom() - 10) / 7)); return [8 + 15 * k, 6 + 12 * k, 3.4 + 10.6 * k, 1.5 + 5 * k]; },
+  // strade in coda, come il livello 'speed-jam'
+  code: () => {
+    const d = speedOn && map.getSource('speed') ? map.getSource('speed')._data : null;
+    if (d !== code3d.dati) { const seg = [];
+      for (const f of d && d.features || []) if (f.properties.t === 1 && f.properties.r < JAM_SLOW) { const l = f.geometry.coordinates; for (let i = 1; i < l.length; i++) seg.push([...l[i - 1], ...l[i], f.properties.r < JAM_STOP ? 2 : 1]); }
+      code3d = {dati: d, seg}; }
+    return code3d;
+  },
+  stileCode: z => ({w: evalZoomW(['interpolate', ['linear'], ['zoom'], 11, 1, 14, 2, 16, 4, 18, 8], z), colori: JAM_COL[styleNow === 'dark' ? 'dark' : 'light']}),
+  freccia: () => { const d = nav && map.getSource('man-arrow')?._data; return d && d.features && d.features.length ? d : null; },
+  larghezzaFreccia: () => { const w = v => evalZoomW(['interpolate', ['exponential', 1.6], ['zoom'], ...[12, 15, 17, 19].flatMap((z, i) => [z, v[i]])], map.getZoom()); return [w([6, 11, 19, 38]), w([3.5, 7, 12.5, 25])]; },
+});
+// colore di una strada dello stile, anche quando è un'espressione con il caso "privata" (vedi privColor)
+function coloreBase(id) { let v = id && map.getPaintProperty(id, 'line-color'); while (Array.isArray(v)) v = v.findLast(x => typeof x === 'string' || Array.isArray(x)); return v; }
+const rgbCache = new Map(), rgbCtx = document.createElement('canvas').getContext('2d');
+function rgb3(v) {
+  if (typeof v !== 'string') v = '#ffffff';
+  if (!rgbCache.has(v)) { rgbCtx.fillStyle = '#ffffff'; rgbCtx.fillStyle = v; const h = rgbCtx.fillStyle, m = /^#(..)(..)(..)/.exec(h); rgbCache.set(v, m ? [1, 2, 3].map(i => parseInt(m[i], 16) / 255) : (h.match(/[\d.]+/g) || [255, 255, 255]).slice(0, 3).map(x => x / 255)); }
+  return rgbCache.get(v);
+}
+ponti3d.on = store.get('ponti', true);
+
 // ================= animazione =================
 // zoom in guida come Waze: sui rettilinei si allontana quanto basta per vedere fino alla prossima svolta,
 // ma mai più lontano di MAX_ZOOM_OUT livelli rispetto allo zoom legato alla velocità (e mai sotto 14,3)
@@ -6109,6 +6181,8 @@ function frame(now) {
     if (dist(shown, target) > 300) shown = target.slice();
     else { const k = 1 - Math.exp(-dt/0.22); shown[0] += (target[0]-shown[0])*k; shown[1] += (target[1]-shown[1])*k; }
     shownHdg = (shownHdg + angDiff(shownHdg, want)*(1 - Math.exp(-dt/0.3)) + 360) % 360;
+    const su = ponti3d.alzaAuto(shown[0], shown[1], shownHdg, nav && fix.onRoute ? nav.sTesta ?? nav.s : null, dt);   // sul ponte l'auto sta sull'impalcato
+    if (Math.abs(su - autoSu) > .2 || (!su && autoSu)) { autoSu = su; marker.setOffset([0, su]); }
     marker.setLngLat([shown[1], shown[0]]); if (!auto3d.on) marker.setRotation(shownHdg);
     updateRouteHead();
     marker.getElement().classList.toggle('still', !(moving || compass != null));
@@ -6447,7 +6521,7 @@ function openAllFavs() { renderAllFavs(); $('allfavs').classList.add('open'); }
 function closeAllFavs() { favSorting = false; $('allfavs').classList.remove('open'); }
 const showRilievi = () => { for (const b of document.querySelectorAll('#rilseg button')) b.classList.toggle('on', +b.dataset.x === rilievi.altezza); };
 function renderPrefs() {
-  $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn; showRilievi(); showAuto();
+  $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn; showRilievi(); $('swpon').checked = ponti3d.on; showAuto();
   $('veloxsw').checked = veloxOn; showAvvisi();
   $('wxmap').checked = wxMapOn; $('wxmapleg').style.display = wxMapOn ? '' : 'none'; $('wxroute').checked = wxRouteOn; $('wxleg').style.display = wxRouteOn ? '' : 'none';
   for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
@@ -6783,6 +6857,7 @@ $('chips').addEventListener('click', e => { const b = e.target.closest('button')
 const showAuto = () => { for (const b of document.querySelectorAll('#autoseg button')) b.classList.toggle('on', b.dataset.auto === auto3d.tipo); };
 $('autoseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { auto3d.scegli(b.dataset.auto); showAuto(); } });
 $('rilseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { rilievi.scegli(+b.dataset.x); showRilievi(); } });
+$('swpon').addEventListener('change', e => { ponti3d.on = e.target.checked; store.set('ponti', ponti3d.on); });
 $('spdmap').addEventListener('change', e => { speedOn = e.target.checked; store.set('speedMap', speedOn); speedKeys = null; updateSpeed(); setTrafficLayer(); applySpeedBase(); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
 $('avvseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setAvvisi(b.dataset.a); if (avvisi === 'suoni') audio.suona('veloce', true); } });
@@ -6892,7 +6967,7 @@ addEventListener('resize', () => setTimeout(fixViewport, 120));
 initMap();
 boot();
 // esposto solo per i test
-window.__nav = {stats, motion, auto3d, rilievi, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get stops(){ return stops; }, addStop, get tourBest(){ return tourBest; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
+window.__nav = {ponti3d, chooseDest, onPos, stats, motion, auto3d, rilievi, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get stops(){ return stops; }, addStop, get tourBest(){ return tourBest; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
 }
 </script>
 </body>
