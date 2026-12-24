@@ -2241,7 +2241,7 @@ async function mapTileJson(k) {
   // stessa regola dei percorsi: una copia del sito più vecchia di una settimana, o dell'ultima preparazione, si riscarica
   if (idx.has(k) && navigator.onLine && (!c || Date.now() - c.at > 7 * 864e5 || c.at < idx.creato)) {
     const quiet = {check() {}, cancelled: false, track() {}, untrack() {}, status() {}, bytes() {}, progress() {}};
-    try { j = await fetchPronto(k, quiet); await idb.set('tile:' + k, {at: Date.now(), json: j}); } catch (_) {}
+    try { j = await fetchPronto(k, quiet); idb.set('tile:' + k, {at: Date.now(), json: j}); } catch (_) {}
   }
   return j || null;
 }
@@ -2516,8 +2516,11 @@ async function updateSpeed() {
   if (!map || !map.getSource('speed') || id === speedKeys) return;
   speedBusy = true;
   try {
-    // uno alla volta: aperto, un riquadro grande occupa decine di MB, e da lontano ne servono fino a 12. Se intanto la mappa si è spostata si lascia perdere
-    for (const k of keys) { await speedTile(k).catch(() => {}); if (speedAgain && speedKeysNow().join(',') !== id) return; }
+    // quattro alla volta: aperto, un riquadro grande occupa decine di MB, e da lontano ne servono fino a 12
+    for (let i = 0; i < keys.length; i += 4) {
+      await Promise.all(keys.slice(i, i + 4).map(k => speedTile(k).catch(() => {})));
+      if (speedAgain && speedKeysNow().join(',') !== id) return;   // intanto la mappa si è spostata: si riparte da lì
+    }
     speedKeys = id; map.getSource('speed')?.setData(speedGeo());
   } finally { speedBusy = false; if (speedAgain) { speedAgain = false; updateSpeed(); } }
 }
