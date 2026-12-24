@@ -795,6 +795,8 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
         <div class="row" style="border:0;min-height:46px"><span class="t"><b>La tua auto</b><small>In 3D sulla mappa, al posto della freccia</small></span></div>
         <div id="autoseg" class="seg"><button data-auto="golf"><i style="background:#1b2f8c"></i>Golf</button><button data-auto="juke"><i style="background:#939ba0"></i>Juke</button></div>
         <label class="row"><span class="t"><b>Rilievi in 3D</b><small>Strade in salita e in discesa</small></span><input id="rilsw" class="sw" type="checkbox"></label>
+        <div id="rilx"><div class="row" style="border:0;min-height:46px"><span class="t"><b>Altezza dei rilievi</b><small>Quante volte quella vera</small></span></div>
+        <div id="rilseg" class="seg"><button data-x="2">2x</button><button data-x="3">3x</button><button data-x="4">4x</button><button data-x="5">5x</button></div></div>
         <label class="row"><span class="t"><b>Colori per velocità</b><small>Dal rosso (lente) al verde (veloci), anche in guida</small></span><input id="spdmap" class="sw" type="checkbox"></label>
         <div id="spdleg"><i class="live"></i><small>Colori vivi: traffico in tempo reale (serve la chiave TomTom)</small><i></i><small>Colori tenui: stima da limiti e tipo di strada</small><span><b>lenta</b><b>veloce</b></span></div>
         <label class="row"><span class="t"><b>Pioggia e neve sulla mappa</b><small id="wxinfo">Adesso, da Open-Meteo</small></span><input id="wxmap" class="sw" type="checkbox"></label>
@@ -1124,8 +1126,7 @@ let pending = null;      // destinazione da confermare (pressione lunga)
 // ================= rilievi 3D =================
 // Colline e montagne vere (terreno di MapLibre): strade, percorso, corsie e frecce sono stesi sopra il rilievo, quindi salgono e scendono.
 // Quote da Terrain Tiles (AWS Open Data; in Europa EU-DEM, una quota ogni 25 m), senza chiave. Le altezze sono accentuate, perché
-// con quelle vere una salita al 7% quasi non si nota: ×2,2 fra le colline, scendendo fino a ×1,5 in alta montagna, dove di più
-// i versanti diventerebbero muri e coprirebbero la strada (vedi altezza()).
+// con quelle vere una salita al 7% quasi non si nota: ×3, o quanto scelto nelle Impostazioni (da 2 a 5). Uguale ovunque.
 // In pianura, o con la mappa in 2D, il terreno è spento: la mappa resta identica a prima e non consuma di più.
 const rilievi = (() => {
   const URL_QUOTE = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
@@ -1133,7 +1134,7 @@ const rilievi = (() => {
   const SORG = {type: 'raster-dem', tiles: [URL_QUOTE], encoding: 'terrarium', tileSize: 256, maxzoom: 12,
     attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank">Rilievi: Terrain Tiles, EU-DEM Copernicus</a>'};
   const PIATTI = {background: 1, fill: 1, line: 1, raster: 1, hillshade: 1};   // livelli che MapLibre stende sul terreno
-  let on = store.get('rilievi', true), vicini = false, meta = 2, k = 0, ordine = null, zoomSteso = 0, salita = 0;
+  let on = store.get('rilievi', true), vicini = false, meta = Math.min(5, Math.max(2, +store.get('rilieviX', 3) || 3)), k = 0, ordine = null, zoomSteso = 0, salita = 0;
 
   // --- dintorni: c'è dislivello? riquadri di quote a zoom 10 (un punto ogni ~100 m), letti a parte perché servono anche a 3D spento
   const quote = new Map();
@@ -1166,9 +1167,6 @@ const rilievi = (() => {
     }
     return hi - lo >= DISLIVELLO || !manca ? hi - lo : null;
   }
-
-  // quanto accentuare, dal dislivello nei dintorni: 2,2 fino a 150 m, 1,5 da 900 m in su
-  const altezza = d => 2.2 - .7 * Math.min(1, Math.max(0, Math.log(Math.max(1, d) / 150) / Math.log(6)));
 
   // --- livelli: MapLibre stende in una volta sola solo i livelli "piatti" vicini fra loro. Con il terreno acceso percorso e
   // strade vanno quindi tutti sotto scritte, case e icone; quando si spegne torna l'ordine di prima.
@@ -1205,11 +1203,11 @@ const rilievi = (() => {
     ordina(); caseStese(true); k = .001;
     map.setTerrain({source: 'quote3d', exaggeration: k});
     // Le strade stese sono immagini, una per riquadro. Schermi molto fitti (iPhone): più punti, altrimenti sarebbero sfocate.
-    // La memoria grafica resta sotto quella di serie: al massimo 20 riquadri e un solo buffer di profondità per tutti.
+    // La memoria grafica resta sotto quella di serie: al massimo 26 riquadri e un solo buffer di profondità per tutti.
     const P = map.painter, T = map.terrain, R = P.renderToTexture;
     if (devicePixelRatio > 2) T.qualityFactor = 3;
     R.destruct(); const N = P.renderToTexture = new R.constructor(P, T), crea = R.pool._createObject;
-    N.pool = new R.pool.constructor(P.context, 20, T.sourceCache.tileSize * T.qualityFactor);
+    N.pool = new R.pool.constructor(P.context, 26, T.sourceCache.tileSize * T.qualityFactor);
     let fondo = null;
     N.pool._createObject = function (id) {
       const o = crea.call(this, id), d = o.fbo.depthAttachment;
@@ -1237,7 +1235,7 @@ const rilievi = (() => {
     if (on) {
       const c = map.getCenter(), mpp = 40075016 * Math.cos(c.lat * D2R) / (512 * 2 ** map.getZoom()), box = map.getContainer();
       const d = dislivello(c, Math.min(60000, Math.max(2000, mpp * Math.max(box.clientWidth, box.clientHeight))));
-      if (d != null) { vicini = d >= (vicini ? DISLIVELLO * .6 : DISLIVELLO); meta = altezza(d); }
+      if (d != null) vicini = d >= (vicini ? DISLIVELLO * .6 : DISLIVELLO);
     }
     ombre();
     if (map.terrain) ordina();   // livelli aggiunti dopo (traffico, meteo…)
@@ -1246,6 +1244,8 @@ const rilievi = (() => {
     get on() { return on; },
     get stato() { return {on, vicini, acceso: !!(map && map.terrain), k, salita}; },
     scegli(v) { on = v; store.set('rilievi', v); guarda(); },
+    get altezza() { return meta; },
+    alza(x) { meta = x; store.set('rilieviX', x); },
     guarda, via,
     // a ogni fotogramma: il rilievo cresce e si abbassa piano, mai di scatto
     frame(dt) {
@@ -1254,7 +1254,7 @@ const rilievi = (() => {
       if (k < .01 && vuole && !map.isSourceLoaded('quote3d')) return;   // si alza quando le quote sono arrivate
       const a = vuole ? meta : 0;
       if (k !== a) {
-        k += (a - k) * (1 - Math.exp(-dt / (vuole && k > 1.4 ? 4 : .4))); if (Math.abs(a - k) < .004) k = a;   // ai ritocchi in viaggio si arriva in vari secondi
+        k += (a - k) * (1 - Math.exp(-dt / .4)); if (Math.abs(a - k) < .004) k = a;
         if (!k) { via(); return; }
         map.terrain.exaggeration = k; map.painter.terrainFacilitator.dirty = true; map.triggerRepaint();
       }
@@ -1269,7 +1269,7 @@ const rilievi = (() => {
     pendenza(p, h, dt) {
       let g = 0;
       if (map.terrain) { const a = move(p, 25, h), b = move(p, -25, h); g = Math.atan((rilievi.alto(a[1], a[0]) - rilievi.alto(b[1], b[0])) / 50) / D2R; }
-      return salita += (Math.max(-18, Math.min(18, g)) - salita) * (1 - Math.exp(-dt / .5));
+      return salita += (Math.max(-25, Math.min(25, g)) - salita) * (1 - Math.exp(-dt / .5));
     },
   };
 })();
@@ -6296,8 +6296,13 @@ function moveFav(k, d) {
 }
 function openAllFavs() { renderAllFavs(); $('allfavs').classList.add('open'); }
 function closeAllFavs() { favSorting = false; $('allfavs').classList.remove('open'); }
+// l'altezza si sceglie solo a rilievi accesi
+function showRilievi() {
+  $('rilsw').checked = rilievi.on; $('rilx').style.display = rilievi.on ? '' : 'none';
+  for (const b of document.querySelectorAll('#rilseg button')) b.classList.toggle('on', +b.dataset.x === rilievi.altezza);
+}
 function renderPrefs() {
-  $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn; $('rilsw').checked = rilievi.on; showAuto();
+  $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn; showRilievi(); showAuto();
   $('veloxsw').checked = veloxOn; showAvvisi();
   $('wxmap').checked = wxMapOn; $('wxmapleg').style.display = wxMapOn ? '' : 'none'; $('wxroute').checked = wxRouteOn; $('wxleg').style.display = wxRouteOn ? '' : 'none';
   for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
@@ -6627,7 +6632,8 @@ $('chips').addEventListener('click', e => { const b = e.target.closest('button')
   if (places[k]) { const add = addMode; closeSheet(); add ? addStop({...places[k], name: placeName(k)}) : goPlace(k); } else openSheet(k); });
 const showAuto = () => { for (const b of document.querySelectorAll('#autoseg button')) b.classList.toggle('on', b.dataset.auto === auto3d.tipo); };
 $('autoseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { auto3d.scegli(b.dataset.auto); showAuto(); } });
-$('rilsw').addEventListener('change', e => rilievi.scegli(e.target.checked));
+$('rilsw').addEventListener('change', e => { rilievi.scegli(e.target.checked); showRilievi(); });
+$('rilseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { rilievi.alza(+b.dataset.x); showRilievi(); } });
 $('spdmap').addEventListener('change', e => { speedOn = e.target.checked; store.set('speedMap', speedOn); speedKeys = null; updateSpeed(); setTrafficLayer(); applySpeedBase(); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
 $('avvseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setAvvisi(b.dataset.a); if (avvisi === 'suoni') audio.suona('veloce', true); } });
