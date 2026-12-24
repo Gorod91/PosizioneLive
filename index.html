@@ -388,6 +388,48 @@ body.nav .favmk{display:none}
 #askdel{display:none;background:none;color:#ff6b62;padding:0 6px}
 #askdel svg{width:24px;height:24px;display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .hdr{font-size:15px;opacity:.6;margin:14px 9px 5px}
+/* ---- risultati sulla mappa: la mappa resta libera, in verticale fra ricerca ed elenco, in orizzontale a destra dell'elenco ---- */
+.hdr.onres{opacity:1;padding-right:0}
+.hdr.onres span{opacity:.6}
+.hdr.onres button{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:14px;background:#1d232d;font-size:16px;font-weight:700;color:#8fb9ff;opacity:1}
+.hdr.onres svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.rnum,.rpick,#srchere{display:none}
+.onmap .rnum{display:grid;place-items:center;flex:none;width:44px;height:52px;min-height:0;padding:0;background:none}
+.rnum i,.srchpin i{font:800 15px/1 Figtree,system-ui,sans-serif}
+.rnum i{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--red);color:#fff}
+.onmap .resrow{border-radius:14px;padding-right:6px}
+.onmap .resrow.sel{background:#22304a}
+.onmap .resrow.sel .rnum i{background:var(--blue)}
+.onmap .resrow.sel .rpick{display:block;flex:none;background:var(--blue);min-height:46px;padding:0 13px;font-size:16px}
+#sheet.onmap #chips,#sheet.onmap #shint{display:none!important}
+#sheet.onmap .hdr.onres{position:sticky;top:0;z-index:1;background:var(--bg);margin:0;padding:6px 0 6px 9px}
+#sheet.onmap #srchere.show{display:block;pointer-events:auto;background:#fff;color:#0a3fae;font-size:16px;min-height:44px;padding:0 18px;border-radius:22px;box-shadow:0 3px 12px rgba(0,0,0,.4)}
+body.srch #side,body.srch #fab,body.srch #recenter,body.srch #gps,body.srch #short,body.srch #ask,body.srch #strip,body.srch #ver,body.srch #reach,body.srch #hail,body.srch #prefs,body.srch #allfavs{visibility:hidden!important}
+body.srch .favmk{pointer-events:none;opacity:.55}
+body.srch #toast{z-index:9;bottom:auto!important;top:calc(140px + env(safe-area-inset-top))!important}
+@media (orientation:landscape){body.srch #toast{top:calc(70px + env(safe-area-inset-top))!important}}
+.srchpin{width:36px;height:46px;cursor:pointer;z-index:2}
+.srchpin svg{width:100%;height:100%;display:block;fill:#e6261f;filter:drop-shadow(0 2px 4px rgba(0,0,0,.4))}
+.srchpin i{position:absolute;left:0;right:0;top:11px;text-align:center;color:#fff;font-style:normal;pointer-events:none}
+.srchpin span{position:absolute;top:100%;left:50%;transform:translateX(-50%);max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 13px/1.3 Figtree,system-ui,sans-serif;color:#151a22;background:#ffffffe6;border-radius:7px;padding:1px 6px;pointer-events:none}
+.srchpin.nolab span{display:none}
+.srchpin.sel{z-index:4}
+.srchpin.sel svg{fill:var(--blue);transform:scale(1.25);transform-origin:50% 100%}
+.srchpin.sel i{top:3px;font-size:18px}
+.srchpin.sel span{display:block}
+@media (orientation:portrait){
+  #sheet.onmap{background:none;pointer-events:none}
+  #sheet.onmap #sbar,#sheet.onmap #setting-for,#sheet.onmap #results{pointer-events:auto}
+  #sheet.onmap #q,#sheet.onmap #close{box-shadow:0 4px 14px rgba(0,0,0,.4)}
+  #sheet.onmap #srchere{align-self:center;margin-top:10px}
+  #sheet.onmap #results{flex:0 0 44%;box-sizing:border-box;margin:auto -16px calc(-14px - env(safe-area-inset-bottom));padding:0 12px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-radius:23px 23px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.35)}
+  body.srch .maplibregl-ctrl-bottom-right{bottom:44%!important}
+}
+@media (orientation:landscape){
+  #sheet.onmap{--sw:calc(max(320px,43vw) + env(safe-area-inset-left));right:auto;width:var(--sw);box-sizing:border-box;padding-right:12px;grid-template-columns:minmax(0,1fr);box-shadow:6px 0 24px rgba(0,0,0,.35)}
+  #sheet.onmap #results,#sheet.onmap.setting #results{grid-column:1;margin-bottom:0}
+  #sheet.onmap #srchere{position:absolute;top:calc(14px + env(safe-area-inset-top));left:calc(var(--sw) + (100vw - var(--sw))/2);transform:translateX(-50%);white-space:nowrap}
+}
 /* ---- avviso statistiche (prima apertura) ---- */
 #statsintro{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;
   padding:calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
@@ -765,6 +807,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
 <div id="sheet">
   <div id="sbar"><input id="q" type="search" placeholder="Dove andiamo?" autocomplete="off" enterkeyhint="search"><button id="close">Chiudi</button></div>
   <div id="setting-for"></div>
+  <button id="srchere">Cerca in questa zona</button>
   <div id="chips"></div>
   <div id="results"></div>
   <p id="shint">Puoi anche tenere premuto un punto sulla mappa per navigare fin lì.</p>
@@ -1113,6 +1156,7 @@ function saveView() {
 // zoom in navigazione: 3 livelli (0 normale, 1 da vicino, -1 da lontano), spostano lo zoom automatico legato alla velocità
 let navZoom = store.get('navZoom', 0);
 const NAV_ZOOM_OFS = {'-1': -1.3, '0': 0, '1': 1};
+let srchMap = false;     // risultati della ricerca mostrati sulla mappa
 let touching = 0, lastInteract = 0, overview = false;       // dito sulla mappa, ultimo tocco, panoramica del percorso
 let blend = 1, blendFrom = null, camPad = {top:0, bottom:0, left:0, right:0};
 let lastFrame = performance.now(), wake = null, marker, destMarker = null, map;
@@ -1606,6 +1650,9 @@ function initMap() {
   map.on('mouseenter', 'hist-hit', () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', 'hist-hit', () => { map.getCanvas().style.cursor = ''; });
   map.on('contextmenu', e => askDest({p:[e.lngLat.lat, e.lngLat.lng], name:'Punto sulla mappa'}));
+  // spostando la mappa durante la ricerca compare "Cerca in questa zona"
+  const moved = e => { if (srchMap && e.originalEvent) $('srchere').classList.add('show'); };
+  map.on('dragend', moved); map.on('zoomend', moved); map.on('move', labelSrch);
   map.on('moveend', wxOnMove); map.on('zoomend', wxPtsZoom);
   map.once('idle', () => loadWxMap(true));
 }
@@ -1931,7 +1978,11 @@ function drawHist() {
   renderDock();
   const src = map && map.getSource('hist'); if (!src) return;
   src.setData(histGeo());
-  const vis = nav ? 'none' : 'visible';
+  histVis();
+}
+function histVis() {
+  if (!map) return;
+  const vis = nav || srchMap ? 'none' : 'visible';
   for (const id of ['hist-hit', 'hist-dot', 'hist-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis);
 }
 function addHistLayers() {
@@ -6065,7 +6116,7 @@ function frame(now) {
     // sicurezza: se iOS si "perde" la fine del tocco, dopo 3 s fermi il dito si considera alzato
     if (touching && now - lastInteract > 3000) touching = 0;
     // in navigazione, dopo 8 secondi senza toccare la mappa, torna a seguirti
-    if (!follow && nav && !touching && !overview && !busy && now - lastInteract > 8000) recenter();
+    if (!follow && nav && !srchMap && !touching && !overview && !busy && now - lastInteract > 8000) recenter();
     if (follow && !touching) {
       const kk = 1 - Math.exp(-dt/0.45);
       camBearing = (camBearing + angDiff(camBearing, headingUp ? shownHdg : 0)*kk + 360) % 360;
@@ -6124,42 +6175,133 @@ function updateGpsState(now) {
 
 // ================= ricerca destinazione =================
 let searchT, searchAbort;
-async function search(q) {
+// onMap: appena ci sono i risultati apre la mappa (tasto Cerca della tastiera); box: solo nella zona inquadrata [sud, ovest, nord, est]
+async function search(q, onMap = false, box = null) {
   if (searchAbort) searchAbort.abort(); searchAbort = new AbortController();
   const near = fix ? fix.p : [45.5416, 10.2118];
   try {
     let items = [];
     if (ttKey) {
-      const r = await fetch(`https://api.tomtom.com/search/2/search/${encodeURIComponent(q)}.json?key=${encodeURIComponent(ttKey)}&limit=8&language=it-IT&typeahead=true&lat=${near[0]}&lon=${near[1]}`, {signal: searchAbort.signal});
+      const r = await fetch(`https://api.tomtom.com/search/2/search/${encodeURIComponent(q)}.json?key=${encodeURIComponent(ttKey)}&limit=8&language=it-IT&typeahead=true${box ? `&topLeft=${box[2]},${box[1]}&btmRight=${box[0]},${box[3]}` : `&lat=${near[0]}&lon=${near[1]}`}`, {signal: searchAbort.signal});
       if (r.ok) items = (await r.json()).results.map(x => ({p:[x.position.lat, x.position.lon], name: x.poi?.name || x.address.streetName || x.address.freeformAddress, sub: x.address.freeformAddress}));
     }
     if (!items.length) {
-      const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lat=${near[0]}&lon=${near[1]}`, {signal: searchAbort.signal});
+      const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8${box ? `&bbox=${box[1]},${box[0]},${box[3]},${box[2]}` : `&lat=${near[0]}&lon=${near[1]}`}`, {signal: searchAbort.signal});
       items = (await r.json()).features.map(f => { const p = f.properties;
         return {p:[f.geometry.coordinates[1], f.geometry.coordinates[0]], name: p.name || [p.street, p.housenumber].filter(Boolean).join(' '),
                 sub: [p.street && p.name ? p.street + (p.housenumber ? ' ' + p.housenumber : '') : '', p.postcode, p.city || p.county, p.country].filter(Boolean).join(', ')}; });
     }
+    if (box) items = items.filter(x => x.p[0] >= box[0] && x.p[0] <= box[2] && x.p[1] >= box[1] && x.p[1] <= box[3]);
+    if (box && !items.length) { toast('Nessun risultato in questa zona'); return; }
     renderResults(items, 'Risultati');
-  } catch (e) { if (e.name !== 'AbortError') $('results').innerHTML = '<div class="hdr">Ricerca non riuscita</div>'; }
+    if (!items.length) $('results').innerHTML = '<div class="hdr">Nessun risultato</div>';
+    if (box) $('srchere').classList.remove('show'); else if (onMap) openSrchMap();
+  } catch (e) { if (e.name === 'AbortError') return; if (srchMap) toast('Ricerca non riuscita'); else $('results').innerHTML = '<div class="hdr">Ricerca non riuscita</div>'; }
 }
-let shownItems = [];
+let shownItems = [], shownSearch = false;   // shownSearch: sono risultati di una ricerca, non la cronologia
 // una riga di risultato: testo (tocco = anteprima), Vai (parte subito), Anteprima, e × per la cronologia
 const PREV_ICON = '<svg viewBox="0 0 24 24"><path d="M5 17V8.8a3.1 3.1 0 0 1 6.2 0v8.4a3.1 3.1 0 0 0 6.2 0V15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="5" cy="19" r="3"/><path fill-rule="evenodd" d="M17.4 1.5A4.9 4.9 0 0 0 12.5 6.4c0 3.4 4.9 8 4.9 8s4.9-4.6 4.9-8a4.9 4.9 0 0 0-4.9-4.9zm0 3a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8z"/></svg>';
 function resRow(x, i, near, lead = '', clearable = false, buttons = true) {
   return `<div class="resrow" data-i="${i}" data-k="${x.p ? x.p.join() : ''}">${lead}`
-    + `<button class="res" data-i="${i}"><b>${esc(x.name || 'Senza nome')}</b><small>${esc(x.sub || '')}${near ? ' · ' + fmtDist(dist(near, x.p)) : ''}</small><em class="rtoll"></em></button>`
+    + `<button class="res" data-i="${i}"><b>${esc(x.name || 'Senza nome')}</b><small>${esc(x.sub || '')}${near ? ' · ' + fmtDist(dist(near, x.p)).replace(' ', '\u00a0') : ''}</small><em class="rtoll"></em></button>`
     + (addMode ? `<em class="rdet">${stops.some(s => dist(s.p, x.p) < 30) ? 'già nel percorso' : ''}</em>` : '')
     + (buttons ? `<button class="rgo" data-i="${i}" aria-label="Parti subito"><span class="eur">€</span>Vai</button>`
       + `<button class="rprev" data-i="${i}" aria-label="Anteprima del percorso">${PREV_ICON}</button>` : '')
+    + (lead && !buttons ? `<button class="rpick" data-i="${i}">${addMode ? 'Aggiungi' : 'Scegli'}</button>` : '')
     + (clearable ? `<button class="resx" data-i="${i}" aria-label="Togli dalla cronologia"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>` : '')
     + '</div>';
 }
 function renderResults(items, title, clearable = false) {
-  shownItems = items;
+  shownItems = items; shownSearch = title === 'Risultati' && items.length > 0;
+  if (srchMap && !shownSearch) hideSrchMap();
   const near = fix ? fix.p : null;
-  $('results').innerHTML = (items.length ? `<div class="hdr">${esc(title)}</div>` : '') + items.map((x, i) => resRow(x, i, near, '', clearable && !addMode, !setMode && !addMode)).join('');
+  $('results').innerHTML = (!items.length ? '' : shownSearch && map ? `<div class="hdr onres"><span>${esc(title)}</span><button id="tomap"></button></div>` : `<div class="hdr">${esc(title)}</div>`)
+    + items.map((x, i) => resRow(x, i, near, shownSearch ? `<button class="rnum" data-i="${i}" aria-label="Mostra sulla mappa"><i>${i + 1}</i></button>` : '', clearable && !addMode, !setMode && !addMode)).join('');
+  if (shownSearch) { srchBtn(); if (srchMap) drawSrchPins(); }
   if (addMode) markDetours(items, 5); else if (!setMode) markTolls($('results'), items, 5);
 }
+// ---- risultati sulla mappa ----
+// Segnaposti numerati come le righe dell'elenco. Tocco sul segnaposto = evidenzia la riga (Vai e Anteprima sono lì);
+// tocco sul numero della riga = porta la mappa su quel posto. Alla chiusura la mappa torna com'era.
+let srchPins = [], srchCam = null;
+const SRCH_PIN = '<svg viewBox="0 0 36 46"><path d="M18 1.5C9 1.5 1.8 8.6 1.8 17.4 1.8 29 18 44.5 18 44.5S34.2 29 34.2 17.4C34.2 8.6 27 1.5 18 1.5z" stroke="#fff" stroke-width="2"/></svg>';
+function srchBtn() { const b = $('tomap'); if (!b) return;
+  b.innerHTML = srchMap ? '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Elenco' : '<svg viewBox="0 0 24 24"><path d="M9 4 3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20"/></svg>Vedi sulla mappa'; }
+function clearSrchPins() { for (const m of srchPins) m.remove(); srchPins = []; }
+function openSrchMap() {
+  if (!map || !shownSearch || !$('sheet').classList.contains('open')) return;
+  if (!srchCam) srchCam = {follow, center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch(), padding: {...map.getPadding()}};
+  srchMap = true; follow = false; clearPin(); $('ask').style.display = 'none';
+  document.body.classList.add('srch'); $('sheet').classList.add('onmap'); $('srchere').classList.remove('show');
+  $('q').blur(); $('results').scrollTop = 0;
+  srchBtn(); histVis(); drawSrchPins(); requestAnimationFrame(fitSrch);
+}
+// torna all'elenco a tutto schermo
+function hideSrchMap() {
+  if (!srchMap) return;
+  srchMap = false; clearSrchPins(); srchBtn(); histVis();
+  document.body.classList.remove('srch'); $('sheet').classList.remove('onmap');
+}
+// ricerca chiusa: la mappa torna dov'era prima
+function endSrchMap() {
+  hideSrchMap();
+  const c = srchCam; srchCam = null; if (!c) return;
+  if (previewing) fitPreview();
+  else if (nav || c.follow) { recenter(); if (!nav) recZoom = c.zoom; }
+  else { const {follow: _, ...cam} = c; map.jumpTo(cam); }
+}
+function drawSrchPins() {
+  clearSrchPins();
+  srchPins = shownItems.map((x, i) => {
+    const el = document.createElement('div'); el.className = 'srchpin nolab';
+    el.innerHTML = `${SRCH_PIN}<i>${i + 1}</i><span>${esc(x.name || '')}</span>`;
+    el.addEventListener('click', e => { e.stopPropagation(); selSrch(i); });
+    return new maplibregl.Marker({element: el, anchor: 'bottom'}).setLngLat([x.p[1], x.p[0]]).addTo(map);
+  });
+  labelSrch();
+}
+// il nome compare solo dove non copre un altro segnaposto
+function labelSrch() {
+  if (!srchMap) return;
+  const pts = srchPins.map(m => map.project(m.getLngLat())), lab = [], f = srchFree();
+  srchPins.forEach((m, i) => { const p = pts[i];
+    const ok = p.x > f.left + 66 && p.x < f.right - 66 && !pts.some((q, j) => j !== i && Math.abs(q.x - p.x) < 86 && q.y > p.y - 4 && q.y < p.y + 68) && !lab.some(q => Math.abs(q.x - p.x) < 134 && Math.abs(q.y - p.y) < 22);
+    if (ok) lab.push(p);
+    m.getElement().classList.toggle('nolab', !ok); });
+}
+function selSrch(i, go = false) {
+  srchPins.forEach((m, j) => m.getElement().classList.toggle('sel', j === i));
+  const box = $('results');
+  for (const r of box.querySelectorAll('.resrow')) r.classList.toggle('sel', +r.dataset.i === i);
+  const row = box.querySelector('.resrow.sel'), h = box.querySelector('.hdr'); if (!row) return;
+  box.scrollTo({top: box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - h.offsetHeight - 4, behavior: 'smooth'});
+  if (go) { const x = shownItems[i]; map.easeTo({center: [x.p[1], x.p[0]], zoom: Math.max(map.getZoom(), 15), duration: 600}); }
+}
+// parte di mappa libera, in pixel
+function srchFree() {
+  const land = innerWidth > innerHeight, sh = $('sheet').getBoundingClientRect(), top = $('setting-for').offsetHeight ? $('setting-for') : $('sbar');
+  return land ? {left: sh.right, top: 0, right: innerWidth, bottom: innerHeight}
+    : {left: 0, top: top.getBoundingClientRect().bottom, right: innerWidth, bottom: $('results').getBoundingClientRect().top};
+}
+// inquadra i risultati. Quelli molto più lontani degli altri restano fuori, altrimenti i vicini finirebbero uno sull'altro: ci si arriva dal numero
+function fitSrch() {
+  if (!srchMap || !shownItems.length) return;
+  const me = fix ? fix.p : null, x0 = shownItems[0], b = new maplibregl.LngLatBounds();
+  const ds = shownItems.map(x => dist(me || x0.p, x.p)).sort((a, c) => a - c), lim = Math.max(5000, 2 * ds[(ds.length - 1) >> 1]);
+  for (const x of shownItems) if (x === x0 || dist(me || x0.p, x.p) <= lim) b.extend([x.p[1], x.p[0]]);
+  if (me && ds[0] < 30000) b.extend([me[1], me[0]]);
+  const f = srchFree();
+  map.setPadding({top: 0, bottom: 0, left: 0, right: 0});
+  map.fitBounds(b, {padding: {top: f.top + 62, bottom: innerHeight - f.bottom + 34, left: f.left + 40, right: innerWidth - f.right + 40}, bearing: 0, pitch: 0, duration: 600, maxZoom: 16});
+}
+function srchHere() {
+  const q = $('q').value.trim(), f = srchFree(), at = (x, y) => map.unproject([x, y]);
+  const c = [at(f.left, f.top), at(f.right, f.top), at(f.left, f.bottom), at(f.right, f.bottom)], la = c.map(p => p.lat), lo = c.map(p => p.lng);
+  if (q) search(q, false, [Math.min(...la), Math.min(...lo), Math.max(...la), Math.max(...lo)].map(v => +v.toFixed(5)));
+}
+$('srchere').addEventListener('click', srchHere);
+addEventListener('resize', () => { if (srchMap) requestAnimationFrame(fitSrch); });
+
 // toglie un solo posto dalla cronologia (tasto × nella lista Cerca o cestino nel riquadro "Navigare fino a…?")
 function removeHist(x) {
   history = history.filter(r => r !== x); store.set('history', history); drawHist();
@@ -6371,7 +6513,7 @@ function openSheet(mode = null) {
   void $('sheet').offsetHeight; fitChips();
   try { $('q').focus({preventScroll: true}); } catch (_) { $('q').focus(); }
 }
-function closeSheet() { $('sheet').classList.remove('open'); $('q').blur(); setMode = null; addMode = false; if (document.body.classList.contains('tedit')) keepEdit(); }
+function closeSheet() { clearTimeout(searchT); if (searchAbort) searchAbort.abort(); endSrchMap(); $('sheet').classList.remove('open'); $('q').blur(); setMode = null; addMode = false; if (document.body.classList.contains('tedit')) keepEdit(); }
 function savePlace(kind, x) {
   const label = PLACE_NAME[kind] ? undefined : placeName(kind), icon = iconKey(kind); delete newLabel[kind]; delete newIcon[kind];
   places[kind] = {p: x.p, name: x.name, sub: x.sub || x.name, ...(label ? {label} : {}), icon}; store.set('places', places);
@@ -6401,6 +6543,7 @@ function goPlace(kind) {
 let pendingPin = null;
 function clearPin() { if (pendingPin) { pendingPin.remove(); pendingPin = null; } }
 function askDest(x) {
+  if (srchMap) return;
   pending = x; clearPin();
   const el = document.createElement('div'); el.className = 'pin';
   el.innerHTML = '<svg viewBox="0 0 32 44"><path d="M16 1C7.7 1 1 7.6 1 15.8 1 27 16 43 16 43s15-16 15-27.2C31 7.6 24.3 1 16 1z" fill="#e6261f" stroke="#fff" stroke-width="2"/><circle cx="16" cy="16" r="5.5" fill="#fff"/></svg>';
@@ -6533,8 +6676,12 @@ $('stop').addEventListener('click', () => { if (performance.now() - ctlSince < 6
 $('close').addEventListener('click', closeSheet);
 $('q').addEventListener('input', e => { clearTimeout(searchT); const q = e.target.value.trim();
   if (q.length < 3) { showHistory(); return; } searchT = setTimeout(() => search(q), 350); });
-$('q').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(searchT); const q = e.target.value.trim(); if (q) search(q); } });
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(searchT); const q = e.target.value.trim(); if (q) search(q, true); } });
+$('q').addEventListener('focus', hideSrchMap);   // con la tastiera aperta serve l'elenco a tutto schermo
 $('results').addEventListener('click', e => {
+  if (e.target.closest('#tomap')) { srchMap ? hideSrchMap() : openSrchMap(); return; }
+  const n = e.target.closest('.rnum'); if (n) { selSrch(+n.dataset.i, true); return; }
+  const k = e.target.closest('.rpick'); if (k) { chooseDest(shownItems[+k.dataset.i]); return; }
   const x = e.target.closest('.resx'); if (x) { removeHist(shownItems[+x.dataset.i]); return; }
   const g = e.target.closest('.rgo'); if (g) { chooseDest(shownItems[+g.dataset.i]); return; }
   const b = e.target.closest('.res,.rprev'); if (b) chooseDest(shownItems[+b.dataset.i], true); });
