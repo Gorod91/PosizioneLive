@@ -3132,7 +3132,12 @@ function canTurn(g, e, e2) {
   if (g.eto[e2] === g.efrom[e] && g.adj[g.eto[e]].length > 1) return false;  // niente inversioni a U se c'è un'alternativa
   return true;
 }
-const edgeTime = (g, e) => g.elen[e] / (g.espd[e] * (g.fac[e] || 1));
+// Traffico TomTom a metà peso (24/12/2026, statistiche di guida: dove TomTom segnalava rallentamenti si impiegava
+// l'84% del tempo stimato, altrove il 105%; mediana d'arrivo −15%). g.fac resta la velocità TomTom vera (colori, statistiche):
+// nei tempi conta solo una parte del rallentamento. Strade chiuse (fac = 0) restano escluse da ok() in A*.
+const TT_WEIGHT = 0.5;
+const facT = f => !f || f >= 1 ? 1 : 1 - (1 - f) * TT_WEIGHT;
+const edgeTime = (g, e) => g.elen[e] / (g.espd[e] * facT(g.fac[e]));
 // Strade secondarie (residenziali, senza classifica, zone 30/residenziali): nessun sovrapprezzo, costano il
 // tempo stimato (velocità per tipo di strada, vedi wayKmh). Servono solo a misurare le scorciatoie proposte.
 const MINOR_HW = new Set(['residential', 'unclassified', 'living_street']);
@@ -3658,7 +3663,7 @@ function startNav(dest, res) {
          cls: res.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : ''),
          lim: res.path.map(e => g.ways[g.eway[e]].limit), drawnSeg: -1,
          // secondi persi per il traffico su ogni tratto (tempo col traffico − tempo a strada libera)
-         delay: res.path.map(e => g.elen[e] / (g.espd[e] * (g.fac[e] || 1)) - g.elen[e] / g.espd[e])};
+         delay: res.path.map(e => edgeTime(g, e) - g.elen[e] / g.espd[e])};
   if (isTour()) Object.assign(nav.man[nav.man.length - 1], {text: `Tappa: ${dest.name}`, said: true});   // l'arrivo lo dice stopReached
   nav.velox = veloxOnPath(pts, cum);
   tripBegin(dest, res);
@@ -4243,7 +4248,7 @@ async function refreshTrafficNav() {
     nav.ct = routeTimes(g, nav.path, nav.endT);
     { const said = new Set(nav.incs.filter(x => x.said).map(x => x.txt + x.m)); nav.incs = incOnPath(g, nav.path, nav.cum); for (const x of nav.incs) x.said = said.has(x.txt + x.m); }
     nav.cls = nav.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : '');
-    nav.delay = nav.path.map(e => g.elen[e] / (g.espd[e] * (g.fac[e] || 1)) - g.elen[e] / g.espd[e]);
+    nav.delay = nav.path.map(e => edgeTime(g, e) - g.elen[e] / g.espd[e]);
     nav.stripS = -1e9;
     drawRoute(true);
     const remaining = remainingTime();
