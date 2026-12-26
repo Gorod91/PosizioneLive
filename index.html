@@ -1518,6 +1518,7 @@ function initMap() {
       }
     } catch (_) {}
     try { privateRoads(); } catch (_) {}
+    try { streetNames(); } catch (_) {}
     map.addSource('acc', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
     map.addLayer({id:'acc', type:'fill', source:'acc', paint:{'fill-color':'#0a5cff','fill-opacity':.13}});
     map.addSource('route', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
@@ -1987,6 +1988,18 @@ function histVis() {
   if (!map) return;
   const vis = nav || srchMap ? 'none' : 'visible';
   for (const id of ['hist-hit', 'hist-dot', 'hist-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis);
+}
+// In guida niente nomi delle vie sulla mappa: piccoli e storti, in movimento non si leggono. Restano i numeri delle strade
+// (A4, SS45bis…) e i nomi dei paesi; finita la guida torna tutto
+function streetNames() {
+  if (!map) return;
+  for (const L of map.getStyle()?.layers || [])
+    if (L['source-layer'] === 'transportation_name' && /^highway[-_]name/.test(L.id) && L.id !== 'highway_name_motorway')
+      map.setLayoutProperty(L.id, 'visibility', nav ? 'none' : 'visible');
+  // le fermate dell'autobus si chiamano come le vie ("Via Milano 99") e prendevano il posto dei nomi tolti: via anche quelle
+  const T = map.getLayer('poi_transit'); if (!T) return;
+  if (nav && !T.noBus) { T.noBus = {f: map.getFilter('poi_transit')}; map.setFilter('poi_transit', ['all', T.noBus.f || true, ['!=', ['get', 'class'], 'bus']]); }
+  else if (!nav && T.noBus) { map.setFilter('poi_transit', T.noBus.f); T.noBus = null; }
 }
 function addHistLayers() {
   map.addSource('hist', {type: 'geojson', data: histGeo()});
@@ -3670,7 +3683,7 @@ function startNav(dest, res) {
   drawRoute(true); drawVelox();
   if (destMarker) destMarker.remove();
   destMarker = new maplibregl.Marker({color:'#e6261f'}).setLngLat([dest.p[1], dest.p[0]]).addTo(map);
-  document.body.classList.add('nav'); drawHist(); applyView();
+  document.body.classList.add('nav'); drawHist(); streetNames(); applyView();
   calcLegs();
   $('turn').classList.remove('reroute');
   if (follow || !overview) recenter();
@@ -3711,7 +3724,7 @@ function showCtl() {
 function endNav(msg) {
   tripClose(false);
   hideShortcut(); closeTourEdit();
-  nav = null; clearTour(); document.body.classList.remove('nav', 'ctl'); clearTimeout(ctlT); overview = false; applyView();
+  nav = null; clearTour(); document.body.classList.remove('nav', 'ctl'); clearTimeout(ctlT); overview = false; streetNames(); applyView();
   hideHail(); drawWx(); wxMapVis(); drawVelox(); veloxChip(); avvisoChip();
   map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('route-head')?.setData({type:'FeatureCollection', features:[]});
