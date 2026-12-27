@@ -25,10 +25,18 @@ async function fonemi(testo) {
   m.callMain(['-l', 'it', '--input', JSON.stringify([{text: testo}]), '--espeak_data', '/espeak-ng-data']);
   return righe.flatMap(r => JSON.parse(r).phonemes);
 }
-// ^ inizio, $ fine, _ fra un fonema e l'altro; Miro è stato addestrato con "r" e non "ɾ": con quella sbagliata le erre spariscono
+// Miro è stato addestrato con "r" e non "ɾ" (con quella le erre spariscono). Due casi vanno allungati in "rː":
+// la doppia (espeak scrive "rɾ"), che come "rr" esce moscia: Ferrara, birra; e la erre dopo vocale accentata e prima
+// di consonante, che quasi non si sente: corso, Alberto. Dopo una "a" non accentata la doppia "rr" viene meglio: arrivato.
+function erre(fon) {
+  return fon.join('').replaceAll('ʲ', '').replaceAll('ɾ', 'r')
+    .replace(/(ˈ?.)rr/gu, (t, v) => v === 'a' ? t : v + 'rː')
+    .replace(/(ˈ[aeiouɛɔɪʊ])r(?=[bdfkɡlmnɲpstvzʃʒʎ])/gu, '$1rː');
+}
+// ^ inizio, $ fine, _ fra un fonema e l'altro
 function numeri(fon) {
   const o = [SIMBOLI['^'], SIMBOLI._];
-  for (let c of fon) { if (c === 'ʲ') continue; if (c === 'ɾ') c = 'r'; if (c in SIMBOLI) o.push(SIMBOLI[c], SIMBOLI._); }
+  for (const c of erre(fon)) if (c in SIMBOLI) o.push(SIMBOLI[c], SIMBOLI._);
   o.push(SIMBOLI.$); return o;
 }
 
