@@ -6037,9 +6037,8 @@ setInterval(drTick, 1000);
 // prima, o senza sensori, dalla velocità GPS (un secondo dopo). Frena sotto −0,8 m/s², fiamme sopra 1,9 m/s².
 // Più la mappa è lontana, più l'auto è piccola: piena da zoom 17 in su, un quarto da circa 11 in giù. In guida lo zoom cala con la
 // velocità e con la svolta lontana (navZoomTarget): piena sotto i 30 km/h vicino a una svolta, metà in autostrada.
-// PROVA (Francesco, 28/12/2026): per ora solo aprendo l'app con ?prova=auto; nell'app normale l'auto resta a misura piena.
-const AUTO_ZOOM = {da: 17, passo: .35, min: .25}, PROVA_AUTO = new URLSearchParams(location.search).get('prova') === 'auto';
-const autoGrande = z => PROVA_AUTO ? Math.max(AUTO_ZOOM.min, Math.min(1, 2 ** (AUTO_ZOOM.passo * (z - AUTO_ZOOM.da)))) : 1;
+const AUTO_ZOOM = {da: 17, passo: .35, min: .25};
+const autoGrande = z => Math.max(AUTO_ZOOM.min, Math.min(1, 2 ** (AUTO_ZOOM.passo * (z - AUTO_ZOOM.da))));
 const auto3d = (() => {
   const FRENA = -0.8, SPINTA = 1.9;
   let k = 1, PXM = 22;          // grandezza di adesso e pixel per metro dell'auto
