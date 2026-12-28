@@ -32,7 +32,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb400;outline-offse
 .me{width:53px;height:53px;pointer-events:none}
 .me svg{width:100%;height:100%;filter:drop-shadow(0 2px 7px rgba(0,0,0,.45))}
 .me.still .arrow{display:none}.me:not(.still) .dot{display:none}
-.me.auto{width:320px;height:320px}.me.auto svg{display:none}.me canvas{display:none;width:100%;height:100%}.me.auto canvas{display:block}
+.me.auto{width:320px;height:320px;display:grid;place-items:center}.me.auto svg{display:none}.me canvas{display:none;width:100%;height:100%}.me.auto canvas{display:block}
 #fiamme{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none}
 
 /* ---- pannelli: verticale ---- */
@@ -6030,8 +6030,14 @@ setInterval(drTick, 1000);
 // Il segnaposto è la Golf 3D (auto3d.js) al posto della freccia; finché non è caricata, o se WebGL non va, resta la freccia.
 // Stop e fiamme: dall'accelerometro (motion.push, subito) appena ha imparato com'è montato il telefono;
 // prima, o senza sensori, dalla velocità GPS (un secondo dopo). Frena sotto −0,8 m/s², fiamme sopra 1,9 m/s².
+// Più la mappa è lontana, più l'auto è piccola: piena da zoom 17 in su, un quarto da circa 11 in giù. In guida lo zoom cala con la
+// velocità e con la svolta lontana (navZoomTarget): piena sotto i 30 km/h vicino a una svolta, metà in autostrada.
+// PROVA (Francesco, 28/12/2026): per ora solo aprendo l'app con ?prova=auto; nell'app normale l'auto resta a misura piena.
+const AUTO_ZOOM = {da: 17, passo: .35, min: .25}, PROVA_AUTO = new URLSearchParams(location.search).get('prova') === 'auto';
+const autoGrande = z => PROVA_AUTO ? Math.max(AUTO_ZOOM.min, Math.min(1, 2 ** (AUTO_ZOOM.passo * (z - AUTO_ZOOM.da)))) : 1;
 const auto3d = (() => {
-  const FRENA = -0.8, SPINTA = 1.9, PXM = 22;
+  const FRENA = -0.8, SPINTA = 1.9;
+  let k = 1, PXM = 22;          // grandezza di adesso e pixel per metro dell'auto
   let tipo = store.get('auto', 'golf') === 'juke' ? 'juke' : 'golf';      // l'auto scelta nelle Impostazioni
   let car = null, mod = null, prove = 0, hist = [], acc = 0, accT = 0, frena = false, spinge = false, sens = false, cambio = 0, freccia = 0;
   let cv = null, cx = null, fuoco = [], resto = 0;
@@ -6090,7 +6096,7 @@ const auto3d = (() => {
     if (spinge) for (resto += dt * 60; resto > 1; resto--) {
       const [x, y] = schermo(-2.2 - Math.random() * .3, (Math.random() < .5 ? -1 : 1) * .6 + (Math.random() - .5) * .2), q = rilievi.aTerra(x, y);
       const t = Math.random() < .3 ? 1.6 + Math.random() * .8 : .5 + Math.random() * .5;   // qualcuna resta accesa sulla strada
-      fuoco.push({q, t, max: t, r: 7 + Math.random() * 7});
+      fuoco.push({q, t, max: t, r: (7 + Math.random() * 7) * k});
     }
     if (!fuoco.length) { if (cv && cv.style.display !== 'none') cv.style.display = 'none'; return; }
     if (!cv) { cv = document.createElement('canvas'); cv.id = 'fiamme'; cx = cv.getContext('2d'); marker.getElement().before(cv); }
@@ -6109,7 +6115,7 @@ const auto3d = (() => {
   }
   return {
     get on() { return !!car; },
-    get stato() { return {pronta: !!car, frena, spinge, acc, sens, freccia}; },
+    get stato() { return {pronta: !!car, k, frena, spinge, acc, sens, freccia}; },
     get tipo() { return tipo; },
     scegli(t) { if (t === tipo) return; tipo = t; store.set('auto', t); if (car) smonta(); if (mod) riprova(); },
     // se il file non arriva (rete assente all'apertura) si riprova: prima di allora c'è la freccia
@@ -6138,6 +6144,7 @@ const auto3d = (() => {
       const giro = ((shownHdg - map.getBearing()) % 360 + 360) % 360;
       // in salita l'auto si vede più dall'alto, in discesa più da dietro, come la strada su cui sta
       const inclina = Math.max(0, map.getPitch() - rilievi.pendenza(shown, shownHdg, dt) * Math.cos(giro * D2R));
+      k = autoGrande(map.getZoom()); PXM = 22 * k; car.misura(k);
       car.disegna({giro, inclina, notte: isDark(), frena, spinge, freccia: freccia = frecciaOra(now), v: fix.speed || 0, dt});
       fiamme(dt);
     },

@@ -461,6 +461,7 @@ const amberF = [-1, 1].map(s => { const g = glow(AMBER, juke ? 1.95 : 2.02, juke
 // La Juke non ha la freccia dinamica: si accende tutta insieme.
 const LAMPO = 0.80, SCORRE = 0.20, ACCESA = 0.40;
 const FOV = 18, DIST = LATO / PX_M / 2 / Math.tan(FOV * Math.PI / 360), camera = new THREE.PerspectiveCamera(FOV, 1, 5, 120), RAD = Math.PI / 180;
+const GRADINI = [.25, .32, .4, .5, .64, .8, 1]; let gradino = 1;
 let key = '', eta = 0, lean = 0, verso = 0, fase = 0;
 return {
   canvas: renderer.domElement,
@@ -487,6 +488,12 @@ return {
     M.tailLed.emissiveIntensity = frena ? 9 : notte ? 4 : 1.7; M.brakeLed.emissiveIntensity = frena ? 14 : 0;
     [turn.x, turn.y].forEach((t, i) => { side[i].emissiveIntensity = t ? 6 : 0; amberF[i].visible = amberH[i].visible = t > 0; amberH[i].material.opacity = Math.min(1, t); amber[i].forEach(g => g.visible = t > 0 && t >= g.userData.at); });
     renderer.render(scene, camera); return true;
+  },
+  // k = quanto è grande l'auto (1 = misura piena). Il disegno si rifà a gradini, così da lontano resta nitido e costa meno
+  misura(k) {
+    const g = GRADINI.find(x => x >= k - 1e-6) ?? 1, el = renderer.domElement;
+    if (g !== gradino) { gradino = g; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, g < .7 ? 3 : 2)); renderer.setSize(LATO * g, LATO * g, false); key = ''; }
+    el.style.width = el.style.height = LATO * k + 'px';
   },
   rifai() { key = ''; },
   chiudi() { renderer.dispose(); renderer.forceContextLoss(); },
