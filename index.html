@@ -927,7 +927,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
         <h3>Informazioni sulla mappa</h3>
         <div class="card">
           <label class="row"><span class="t"><b>Strade per velocità</b><small>Più chiare le più veloci</small></span><input id="spdmap" class="sw" type="checkbox"></label>
-          <div id="spdleg"><span><i style="background:#fff"></i>veloce</span><span><i style="background:#b9bdc3"></i>principale</span><span><i style="background:#7c8087"></i>locale</span><span><i style="background:#d98f45"></i>rallentata</span><span><i style="background:#c2483f"></i>coda</span></div>
+          <div id="spdleg"><span><i style="background:#fff"></i>veloce</span><span><i style="background:#b9bdc3"></i>principale</span><span><i style="background:#7c8087"></i>locale</span></div>
           <label class="row"><span class="t"><b>Pioggia e neve</b><small id="wxinfo">Adesso, da Open-Meteo</small></span><input id="wxmap" class="sw" type="checkbox"></label>
           <div id="wxmapleg"><i></i><span><b>debole</b><b>forte</b></span><span class="k"><em style="background:#cfe0ff"></em>neve<em style="background:#8c939c"></em>nebbia<em style="background:#e03ad8"></em>grandine</span></div>
         </div>
@@ -1438,8 +1438,20 @@ const ROAD_GRAY = {light: ['#ffffff', '#f3f0ea', '#d9d4ca'], dark: ['#e3e8ee', '
 let stileMappa = store.get('stile', '3d') === 'classico' ? 'classico' : '3d';
 const roadGray = () => (stileMappa === '3d' ? citta3d.GRIGI : ROAD_GRAY)[styleNow === 'dark' ? 'dark' : 'light'];
 const FAST_KMH = 62, MAIN_KMH = 43;   // velocità stimate (wayKmh) da cui una strada è veloce o principale
-const JAM_COL = {light: ['#d98f45', '#c2483f'], dark: ['#c07a3a', '#b8483f']};   // rallentata, in coda
-const JAM_SLOW = .7, JAM_STOP = .35;   // velocità attuale / stima, stesse soglie del percorso
+// Livelli di traffico, dal più leggero al più grave: c = codice sul percorso (h e f contano come coda), max = velocità
+// attuale / stima sotto cui valgono, light/dark = riga sulle altre strade, via = riga sul percorso.
+// Quattro colori, scelti da Francesco il 28/12/2026 (prima erano due: arancione e rosso).
+const JAM = [
+  {c: 'l', max: .85, light: '#e6b400', dark: '#c9a227', via: '#ffe100', nome: 'lieve'},
+  {c: 's', max: .7, light: '#e07b1f', dark: '#c96f2a', via: '#ff8a00', nome: 'rallentata'},
+  {c: 'h', max: .35, light: '#cc2f2a', dark: '#c43c36', via: '#e6261f', nome: 'coda'},
+  {c: 'f', max: .2, light: '#6e1024', dark: '#8a1538', via: '#6e0018', nome: 'ferma'}];
+const jamLevel = r => JAM.findLastIndex(j => r < j.max);   // −1 = scorrevole
+const jamCls = r => (JAM[jamLevel(r)] || {c: ''}).c;
+const inCoda = c => c === 'h' || c === 'f';
+// colore della riga secondo il rapporto v (espressione di MapLibre): i gradini vanno dal più lento al più veloce
+const jamStep = (v, mode) => { const q = JAM.toReversed(); return ['step', v, q[0][mode], ...q.slice(1).flatMap((j, i) => [q[i].max, j[mode]])]; };
+const jamShown = v => ['<', v, JAM[0].max];
 // Larghezza delle strade dello stile della mappa, per classe (motorway, trunk, …, minor, service, link), così i colori
 // coprono esattamente la strada originale invece di starci sopra come una linea in più. Le espressioni dello stile
 // (interpolate/step sullo zoom, già allargate ×2,1 in style.load) si campionano a vari zoom.
@@ -1525,13 +1537,13 @@ function setTrafficLayer() {
     trafDirty = true;
     return;
   }
-  const jam = JAM_COL[styleNow === 'dark' ? 'dark' : 'light'], lvl = ['to-number', ['get','traffic_level'], 1];
+  const lvl = ['to-number', ['get','traffic_level'], 1];
   map.addSource('traffic', {type:'vector', tiles: trafficTiles(), minzoom: 0, maxzoom: 22});
   map.addLayer({id:'traffic', type:'line', source:'traffic', 'source-layer':'Traffic flow',
-    filter: ['<', lvl, JAM_SLOW],
+    filter: jamShown(lvl),
     layout: {'line-join':'round','line-cap':'round'},
     paint: {'line-width': ['interpolate',['linear'],['zoom'],10,1.5,16,5],
-            'line-color': ['step', lvl, jam[1], JAM_STOP, jam[0]]}}, 'route-casing');
+            'line-color': jamStep(lvl, styleNow === 'dark' ? 'dark' : 'light')}}, 'route-casing');
 }
 // tema della mappa: chiaro, scuro o automatico (segue la modalità scura dell'iPhone)
 let theme = store.get('theme', 'auto');
@@ -1659,7 +1671,7 @@ function initMap() {
     for (const [k, color, width, more] of [
       ['-casing', '#0640b8', routeW([6,18], 3.5)],
       ['-line', '#2f7dff', routeW([3.4,14], 2.5)],
-      ['-core', ['match',['get','c'],'h','#e6261f','#ff9500'], routeW([1.5,6.5], 1.1), {filter: ['in',['get','c'],['literal',['h','s']]]}],
+      ['-core', ['match',['get','c'],...JAM.flatMap(j => [j.c, j.via]),'#ff9500'], routeW([1.5,6.5], 1.1), {filter: ['!=',['get','c'],'']}],
     ]) for (const [id, src] of [['route', 'route'], ['head', 'route-head']])
       map.addLayer({id: id + k, type:'line', source: src, layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color': color, 'line-width': width}, ...more});
     // scorciatoia proposta: tratteggio verde sopra il percorso, finché l'avviso è aperto
@@ -2542,7 +2554,7 @@ function addSpeedLayer() {
   // di scritte in assoluto: nello stile scuro è il nome dei laghi, sotto le strade, e il traffico restava coperto.
   const ls = map.getStyle().layers, after = f => { const i = ls.findLastIndex(f); return (ls.slice(i + 1).find(L => L.type === 'symbol') || {}).id || 'route-casing'; };
   speedBefore = after(L => ROAD_FILL(L) && !/^bridge/.test(L.id));
-  const mode = styleNow === 'dark' ? 'dark' : 'light', [fast, main, local] = roadGray(), jam = JAM_COL[mode];
+  const mode = styleNow === 'dark' ? 'dark' : 'light', [fast, main, local] = roadGray();
   baseRoadColor.clear(); applySpeedBase();
   map.addSource('speed', {type: 'geojson', data: speedGeo(), tolerance: .5});
   map.addLayer({id: 'speed', type: 'line', source: 'speed', layout: {'line-join': 'round', 'line-cap': 'round'},
@@ -2550,9 +2562,9 @@ function addSpeedLayer() {
               ['any', ['>=', ['get', 'v'], MAIN_KMH], ['in', ['get', 'c'], ['literal', ['trunk', 'primary', 'secondary']]]], main, local],
             'line-width': roadWidthExpr(['get', 'c'])}}, speedBefore);
   // le code sopra anche ai ponti
-  map.addLayer({id: 'speed-jam', type: 'line', source: 'speed', filter: ['all', ['==', ['get', 't'], 1], ['<', ['get', 'r'], JAM_SLOW]],
+  map.addLayer({id: 'speed-jam', type: 'line', source: 'speed', filter: ['all', ['==', ['get', 't'], 1], jamShown(['get', 'r'])],
     layout: {'line-join': 'round', 'line-cap': 'round'},
-    paint: {'line-color': ['step', ['get', 'r'], jam[1], JAM_STOP, jam[0]],
+    paint: {'line-color': jamStep(['get', 'r'], mode),
             'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 14, 2, 16, 4, 18, 8]}}, after(ROAD_FILL));
   speedKeys = null; updateSpeed();
 }
@@ -3796,7 +3808,7 @@ function startNav(dest, res) {
   hideShortcut();
   nav = {dest, gid: g.gid, pts, cum, ct, incs: incOnPath(g, res.path, cum), path: res.path, endT, mode: res.mode || 'normal', total: cum[cum.length-1], man: buildManeuvers(g, res.path, cum), k: 1, seg: 0, s: 0, off: 0, lastRoute: Date.now(),
          // per ogni tratto: livello di traffico (h coda, s rallentato) e limite di velocità della strada
-         cls: res.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : ''),
+         cls: res.path.map(e => jamCls(g.fac[e])),
          lim: res.path.map(e => g.ways[g.eway[e]].limit), drawnSeg: -1,
          // secondi persi per il traffico su ogni tratto (tempo col traffico − tempo a strada libera)
          delay: res.path.map(e => edgeTime(g, e) - g.elen[e] / g.espd[e])};
@@ -4311,7 +4323,7 @@ function showPreview(dest, res, from) {
   syncStops(dest);
   const g = graph, {pts, cum, ct, endT} = routeShape(g, res), T = ct[ct.length - 1], total = cum[cum.length - 1];
   previewing = {dest, res, from, g, at: Date.now(), T, D: total, pts};
-  const cls = res.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : '');
+  const cls = res.path.map(e => jamCls(g.fac[e]));
   const feats = []; let cur = null, c = null;
   for (let i = 0; i < pts.length - 1; i++) {
     if (!cur || cls[i] !== c) { cur = [[pts[i][1], pts[i][0]]]; c = cls[i]; feats.push({type:'Feature', properties:{c}, geometry:{type:'LineString', coordinates: cur}}); }
@@ -4383,7 +4395,7 @@ async function refreshTrafficNav() {
     const g = graph;
     nav.ct = routeTimes(g, nav.path, nav.endT);
     { const said = new Set(nav.incs.filter(x => x.said).map(x => x.txt + x.m)); nav.incs = incOnPath(g, nav.path, nav.cum); for (const x of nav.incs) x.said = said.has(x.txt + x.m); }
-    nav.cls = nav.path.map(e => g.fac[e] < 0.35 ? 'h' : g.fac[e] < 0.7 ? 's' : '');
+    nav.cls = nav.path.map(e => jamCls(g.fac[e]));
     nav.delay = nav.path.map(e => edgeTime(g, e) - g.elen[e] / g.espd[e]);
     nav.stripS = -1e9;
     drawRoute(true);
@@ -5146,7 +5158,7 @@ function drawStrip(sNow) {
   if (!hasTraffic || !nav) return;
   const W = Math.min(50000, nav.total - sNow);
   if (W < 50) return;
-  const col = {h: '#e6261f', s: '#ff9500', '': '#2fbf71'};
+  const col = {'': '#2fbf71'}; for (const j of JAM) col[j.c] = j.via;
   const stops = []; let i = Math.max(0, nav.dispI ?? nav.seg);
   let runC = null, runStart = 0;
   const pct = x => Math.max(0, Math.min(100, (x - sNow) / W * 100)).toFixed(2) + '%';
@@ -5155,9 +5167,9 @@ function drawStrip(sNow) {
   for (; i < nav.pts.length - 1 && nav.cum[i] < sNow + W; i++) {
     const c = nav.cls[i] || '', a = Math.max(nav.cum[i], sNow);
     if (c !== runC) { if (runC !== null) stops.push(`${col[runC]} ${pct(runStart)} ${pct(a)}`); runC = c; runStart = a; }
-    if (c) {
-      if (!jam) jam = {start: a, end: nav.cum[i + 1], delay: 0, c, closed: false};
-      if (!jam.closed) { jam.end = nav.cum[i + 1]; jam.delay += nav.delay[i] || 0; if (c === 'h') jam.c = 'h'; }
+    if (c && c !== 'l') {
+      if (!jam) jam = {start: a, end: nav.cum[i + 1], delay: 0, c: inCoda(c) ? 'h' : c, closed: false};
+      if (!jam.closed) { jam.end = nav.cum[i + 1]; jam.delay += nav.delay[i] || 0; if (inCoda(c)) jam.c = 'h'; }
     } else if (jam && !jam.closed) { if (jam.end - jam.start < 100) jam = null; else jam.closed = true; }
   }
   if (runC !== null) stops.push(`${col[runC]} ${pct(runStart)} ${pct(sNow + W)}`);
@@ -5175,12 +5187,12 @@ function drawStrip(sNow) {
 // Un avviso solo, fra 600 m e 1,5 km prima, mentre vai a più di 30 km/h; la stessa coda non si ripete per 5 minuti.
 let codaSaid = null;
 function codaOnFix(v, turnSoon) {
-  if (v < 8 || turnSoon || nav.cls[nav.seg] === 'h' || !(ttKey && graph && graph.trafficAt)) return false;
+  if (v < 8 || turnSoon || inCoda(nav.cls[nav.seg]) || !(ttKey && graph && graph.trafficAt)) return false;
   const lim = Math.max(600, Math.min(1500, v * 40));
   let a = -1, b = 0, delay = 0;
   for (let i = nav.seg + 1; i < nav.cls.length; i++) {
     if (a < 0 && nav.cum[i] > nav.s + lim) return false;
-    if (nav.cls[i] === 'h') { if (a < 0) a = nav.cum[i]; b = nav.cum[i + 1]; delay += nav.delay[i] || 0; if (b - a >= 200 && delay >= 60) break; }
+    if (inCoda(nav.cls[i])) { if (a < 0) a = nav.cum[i]; b = nav.cum[i + 1]; delay += nav.delay[i] || 0; if (b - a >= 200 && delay >= 60) break; }
     else if (a >= 0 && nav.cum[i + 1] - b > 100) { a = -1; delay = 0; }      // era solo un semaforo: si guarda più avanti
   }
   if (a < 0 || b - a < 200 || delay < 60 || a - nav.s < 100) return false;
@@ -6293,11 +6305,14 @@ const ponti3d = creaPonti3D({
   code: () => {
     const d = speedOn && map.getSource('speed') ? map.getSource('speed')._data : null;
     if (d !== code3d.dati) { const seg = [];
-      for (const f of d && d.features || []) if (f.properties.t === 1 && f.properties.r < JAM_SLOW) { const l = f.geometry.coordinates; for (let i = 1; i < l.length; i++) seg.push([...l[i - 1], ...l[i], f.properties.r < JAM_STOP ? 2 : 1]); }
+      for (const f of d && d.features || []) if (f.properties.t === 1 && f.properties.r < JAM[0].max) { const l = f.geometry.coordinates; for (let i = 1; i < l.length; i++) seg.push([...l[i - 1], ...l[i], jamLevel(f.properties.r) + 1]); }
       code3d = {dati: d, seg}; }
     return code3d;
   },
-  stileCode: z => ({w: evalZoomW(['interpolate', ['linear'], ['zoom'], 11, 1, 14, 2, 16, 4, 18, 8], z), colori: JAM_COL[styleNow === 'dark' ? 'dark' : 'light']}),
+  stileCode: z => ({w: evalZoomW(['interpolate', ['linear'], ['zoom'], 11, 1, 14, 2, 16, 4, 18, 8], z), colori: (m => JAM.map(j => j[m]))(styleNow === 'dark' ? 'dark' : 'light')}),
+  // riga del traffico sul percorso: livello 0 (niente) … JAM.length, e i loro colori
+  livello: c => JAM.findIndex(j => j.c === c) + 1,
+  coloriPercorso: () => JAM.map(j => j.via),
   freccia: () => { const d = nav && map.getSource('man-arrow')?._data; return d && d.features && d.features.length ? d : null; },
   larghezzaFreccia: () => { const w = v => evalZoomW(['interpolate', ['exponential', 1.6], ['zoom'], ...[12, 15, 17, 19].flatMap((z, i) => [z, v[i]])], map.getZoom()); return [w([6, 11, 19, 38]), w([3.5, 7, 12.5, 25])]; },
 });
@@ -7083,6 +7098,7 @@ $('autoseg').addEventListener('click', e => { const b = e.target.closest('button
 $('rilseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { rilievi.scegli(+b.dataset.x); showRilievi(); } });
 $('stileseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { scegliStile(b.dataset.s); showStile(); } });
 $('swpon').addEventListener('change', e => { ponti3d.on = e.target.checked; store.set('ponti', ponti3d.on); });
+$('spdleg').insertAdjacentHTML('beforeend', JAM.map(j => `<span><i style="background:${j.light}"></i>${j.nome}</span>`).join(''));
 $('spdmap').addEventListener('change', e => { speedOn = e.target.checked; store.set('speedMap', speedOn); speedKeys = null; updateSpeed(); setTrafficLayer(); applySpeedBase(); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
 $('avvseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setAvvisi(b.dataset.a); if (avvisi === 'suoni') audio.suona('veloce', true); } });
