@@ -1438,23 +1438,18 @@ const roadGray = () => (stileMappa === '3d' ? citta3d.GRIGI : ROAD_GRAY)[styleNo
 const FAST_KMH = 62, MAIN_KMH = 43;   // velocità stimate (wayKmh) da cui una strada è veloce o principale
 // Livelli di traffico, dal più leggero al più grave: c = codice sul percorso (h e f contano come coda), max = velocità
 // attuale / stima sotto cui valgono, light/dark = riga sulle altre strade, via = riga sul percorso.
-// Prototipo (chiesto da Francesco, 28/12/2026): ?prova=traffico → quattro colori; ?prova=traffico5 → anche il verde
-// sulle altre strade dove TomTom dice che si scorre.
-const PROVA = new URLSearchParams(location.search).get('prova') || '';
-const JAM = /^traffico/.test(PROVA) ? [
+// Quattro colori, scelti da Francesco il 28/12/2026 (prima erano due: arancione e rosso).
+const JAM = [
   {c: 'l', max: .85, light: '#e6b400', dark: '#c9a227', via: '#ffe100', nome: 'lieve'},
   {c: 's', max: .7, light: '#e07b1f', dark: '#c96f2a', via: '#ff8a00', nome: 'rallentata'},
   {c: 'h', max: .35, light: '#cc2f2a', dark: '#c43c36', via: '#e6261f', nome: 'coda'},
-  {c: 'f', max: .2, light: '#6e1024', dark: '#8a1538', via: '#6e0018', nome: 'ferma'}] : [
-  {c: 's', max: .7, light: '#d98f45', dark: '#c07a3a', via: '#ff9500', nome: 'rallentata'},
-  {c: 'h', max: .35, light: '#c2483f', dark: '#b8483f', via: '#e6261f', nome: 'coda'}];
-const JAM_FREE = PROVA === 'traffico5' ? {light: '#5aa66a', dark: '#4a8a5a', nome: 'scorre'} : null;
+  {c: 'f', max: .2, light: '#6e1024', dark: '#8a1538', via: '#6e0018', nome: 'ferma'}];
 const jamLevel = r => JAM.findLastIndex(j => r < j.max);   // −1 = scorrevole
 const jamCls = r => (JAM[jamLevel(r)] || {c: ''}).c;
 const inCoda = c => c === 'h' || c === 'f';
 // colore della riga secondo il rapporto v (espressione di MapLibre): i gradini vanno dal più lento al più veloce
-const jamStep = (v, mode) => { const q = JAM.toReversed(); return ['step', v, q[0][mode], ...q.slice(1).flatMap((j, i) => [q[i].max, j[mode]]), ...(JAM_FREE ? [JAM[0].max, JAM_FREE[mode]] : [])]; };
-const jamShown = v => JAM_FREE ? ['>=', v, 0] : ['<', v, JAM[0].max];
+const jamStep = (v, mode) => { const q = JAM.toReversed(); return ['step', v, q[0][mode], ...q.slice(1).flatMap((j, i) => [q[i].max, j[mode]])]; };
+const jamShown = v => ['<', v, JAM[0].max];
 // Larghezza delle strade dello stile della mappa, per classe (motorway, trunk, …, minor, service, link), così i colori
 // coprono esattamente la strada originale invece di starci sopra come una linea in più. Le espressioni dello stile
 // (interpolate/step sullo zoom, già allargate ×2,1 in style.load) si campionano a vari zoom.
@@ -6306,11 +6301,11 @@ const ponti3d = creaPonti3D({
   code: () => {
     const d = speedOn && map.getSource('speed') ? map.getSource('speed')._data : null;
     if (d !== code3d.dati) { const seg = [];
-      for (const f of d && d.features || []) if (f.properties.t === 1 && (JAM_FREE || f.properties.r < JAM[0].max)) { const l = f.geometry.coordinates; for (let i = 1; i < l.length; i++) seg.push([...l[i - 1], ...l[i], jamLevel(f.properties.r) + (JAM_FREE ? 2 : 1)]); }
+      for (const f of d && d.features || []) if (f.properties.t === 1 && f.properties.r < JAM[0].max) { const l = f.geometry.coordinates; for (let i = 1; i < l.length; i++) seg.push([...l[i - 1], ...l[i], jamLevel(f.properties.r) + 1]); }
       code3d = {dati: d, seg}; }
     return code3d;
   },
-  stileCode: z => ({w: evalZoomW(['interpolate', ['linear'], ['zoom'], 11, 1, 14, 2, 16, 4, 18, 8], z), colori: (m => [...(JAM_FREE ? [JAM_FREE] : []), ...JAM].map(j => j[m]))(styleNow === 'dark' ? 'dark' : 'light')}),
+  stileCode: z => ({w: evalZoomW(['interpolate', ['linear'], ['zoom'], 11, 1, 14, 2, 16, 4, 18, 8], z), colori: (m => JAM.map(j => j[m]))(styleNow === 'dark' ? 'dark' : 'light')}),
   // riga del traffico sul percorso: livello 0 (niente) … JAM.length, e i loro colori
   livello: c => JAM.findIndex(j => j.c === c) + 1,
   coloriPercorso: () => JAM.map(j => j.via),
@@ -7098,7 +7093,7 @@ $('autoseg').addEventListener('click', e => { const b = e.target.closest('button
 $('rilseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { rilievi.scegli(+b.dataset.x); showRilievi(); } });
 $('stileseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { scegliStile(b.dataset.s); showStile(); } });
 $('swpon').addEventListener('change', e => { ponti3d.on = e.target.checked; store.set('ponti', ponti3d.on); });
-$('spdleg').insertAdjacentHTML('beforeend', [...(JAM_FREE ? [JAM_FREE] : []), ...JAM].map(j => `<span><i style="background:${j.light}"></i>${j.nome}</span>`).join(''));
+$('spdleg').insertAdjacentHTML('beforeend', JAM.map(j => `<span><i style="background:${j.light}"></i>${j.nome}</span>`).join(''));
 $('spdmap').addEventListener('change', e => { speedOn = e.target.checked; store.set('speedMap', speedOn); speedKeys = null; updateSpeed(); setTrafficLayer(); applySpeedBase(); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
 $('avvseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setAvvisi(b.dataset.a); if (avvisi === 'suoni') audio.suona('veloce', true); } });
