@@ -118,13 +118,13 @@ function creaCitta3D(app) {
   }
 
   // ───────────── terreno: quota vera di ogni casa e albero (con i rilievi accesi) ─────────────
-  let quoteVecchie = true, conRilievo = false;
+  let quoteVecchie = true, conRilievo = false, nQuote = 0;   // nQuote: cambia quando cambiano le quote del terreno
   function quote() {
-    if (!map.terrain) { if (conRilievo) { conRilievo = false; D.basi.fill(0); D.case.forEach(c => { c.q = 0; }); D.nuoveBasi = true; centro = null; } return; }
+    if (!map.terrain) { if (conRilievo) { conRilievo = false; D.basi.fill(0); D.case.forEach(c => { c.q = 0; }); D.nuoveBasi = true; centro = null; nQuote++; } return; }
     if (conRilievo && !quoteVecchie) return;
     conRilievo = true; quoteVecchie = false; const e = map.terrain.exaggeration; if (e < .05) { quoteVecchie = true; return; }
     D.case.forEach((c, i) => { const ll = lngLat(c.x, c.y); c.q = app.quota(ll[0], ll[1]); D.basi[i] = c.q; });
-    D.nuoveBasi = true; centro = null;
+    D.nuoveBasi = true; centro = null; nQuote++;
   }
   const lngLat = (x, y) => [(D.cx + x / D.K) * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (D.cy - y / D.K)))) * 180 / Math.PI];
 
@@ -323,12 +323,12 @@ function creaCitta3D(app) {
     if (!T && !G.tex[4]) ombre(usa);
     gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     let U; gl.depthMask(false);
-    luoghi.terra(D, usa, sc, z, !!T);
+    luoghi.quote(D, nQuote, conRilievo ? (x, y) => app.quota(...lngLat(x, y)) : null); luoghi.terra(D, usa, sc, z);
     if (!T) { U = usa(G.pt, G.vq); gl.uniform1f(U.forza, (sc ? .30 : .20) * cresce); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
     alberi(vista); U = usa(G.pa, G.va);
     if (sc) { gl.uniform3f(U.foglia, .20, .36, .30); gl.uniform3f(U.tronco, .22, .20, .21); } else { gl.uniform3f(U.foglia, .42, .66, .46); gl.uniform3f(U.tronco, .52, .44, .40); }
     if (quanti) { if (!T) gl.drawArraysInstanced(gl.TRIANGLES, 0, nOmbra, quanti); gl.depthMask(true); gl.drawArraysInstanced(gl.TRIANGLES, nOmbra, AV.length / 7 - nOmbra, quanti); }
-    gl.depthMask(true); luoghi.solidi(D, usa, sc, io, conRilievo ? (x, y) => app.quota(...lngLat(x, y)) : null);
+    gl.depthMask(true); luoghi.solidi(usa, sc, io);
     U = usa(G.pc, G.vc);
     gl.uniform1f(U.notte, +sc); gl.uniform1f(U.spigoli, 0); gl.uniform1f(U.forza, sc ? 1.15 : 1);
     const col = sc ? [[.29, .295, .37], [.46, .46, .56], [.72, .73, .86], [.55, .70, .95]] : [[.70, .695, .75], [.84, .83, .88], [1, 1, 1], [.80, .90, 1]];

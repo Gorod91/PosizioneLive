@@ -1,22 +1,24 @@
 // Luoghi speciali della mappa 3D: decide cosa disegnare e dove. Gira nel worker di citta3d-dati.js; il disegno è in luoghi.js.
 // Dove stanno i luoghi e che forma hanno viene da OpenStreetMap (gli stessi riquadri della mappa). Croci, righe dei posti
-// auto, campanili e merli sono messi da noi con una regola fissa: danno l'idea del posto, non ne sono la pianta esatta.
+// auto, barche e tende sono messe da noi con una regola fissa: danno l'idea del posto, non ne sono la pianta esatta.
 /* exported luoghiDati */
 const luoghiDati = (() => {
   // tipi dei disegni a terra e dei modelli: gli stessi numeri sono in luoghi.js
-  const T = {TINTA: 0, CALCIO: 1, TENNIS: 2, BASKET: 3, PALLAVOLO: 4, POSTO: 5, BINARIO: 6, PISTA: 7, RULLAGGIO: 8, CAMPO: 9, TESTATA: 10};
-  const COLORI = {cimitero: 0, atletica: 1, giochi: 2, piazzale: 3, pietra: 4};
-  const MODELLI = ['croce', 'campanile', 'ospedale', 'torre', 'merlo', 'scivolo', 'altalena', 'pensilina', 'pompa', 'insegna'];
-  const nuovo = () => ({sport: new Map(), zone: [], corsie: [], viali: [], binari: [], piste: [], punti: []});
+  const T = {TINTA: 0, CALCIO: 1, TENNIS: 2, BASKET: 3, PALLAVOLO: 4, POSTO: 5, BINARIO: 6, PISTA: 7, RULLAGGIO: 8, CAMPO: 9, TESTATA: 10, PISCINA: 11};
+  const COLORI = {cimitero: 0, atletica: 1, giochi: 2, piazzale: 3, cava: 4};
+  const MODELLI = ['croce', 'ospedale', 'scivolo', 'altalena', 'pompa', 'porta', 'retetennis', 'retevolley', 'canestro', 'rugby', 'aereo', 'barca', 'tenda', 'casello', 'ghiaia', 'bandierina'];
+  const nuovo = () => ({sport: new Map(), zone: [], corsie: [], viali: [], binari: [], piste: [], moli: [], punti: []});
 
   // un oggetto del riquadro, se riguarda i luoghi (chiamata per ogni oggetto letto)
   function leggi(R, L, f, m) {
     const p = f.props, c = p.class, s = p.subclass || '';
     if (L.name === 'poi') {
       if (c === 'pitch') R.sport.set(f.id, s);
-      const t = c === 'place_of_worship' && s === 'christian' ? 'chiesa' : c === 'hospital' && s === 'hospital' ? 'ospedale' : c === 'castle' && s === 'castle' ? 'castello' : c === 'fuel' && s === 'fuel' ? 'benzina' : c === 'playground' ? 'giochi' : '';
+      const t = c === 'hospital' && s === 'hospital' ? 'ospedale' : c === 'fuel' && s === 'fuel' ? 'benzina' : c === 'playground' ? 'giochi' : s === 'camp_site' ? 'campeggio' : c === 'toll_booth' ? 'casello' : '';
       if (t && f.lines[0]) R.punti.push({t, id: f.id, p: m(f.lines[0])[0]});
-    } else if (L.name === 'landuse' && f.type === 3 && /^(cemetery|pitch|track|playground|hospital)$/.test(c)) R.zone.push({t: c, id: f.id, r: f.lines.map(m)});
+    } else if (L.name === 'landuse' && f.type === 3 && /^(cemetery|pitch|track|playground|hospital|quarry)$/.test(c)) R.zone.push({t: c, id: f.id, r: f.lines.map(m)});
+    else if (f.type === 3 && ((L.name === 'water' && c === 'swimming_pool') || s === 'golf_course')) R.zone.push({t: s || c, id: f.id, r: f.lines.map(m)});
+    else if (L.name === 'transportation' && f.type === 2 && c === 'pier') for (const l of f.lines) R.moli.push(m(l));
     else if (L.name === 'aeroway' && f.type === 2 && /^(runway|taxiway)$/.test(c)) for (const l of f.lines) R.piste.push({t: c, ref: p.ref || f.id, l: m(l)});
     else if (L.name === 'transportation' && f.type === 2 && p.brunnel !== 'tunnel') {
       if (p.service === 'parking_aisle') for (const l of f.lines) R.corsie.push(m(l));
@@ -44,15 +46,22 @@ const luoghiDati = (() => {
   function prepara(RR, case_, E) {
     const {X, Y, RAGGIO, strada, earcut} = E, V = [], I = [], M = MODELLI.map(() => []), via = new Set();
     const metri = l => l.map(p => [X(p), Y(p)]), qui = (x, y, m = 0) => Math.abs(x) < RAGGIO - m && Math.abs(y) < RAGGIO - m;
-    const modello = (k, x, y, z, sx, h, rot, sy = sx) => M[MODELLI.indexOf(k)].push(x, y, z, sx, sy, h, rot);
+    const LIBERI = {bandierina: 11, pompa: 9, tenda: 6, casello: 8};   // metri senza alberi attorno
+    const modello = (k, x, y, z, sx, h, rot, sy = sx) => { M[MODELLI.indexOf(k)].push(x, y, z, sx, sy, h, rot); if (LIBERI[k]) E.sgombra(x, y, LIBERI[k]); };
     // rettangolo a terra: u lungo c,s e v di traverso, in metri dal centro
     const lastra = (x, y, c, s, a, b, t, k = 0, u0 = 0) => {
-      const i = V.length / 7; for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) V.push(x + c * a * u - s * b * v, y + s * a * u + c * b * v, u0 + a * u, b * v, a, b, t * 16 + k);
-      I.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
+      const nu = Math.max(1, Math.ceil(a / 12)), nv = Math.max(1, Math.ceil(b / 12)), i = V.length / 7;   // a pezzi, perché coi rilievi segua il terreno
+      for (let q = 0; q <= nv; q++) for (let p = 0; p <= nu; p++) { const u = (p / nu * 2 - 1) * a, v = (q / nv * 2 - 1) * b; V.push(x + c * u - s * v, y + s * u + c * v, u0 + u, v, a, b, t * 16 + k); }
+      for (let q = 0; q < nv; q++) for (let p = 0; p < nu; p++) { const n = i + q * (nu + 1) + p; I.push(n, n + 1, n + nu + 1, n + 1, n + nu + 2, n + nu + 1); }
     };
     const tinta = (r, k) => {   // zona piena di un colore; i contorni che girano al contrario sono buchi
       let piatti = [], buchi = [];
-      const chiudi = () => { const i = V.length / 7; for (let j = 0; j < piatti.length; j += 2) V.push(piatti[j], piatti[j + 1], 0, 0, 1, 1, k); for (const j of earcut(piatti, buchi)) I.push(i + j); piatti = []; buchi = []; };
+      const chiudi = () => { const i = V.length / 7; for (let j = 0; j < piatti.length; j += 2) V.push(piatti[j], piatti[j + 1], 0, 0, 1, 1, k); const q = earcut(piatti, buchi), da = []; for (let j = 0; j < q.length; j += 3) da.push([i + q[j], i + q[j + 1], i + q[j + 2]]);
+        const meta = new Map(), mezzo = (a, b) => { const n = a < b ? a + '_' + b : b + '_' + a; let o = meta.get(n); if (o == null) { o = V.length / 7; V.push((V[a * 7] + V[b * 7]) / 2, (V[a * 7 + 1] + V[b * 7 + 1]) / 2, 0, 0, 1, 1, k); meta.set(n, o); } return o; };
+        while (da.length) {   // triangoli grandi divisi a metà sul lato lungo: coi rilievi seguono il terreno
+          let [a, b, c] = da.pop(); const l = (p, q) => Math.hypot(V[p * 7] - V[q * 7], V[p * 7 + 1] - V[q * 7 + 1]), A = l(a, b), B = l(b, c), C = l(c, a), m = Math.max(A, B, C); if (m === B) [a, b, c] = [b, c, a]; else if (m === C) [a, b, c] = [c, a, b];
+          if (m > 40 && V.length < 6e5) { const o = mezzo(a, b); da.push([a, o, c], [o, b, c]); } else I.push(a, b, c);
+        } piatti = []; buchi = []; };
       const segno = l => { let a = 0; for (let i = 0, j = l.length - 1; i < l.length; j = i++) a += l[j][0] * l[i][1] - l[i][0] * l[j][1]; return a; }, primo = Math.sign(segno(r[0].map(p => [X(p), Y(p)])));
       for (const l of r.map(metri)) { if (l.length < 4) continue; if (Math.sign(segno(l)) === primo) chiudi(); else buchi.push(piatti.length / 2); for (const q of l.slice(0, -1)) piatti.push(...q); } chiudi();
     };
@@ -74,7 +83,8 @@ const luoghiDati = (() => {
     const capi = new Map(); for (const p of RR.flatMap(R => R.piste)) if (p.t === 'runway') { const q = capi.get(p.ref) || []; q.push(...metri(p.l)); capi.set(p.ref, q); }
     for (const P of capi.values()) {   // strisce delle testate, ai due capi della pista
       const lontano = o => P.reduce((a, p) => Math.hypot(p[0] - o[0], p[1] - o[1]) > Math.hypot(a[0] - o[0], a[1] - o[1]) ? p : a, P[0]), A = lontano(P[0]), B = lontano(A), L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (L < 400) continue;
-      const c = (B[0] - A[0]) / L, n = (B[1] - A[1]) / L; for (const [p, g] of [[A, 1], [B, -1]]) if (qui(p[0], p[1], 40)) lastra(p[0] + c * g * 26, p[1] + n * g * 26, c, n, 17, 19, T.TESTATA);
+      const c = (B[0] - A[0]) / L, n = (B[1] - A[1]) / L, k = L > 1400 ? 1.7 : .8, g0 = qui(A[0], A[1], 60) ? [A, 1] : [B, -1]; if (qui(g0[0][0], g0[0][1], 60)) modello('aereo', g0[0][0] + c * g0[1] * 85, g0[0][1] + n * g0[1] * 85, 0, k, k, Math.atan2(n * g0[1], c * g0[1]));
+      for (const [p, g] of [[A, 1], [B, -1]]) if (qui(p[0], p[1], 40)) lastra(p[0] + c * g * 26, p[1] + n * g * 26, c, n, 17, 19, T.TESTATA);
     }
     for (const l of RR.flatMap(R => R.binari)) nastro(metri(l), 2.1, T.BINARIO, true);
 
@@ -82,11 +92,11 @@ const luoghiDati = (() => {
     const passo = new Set(), cella = (x, y, q) => Math.round(x / q) + ',' + Math.round(y / q);
     for (const l of RR.flatMap(R => R.viali)) { const P = metri(l); for (let i = 1; i < P.length; i++) { const L = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); for (let u = 0; u <= L; u += 1.5) { const f = u / (L || 1); passo.add(cella(P[i - 1][0] + (P[i][0] - P[i - 1][0]) * f, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * f, 3)); } } }
     for (const z of Z) if (z.t === 'cemetery') {
-      z.pezzi.forEach(r => tinta(r, COLORI.cimitero)); const {x, y, a, b, c, s} = z.R, S = Math.max(1, Math.sqrt(4 * a * b / (6.5 * 5) / 900)), su = 6.5 * S, sv = 5 * S;
-      for (let u = -a + 4; u < a - 2; u += su) for (let v = -b + 4; v < b - 2; v += sv) {
-        if (Math.abs(u) < 3 || Math.abs(v) < 3) continue;   // i due viali principali
+      z.pezzi.forEach(r => tinta(r, COLORI.cimitero)); const {x, y, a, b, c, s} = z.R, S = Math.max(1, Math.sqrt(4 * a * b / 80 / 900)), su = 10 * S, sv = 8 * S;
+      for (let u = -a + 5; u < a - 3; u += su) for (let v = -b + 5; v < b - 3; v += sv) {
+        if (Math.abs(u) < 4 || Math.abs(v) < 4) continue;   // i due viali principali
         const px = x + u * c - v * s, py = y + u * s + v * c; if (!qui(px, py, 5) || !inZona(z, px, py) || !E.libero(px, py) || strada(px, py) < 3 || passo.has(cella(px, py, 3))) continue;
-        modello('croce', px, py, 0, 1.15, 1.15, Math.atan2(s, c) + Math.PI / 2);
+        modello('croce', px, py, 0, 2.3, 2.3, Math.atan2(s, c) + Math.PI / 2);
       }
     }
 
@@ -98,9 +108,14 @@ const luoghiDati = (() => {
         const [L, W] = /padel/.test(q) ? [20, 10] : [35, 17]; let n = 1, m = 1, best = 9; for (let i = 1; i < 9; i++) for (let j = 1; j < 4; j++) for (const g of [0, 1]) { const r = Math.abs(Math.log((g ? 2 * a / i : 2 * b / i) / W)) + Math.abs(Math.log((g ? 2 * b / j : 2 * a / j) / L)); if (r < best) { best = r; [n, m] = g ? [-i, j] : [i, j]; } }
         for (let i = 0; i < Math.abs(n); i++) for (let j = 0; j < m; j++) {
           const g = n < 0, k = Math.abs(n), ha = (g ? b : a) / m, hb = (g ? a : b) / k, p = (2 * i + 1 - k) * hb, o = (2 * j + 1 - m) * ha, u = g ? p : o, v = g ? o : p;
-          lastra(x + u * c - v * s, y + u * s + v * c, g ? -s : c, g ? c : s, ha, hb, T.TENNIS);
+          lastra(x + u * c - v * s, y + u * s + v * c, g ? -s : c, g ? c : s, ha, hb, T.TENNIS); { const k = Math.min(ha / 17.5, hb / 8.5); if (!/padel/.test(q) || true) modello('retetennis', x + u * c - v * s, y + u * s + v * c, 0, k, Math.max(.9, k), Math.atan2(g ? c : s, g ? -s : c)); }
         }
-      } else lastra(x, y, c, s, a, b, /soccer|rugby|football/.test(q) ? T.CALCIO : /basket|multi/.test(q) ? T.BASKET : /volley/.test(q) ? T.PALLAVOLO : T.CAMPO);
+      } else {
+        const t = /soccer|rugby|football|futsal|handball/.test(q) ? T.CALCIO : /basket|multi/.test(q) ? T.BASKET : /volley/.test(q) ? T.PALLAVOLO : T.CAMPO, k = Math.min(a / 56, b / 37), giro = Math.atan2(s, c); lastra(x, y, c, s, a, b, t);
+        if (t === T.CALCIO) { const m = /rugby/.test(q) ? 'rugby' : 'porta', g = Math.max(.55, k) * 1.25, u = a - 2.5 * Math.max(k, .5); for (const d of [1, -1]) modello(m, x + c * u * d, y + s * u * d, 0, g, g, giro + (d < 0 ? Math.PI : 0)); }
+        else if (t === T.BASKET) { const u = a * 14 / 15, g = Math.max(.7, Math.min(1.25, b / 7)); for (const d of [1, -1]) modello('canestro', x + c * u * d, y + s * u * d, 0, g, g, giro + (d < 0 ? Math.PI : 0)); }
+        else if (t === T.PALLAVOLO) modello('retevolley', x, y, 0, b / 6, 1.1, giro);
+      }
     }
 
     // ---- parcheggi: posti ai due lati delle corsie
@@ -128,43 +143,39 @@ const luoghiDati = (() => {
     // ---- edifici: chiese, ospedali, castelli. L'altezza è quella con cui citta3d.js disegna il tetto
     const C = case_.map(o => ({o, P: o.r.map(metri), h: 2 * (Math.min(o.h, 40) + Math.max(0, o.h - 40) * .4) + 2.7})).filter(c => qui(...c.P[0][0], 30));
     const casa = (x, y, m) => { let best = null, d0 = m; for (const c of C) { if (Math.hypot(c.P[0][0][0] - x, c.P[0][0][1] - y) > 200) continue; if (dentro(x, y, c.P)) return c; for (const [a, b] of c.P[0]) { const d = Math.hypot(a - x, b - y); if (d < d0) { d0 = d; best = c; } } } return best; };
-    const usate = new Set(), nelle = z => C.filter(c => { const p = rettangolo(c.P[0]); return inZona(z, p.x, p.y); });
+    const nelle = z => C.filter(c => { const p = rettangolo(c.P[0]); return inZona(z, p.x, p.y); });
+    const posto = (x, y) => qui(x, y, 5) && E.libero(x, y) && !E.acqua(x, y) && strada(x, y) > 3, caso = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
     for (const p of punti.values()) {
-      if (p.t === 'chiesa') {
-        const e = casa(p.x, p.y, 12); if (!e || usate.has(e)) continue; usate.add(e); const R = rettangolo(e.P[0]), A = area(e.P[0]), l = Math.min(7, Math.max(3, Math.sqrt(A) * .2));
-        if (A < 40) continue;
-        // in un angolo dell'edificio, un po' dentro il muro: si prova da quello più riparato
-        let px = R.x, py = R.y; for (const [u, v] of [[-1, 1], [-1, -1], [1, 1], [1, -1]]) { const a = u * (R.a - l * .55), b = v * (R.b - l * .55), qx = R.x + a * R.c - b * R.s, qy = R.y + a * R.s + b * R.c; if (dentro(qx, qy, e.P)) { px = qx; py = qy; break; } }
-        modello('campanile', px, py, 0, l, e.h + l * 2.6 + 4, Math.atan2(R.s, R.c));
-      } else if (p.t === 'ospedale' && !Z.some(z => z.t === 'hospital' && inZona(z, p.x, p.y))) { const e = casa(p.x, p.y, 15); if (e) usate.add(e), tetto(e); }
-      else if (p.t === 'castello') {
-        let e = casa(p.x, p.y, 0), E2 = e ? [e] : C.filter(c => Math.hypot(c.P[0][0][0] - p.x, c.P[0][0][1] - p.y) < 90 && area(c.P[0]) > 50); if (E2.length > 14) E2 = [];
-        for (const c of E2) if (!usate.has(c)) { usate.add(c); mura(c, area(c.P[0]) > 250 || c === e); }
-      } else if (p.t === 'benzina') distributore(p);
-      else if (p.t === 'giochi' && !Z.some(z => z.t === 'playground' && Math.hypot(z.R.x - p.x, z.R.y - p.y) < z.R.a + 8) && E.libero(p.x, p.y) && strada(p.x, p.y) > 4) modello('scivolo', p.x, p.y, 0, .9, .9, 1);
+      if (p.t === 'ospedale' && !Z.some(z => z.t === 'hospital' && inZona(z, p.x, p.y))) { const e = casa(p.x, p.y, 15); if (e) tetto(e); }
+      else if (p.t === 'benzina') distributore(p);
+      else if (p.t === 'giochi' && !Z.some(z => z.t === 'playground' && Math.hypot(z.R.x - p.x, z.R.y - p.y) < z.R.a + 8) && posto(p.x, p.y)) modello('scivolo', p.x, p.y, 0, .9, .9, 1);
+      else if (p.t === 'campeggio') { let n = 0; for (let i = 0; i < 24 && n < 9; i++) { const a = i * 2.4, d = 7 + 5.2 * Math.sqrt(i) * 1.6, x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d; if (posto(x, y)) { n++; modello('tenda', x, y, 0, 1.5, 1.5, caso(i, 1) * 6.28); } } }
+      else if (p.t === 'casello') {   // se la tettoia vera è in mappa, una fila di caselli al suo posto
+        const s = E.vicina(p.x, p.y), e = casa(p.x, p.y, 6), R = e && area(e.P[0]) < 5000 ? rettangolo(e.P[0]) : null; if (!s || s.d > 25 || (e && via.has(e.o))) continue;
+        if (!R) { modello('casello', p.x, p.y, 0, 1.2, 1.2, Math.atan2(s.s, s.c)); continue; }
+        via.add(e.o); const n = Math.max(1, Math.round(2 * R.a / 10.5)); for (let i = 0; i < n; i++) { const u = (i + .5) / n * 2 * R.a - R.a; modello('casello', R.x + u * R.c, R.y + u * R.s, 0, 1.2, 1.2, Math.atan2(R.c, -R.s)); }
+      }
     }
+    // ---- piscine, cave, golf, barche ai moli
+    for (const z of Z) if (z.t === 'swimming_pool') { const {x, y, a, b, c, s, A} = z.R; if (z.pezzi.length === 1 && area(z.P[0][0]) / A > .85) lastra(x, y, c, s, a + .8, b + .8, T.PISCINA); }
+    for (const z of Z) if (z.t === 'quarry' || z.t === 'golf_course') {
+      const {x, y, a, b, c, s} = z.R, cava = z.t === 'quarry', S = Math.max(cava ? 42 : 130, Math.sqrt(4 * a * b / 160)); if (cava) z.pezzi.forEach(r => tinta(r, COLORI.cava));
+      for (let u = -a + S / 2; u < a; u += S) for (let v = -b + S / 2; v < b; v += S) { const i = Math.round(u), j = Math.round(v), p = u + (caso(i, j) - .5) * S * .6, q = v + (caso(j, i) - .5) * S * .6, X0 = x + p * c - q * s, Y0 = y + p * s + q * c, r = 6 + 7 * caso(i + 3, j); if ((cava && caso(i, j + 7) < .35) || !inZona(z, X0, Y0) || !posto(X0, Y0)) continue; if (cava) modello('ghiaia', X0, Y0, 0, r, r * .7, p); else modello('bandierina', X0, Y0, 0, 2, 2, .6); }
+    }
+    const ormeggi = new Set(); for (const l of RR.flatMap(R => R.moli)) lungo(metri(l), 7, (x, y, c, s) => {
+      for (const g of [1, -1]) { const nx = -s * g, ny = c * g, px = x + nx * 7.5, py = y + ny * 7.5, k = cella(px, py, 6); if (ormeggi.has(k) || caso(Math.round(px), Math.round(py)) < .25 || !qui(px, py, 5) || !E.acqua(px, py) || !E.acqua(px + nx * 5, py + ny * 5)) continue; ormeggi.add(k); modello('barca', px, py, 0, .9, .9 + .3 * caso(Math.round(py), 2), Math.atan2(ny, nx)); }
+    });
     for (const z of Z) if (z.t === 'hospital') { const e = nelle(z).sort((a, b) => area(b.P[0]) - area(a.P[0]))[0]; if (e) tetto(e); }
     function tetto(e) {   // la croce sta dove il tetto è più largo
       const R = rettangolo(e.P[0]); let best = [R.x, R.y, 0];
       for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) { const u = i / 8 * R.a, v = j / 8 * R.b, x = R.x + u * R.c - v * R.s, y = R.y + u * R.s + v * R.c; if (!dentro(x, y, e.P)) continue; let d = 1e9; for (const l of e.P) for (let a = 0, b = l.length - 1; a < l.length; b = a++) { const dx = l[b][0] - l[a][0], dy = l[b][1] - l[a][1], t = Math.max(0, Math.min(1, ((x - l[a][0]) * dx + (y - l[a][1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(l[a][0] + dx * t - x, l[a][1] + dy * t - y)); } if (d > best[2] + .3) best = [x, y, d]; }
       modello('ospedale', best[0], best[1], e.h, Math.min(11, Math.max(4, best[2] * .85)), 1, Math.atan2(R.s, R.c));
     }
-    function mura(e, torri) {
-      const P = e.P[0], R = rettangolo(P);
-      for (let i = 0; i < P.length; i++) { const [ax, ay] = P[i], [bx, by] = P[(i + 1) % P.length], dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy), n = Math.floor(L / 3.4); for (let j = 0; j < n; j++) { const f = (j + .5) / n; modello('merlo', ax + dx * f, ay + dy * f, e.h - .3, 1, 1, Math.atan2(dy, dx)); } }
-      if (torri) for (const [u, v] of [[-1, 1], [-1, -1], [1, 1], [1, -1]]) { const qx = R.x + u * R.a * R.c - v * R.b * R.s, qy = R.y + u * R.a * R.s + v * R.b * R.c; let p = null, d = Math.max(8, R.b * .6); for (const q of P) { const k = Math.hypot(q[0] - qx, q[1] - qy); if (k < d) { d = k; p = q; } } if (p) modello('torre', p[0], p[1], 0, Math.min(5, Math.max(2.6, R.b * .22)), e.h + 7, 0); }
-    }
-    function distributore(p) {   // pensilina, pompe e insegna, parallele alla strada più vicina
-      let {x, y} = p; const e = casa(x, y, 0); let R = e ? rettangolo(e.P[0]) : null; if (R && (area(e.P[0]) > 700 || R.b > 14)) R = null;
-      const s = E.vicina(x, y) || {d: 30, c: 1, s: 0, nx: 0, ny: 1};
-      let a = 8, b = 4.5, c = s.c, n = s.s;
-      if (R) { ({x, y, c, s: n} = R); a = Math.max(5, R.a); b = Math.max(3.5, R.b); via.add(e.o); }   // la pensilina è già disegnata come casa: si sostituisce
-      else { const m = s.w / 2 + b + 3.5 - s.d; if (m > 0) { x += s.nx * m; y += s.ny * m; } }
-      const k = cella(x, y, 25); if (fatte.has(k)) return; fatte.add(k);
-      if (!R && C.some(q => q !== e && [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([u, v]) => dentro(x + u * a * c - v * b * n, y + u * a * n + v * b * c, q.P)))) { a = 5; b = 3.5; }
-      const r = Math.atan2(n, c); lastra(x, y, c, n, a + 3.5, b + 3, T.TINTA, COLORI.piazzale); modello('pensilina', x, y, 0, a, 1, r, b);
-      for (const g of a > 6.5 ? [-.5, .5] : [0]) modello('pompa', x + c * a * g, y + n * a * g, 0, 1.3, 1.3, r);
-      modello('insegna', x + c * (a + 2.5), y + n * (a + 2.5), 0, 1.2, 1.2, r);
+    function distributore(p) {   // una pompa grande; se lì c'è solo la pensilina, prende il suo posto
+      let {x, y} = p; const e = casa(x, y, 0), s = E.vicina(x, y) || {d: 30, w: 0, c: 1, s: 0, nx: 0, ny: 1};
+      if (e && area(e.P[0]) < 700) via.add(e.o);
+      const m = s.w / 2 + 5 - s.d; if (m > 0) { x += s.nx * m; y += s.ny * m; }
+      const k = cella(x, y, 25); if (fatte.has(k)) return; fatte.add(k); modello('pompa', x, y, 0, 1, 1, Math.atan2(s.s, s.c));
     }
     return {via, V: new Float32Array(V), I: new Uint32Array(I), M: M.map(a => new Float32Array(a))};
   }

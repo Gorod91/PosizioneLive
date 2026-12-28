@@ -33,7 +33,7 @@ async function leggiVisti(k) {
 async function leggi(k, url) {
   const r = await fetch(url.replace('{z}', 14).replace('{x}', k.split('/')[0]).replace('{y}', k.split('/')[1]));
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  const [tx, ty] = k.split('/').map(Number), T = {case: [], strade: [], verde: [], senza: [], campi: [], pieno: [], luoghi: luoghiDati.nuovo()};
+  const [tx, ty] = k.split('/').map(Number), T = {case: [], strade: [], verde: [], senza: [], campi: [], pieno: [], acqua: [], luoghi: luoghiDati.nuovo()};
   for (const L of mvtDecode(await r.arrayBuffer())) {
     if (!/^(building|transportation|landcover|landuse|park|water|poi|aeroway)$/.test(L.name)) continue;
     const m = l => l.map(p => [(tx + p[0] / L.extent) / N14, (ty + p[1] / L.extent) / N14]);
@@ -48,13 +48,14 @@ async function leggi(k, url) {
         continue;
       }
       if (f.type !== 3) continue;
+      if (L.name === 'water' && c !== 'swimming_pool') T.acqua.push(f.lines.map(m));
       if (L.name === 'landcover' ? /farmland|wood|wetland|grass/.test(c) : L.name === 'landuse' ? /residential|industrial|commercial|retail|cemetery|school|hospital|railway|quarry|stadium|pitch/.test(c) : L.name !== 'park') T.pieno.push(f.lines.map(m));
       const v = L.name === 'park' ? 2 : L.name === 'landcover' ? (c === 'wood' ? 3 : c === 'grass' ? (/park|garden/.test(f.props.subclass) ? 2 : 1) : 0) : 0;
       if (L.name === 'landcover' && c === 'farmland') {
         const t = f.props.subclass; T.campi.push(campo(f.id, t === 'vineyard' ? 4 : /orchard|plant_nursery/.test(t) ? 5 : Math.floor(f.id / 10) % 4, f.lines, L.extent, tx, ty, N14));
       }
       if (v) T.verde.push([v, f.lines.map(m)]);
-      else if (L.name === 'water' || (L.name === 'landuse' && /pitch|playground|track|stadium|cemetery/.test(c))) T.senza.push(f.lines.map(m));
+      else if (L.name === 'water' || (L.name === 'landuse' && /pitch|playground|track|stadium|cemetery|quarry/.test(c))) T.senza.push(f.lines.map(m));
       else if (L.name === 'building' && !f.props.hide_3d) {   // case unite per altezza nello stesso oggetto: si separano per contorno esterno
         let cur = null;
         for (const l of f.lines) { const g = l.slice(0, -1); if (g.length < 3) continue; if (area(g) > 0) { cur = {h: f.props.render_height || 6, r: [m(g)]}; T.case.push(cur); } else if (cur) cur.r.push(m(g)); }
@@ -93,6 +94,7 @@ function prepara(cx, cy, K, TT, VV) {
   for (const T of TT) { for (const r of T.senza) riempi(r, 0); for (const c of T.case) riempi(c.r, 0); }
   // ---- luoghi speciali (luoghi-dati.js)
   const chiuso = new Uint8Array(LATO * LATO); for (const T of TT) for (const c of T.case) riempi(c.r, 1, chiuso);
+  const bagnato = new Uint8Array(LATO * LATO); for (const T of TT) for (const q of T.acqua) riempi(q, 1, bagnato);
   const cel = (x, y) => Math.floor((y + RAGGIO) / PX) * LATO + Math.floor((x + RAGGIO) / PX);
   const vicina = (x, y) => {   // strada più vicina: distanza dall'asse, larghezza, verso, e da che parte sta il punto
     let q = null; for (const T of TT) for (const [w, l] of T.strade) for (let i = 1; i < l.length; i++) {
@@ -100,7 +102,8 @@ function prepara(cx, cy, K, TT, VV) {
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L / L)), d = Math.hypot(ax + dx * t - x, ay + dy * t - y); if (q && d >= q.d) continue;
       const g = (x - ax) * -dy + (y - ay) * dx > 0 ? 1 : -1; q = {d, w, c: dx / L, s: dy / L, nx: -dy / L * g, ny: dx / L * g};
     } return q; };
-  const luoghi = luoghiDati.prepara(TT.map(T => T.luoghi), TT.flatMap(T => T.case), {X, Y, RAGGIO, earcut, vicina, strada: (x, y) => dist[cel(x, y)] / 255 * MAXD, libero: (x, y) => !chiuso[cel(x, y)]});
+  const luoghi = luoghiDati.prepara(TT.map(T => T.luoghi), TT.flatMap(T => T.case), {X, Y, RAGGIO, earcut, vicina, strada: (x, y) => dist[cel(x, y)] / 255 * MAXD, libero: (x, y) => !chiuso[cel(x, y)], acqua: (x, y) => !!bagnato[cel(x, y)],
+    sgombra: (x, y, r) => { for (let b = -r; b <= r; b += PX) for (let a = -r; a <= r; a += PX) if (a * a + b * b <= r * r && Math.abs(x + a) < RAGGIO && Math.abs(y + b) < RAGGIO) verdi[cel(x + a, y + b)] = 0; }});
   // posizioni inventate ma sempre uguali: dipendono solo dalla cella del mondo
   const alberi = [], caso = (i, j, k) => { let h = Math.imul(i ^ k * 7919, 374761393) + Math.imul(j, 668265263); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
   const r = RAGGIO / K;
