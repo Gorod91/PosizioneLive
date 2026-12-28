@@ -328,7 +328,7 @@ function creaCitta3D(app) {
     alberi(vista); U = usa(G.pa, G.va);
     if (sc) { gl.uniform3f(U.foglia, .20, .36, .30); gl.uniform3f(U.tronco, .22, .20, .21); } else { gl.uniform3f(U.foglia, .42, .66, .46); gl.uniform3f(U.tronco, .52, .44, .40); }
     if (quanti) { if (!T) gl.drawArraysInstanced(gl.TRIANGLES, 0, nOmbra, quanti); gl.depthMask(true); gl.drawArraysInstanced(gl.TRIANGLES, nOmbra, AV.length / 7 - nOmbra, quanti); }
-    gl.depthMask(true); luoghi.solidi(usa, sc, io);
+    gl.depthMask(true); luoghi.solidi(usa, sc, io, z);
     U = usa(G.pc, G.vc);
     gl.uniform1f(U.notte, +sc); gl.uniform1f(U.spigoli, 0); gl.uniform1f(U.forza, sc ? 1.15 : 1);
     const col = sc ? [[.29, .295, .37], [.46, .46, .56], [.72, .73, .86], [.55, .70, .95]] : [[.70, .695, .75], [.84, .83, .88], [1, 1, 1], [.80, .90, 1]];

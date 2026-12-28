@@ -4,9 +4,9 @@
 /* exported creaLuoghi */
 function creaLuoghi(COMUNE) {
   // colori: di giorno e di notte
-  const TERRA = {   // cimitero, atletica, giochi, piazzale, pietra, erba, erba chiara, terra rossa, cemento blu, asfalto, massicciata, traversina, righe, giallo, piscina
-    light: ['#8fa88c', '#b5705c', '#cfae7c', '#85858f', '#b3a88f', '#5f9a6a', '#6ba675', '#bd6f51', '#5f86ad', '#777883', '#8b857f', '#5c4a40', '#ffffff', '#f2c94c', '#3fb4e6'],
-    dark: ['#2f4a42', '#6b413a', '#6a5940', '#454650', '#4b4a50', '#27523f', '#2c5b46', '#70402f', '#33506f', '#33343d', '#45434a', '#24211f', '#c9ccd6', '#b8963a', '#1f7ba6'],
+  const TERRA = {   // cimitero, atletica, giochi, piazzale, pietra, erba, erba chiara, terra rossa, cemento blu, asfalto, massicciata, traversina, righe, giallo, sabbia, green, fairway
+    light: ['#7d9c7c', '#b5705c', '#cfae7c', '#85858f', '#c9b78f', '#5f9a6a', '#6ba675', '#bd6f51', '#5f86ad', '#777883', '#8b857f', '#5c4a40', '#ffffff', '#f2c94c', '#e9d8a6', '#8fcf7c', '#7fb56a'],
+    dark: ['#2f4a42', '#6b413a', '#6a5940', '#454650', '#6a6150', '#27523f', '#2c5b46', '#70402f', '#33506f', '#33343d', '#45434a', '#24211f', '#c9ccd6', '#b8963a', '#9d8d66', '#4b8a55', '#356b47'],
   };
   const SOLIDI = {  // marmo, intonaco, tetto, buio, blu, bianco, pietra, rosso, giallo, metallo, verde, rete, legno, ghiaia, nero, arancio
     light: ['#f7f5f0', '#ead9bd', '#b9654a', '#4a4550', '#2f6fd0', '#ffffff', '#b5aa99', '#d8453c', '#f0b93a', '#8d929c', '#3f9a6b', '#ffffff', '#8a6242', '#c3b494', '#22242c', '#f08a35'],
@@ -27,7 +27,7 @@ function creaLuoghi(COMUNE) {
     const trave = (p, q, r, k) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = -(q[1] - p[1]) / d * r, ny = (q[0] - p[0]) / d * r, s = (a, z) => [[a[0] - nx, a[1] - ny, z - r], [a[0] + nx, a[1] + ny, z - r], [a[0] + nx, a[1] + ny, z + r], [a[0] - nx, a[1] - ny, z + r]], P = s(p, p[2]), Q = s(q, q[2]); for (let i = 0; i < 4; i++) quad(P[i], P[(i + 1) % 4], Q[(i + 1) % 4], Q[i], k); };
     const rete = (a, b, c, d) => quad(a, b, c, d, RETE);   // semitrasparente
     const F = {
-      croce() { cubo(0, 0, .75, .5, 0, .35, MARMO); cubo(0, 0, .28, .22, .35, 3.1, MARMO); cubo(-.66, 0, .4, .22, 1.75, 2.3, MARMO); cubo(.66, 0, .4, .22, 1.75, 2.3, MARMO); },
+      croce() { cubo(0, 0, 3.4, 1.9, 0, 1.3, MARMO); cubo(0, 0, 1.35, 1, 1.3, 13, MARMO); cubo(-3, 0, 1.7, 1, 7.4, 10, MARMO); cubo(3, 0, 1.7, 1, 7.4, 10, MARMO); },
       ospedale() {   // targa blu con la croce bianca, stesa sul tetto; larghezza 1 (mezzo lato)
         cubo(0, 0, 1, 1, 0, .8, BIANCO); cubo(0, 0, .9, .9, .8, 1, BLU); cubo(0, 0, .22, .66, 1, 1.7, BIANCO); cubo(-.44, 0, .22, .22, 1, 1.7, BIANCO); cubo(.44, 0, .22, .22, 1, 1.7, BIANCO);
       },
@@ -64,24 +64,68 @@ function creaLuoghi(COMUNE) {
       tenda() { const a = 2, b = 1.7, h = 2.3; quad([-a, -b, 0], [a, -b, 0], [a, 0, h], [-a, 0, h], ARANCIO); quad([a, b, 0], [-a, b, 0], [-a, 0, h], [a, 0, h], ARANCIO); tri([a, -b, 0], [a, b, 0], [a, 0, h], GIALLO); tri([-a, b, 0], [-a, -b, 0], [-a, 0, h], GIALLO); tri([a + .03, -.6, 0], [a + .03, .6, 0], [a + .03, 0, 1.7], NERO); },
       casello() { cubo(0, 3.4, 2.4, .9, 0, .3, METALLO); cubo(0, 3.4, 1.3, .7, .3, 2.8, BIANCO); cubo(0, 3.4, 1.32, .72, 1.3, 2.2, BUIO); cubo(0, 0, 2.6, 4.4, 5, 5.6, BLU, BIANCO); cubo(-1.8, 3.4, .15, .15, 0, 5, METALLO); cubo(1.8, 3.4, .15, .15, 0, 5, METALLO); for (let i = 0; i < 6; i++) cubo(1.7, 2.4 - i * .95, .12, .475, 1.2, 1.5, i % 2 ? ROSSO : BIANCO); },
       ghiaia() { const A = giro(9, 1, 0), B = giro(9, .55, .55, .06, .03); tronco(A, B, GHIAIA); B.forEach((p, i) => tri(p, B[(i + 1) % 9], [.08, .02, 1], GHIAIA)); },
-      bandierina() { const P = giro(14, 5, .06); for (let i = 1; i < 13; i++) tri(P[0], P[i], P[i + 1], VERDE); cubo(0, 0, .09, .09, 0, 4.6, BIANCO); for (const y of [.03, -.03]) tri([0, y, 4.6], [0, y, 3.1], [2.1, y, 3.85], ROSSO); },
+      escavatore() {   // braccio verso x positivo
+        for (const y of [-1.2, 1.2]) cubo(0, y, 2, .4, 0, .9, NERO); cubo(-.3, 0, 1.7, 1.4, .9, 2.2, GIALLO); cubo(.4, .7, .8, .6, 2.2, 3.4, GIALLO); cubo(.45, .7, .82, .5, 2.4, 3.2, NERO); trave([1, -.4, 2], [4, -.4, 4.6], .3, GIALLO); trave([4, -.4, 4.6], [6, -.4, 1.8], .24, GIALLO); cubo(5.9, -.4, .6, .75, .6, 1.7, METALLO);
+      },
+      camion() { for (const x of [-2, -.9, 2]) for (const y of [-1, 1]) cubo(x, y, .45, .2, 0, .9, NERO); cubo(0, 0, 3.1, .9, .7, 1, NERO); cubo(2.2, 0, .8, 1.1, 1, 2.9, ARANCIO); cubo(2.62, 0, .42, .95, 1.9, 2.6, NERO); tronco(q4(-1, 0, 1.7, 1, 1), q4(-1, 0, 2.1, 1.25, 2.4), METALLO, GHIAIA); tronco(q4(-1, 0, 1.9, 1.05, 2.4), q4(-1, 0, .5, .3, 3.2), GHIAIA); },
+      nastro() {   // nastro trasportatore che fa un mucchio, e la tramoggia
+        trave([-9, 0, 1.2], [6, 0, 8], .45, ARANCIO); for (const [x, h] of [[-3, 3.6], [2, 5.8]]) for (const y of [-.9, .9]) trave([x + y * .3, y, 0], [x, y * .3, h], .16, METALLO); tronco(q4(-9, 0, .8, .8, .9), q4(-9, 0, 1.9, 1.9, 3), METALLO, GHIAIA); cubo(-9, 0, .9, .9, 0, .9, METALLO);
+        const A = giro(10, 7, 0, 8, 0), B = giro(10, 3.4, 3.4, 8, .2); tronco(A, B, GHIAIA); B.forEach((p, i) => tri(p, B[(i + 1) % 10], [8, 0, 6.6], GHIAIA));
+      },
+      bandierina() { cubo(0, 0, .09, .09, 0, 4.6, BIANCO); for (const y of [.03, -.03]) tri([0, y, 4.6], [0, y, 3.1], [2.1, y, 3.85], ROSSO); },
     };
-    return ['croce', 'ospedale', 'scivolo', 'altalena', 'pompa', 'porta', 'retetennis', 'retevolley', 'canestro', 'rugby', 'aereo', 'barca', 'tenda', 'casello', 'ghiaia', 'bandierina'].map(k => { A = []; F[k](); return A; });
+    return ['croce', 'ospedale', 'scivolo', 'altalena', 'pompa', 'porta', 'retetennis', 'retevolley', 'canestro', 'rugby', 'aereo', 'barca', 'tenda', 'casello', 'ghiaia', 'bandierina', 'escavatore', 'camion', 'nastro'].map(k => { A = []; F[k](); return A; });
+  }
+
+  // ───────────── acqua: colori e increspature uguali a quelli di fiumi e laghi (acqua.js) ─────────────
+  const ACQUA = {light: ['#86d9cc', '#4db8b7', '#2a8a9b', '#f2fffb'], dark: ['#2f8583', '#1f676d', '#123f4c', '#a5dcd5']};
+  // immagine che si ripete senza giunte: pendenza delle onde (rg), altezza (b), maglie di luce del fondale (a)
+  function increspature() {
+    const n = 256, d = new Uint8Array(n * n * 4), h = new Float32Array(n * n), gx = new Float32Array(n * n), gy = new Float32Array(n * n);
+    let seme = 7; const caso = () => (seme = (seme * 16807) % 2147483647) / 2147483647, W2 = 2 * Math.PI / n;
+    for (let i = 0; i < 46; i++) {
+      const r = 3 + 15 * caso() ** 1.4, a = caso() * 2 * Math.PI, kx = Math.round(Math.cos(a) * r), ky = Math.round(Math.sin(a) * r), k = Math.hypot(kx, ky) || 1, A = 1 / k, f = caso() * 7;
+      for (let y = 0, o = 0; y < n; y++) for (let x = 0; x < n; x++, o++) { const q = (kx * x + ky * y) * W2 + f, c = Math.cos(q) * A; h[o] += Math.sin(q) * A; gx[o] += c * kx; gy[o] += c * ky; }
+    }
+    const max = v => v.reduce((m, x) => Math.max(m, Math.abs(x)), 0), mh = max(h), mg = Math.max(max(gx), max(gy)), C = 8, P = [];
+    for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) P.push([(i + .15 + .7 * caso()) * n / C, (j + .15 + .7 * caso()) * n / C]);
+    for (let y = 0, o = 0; y < n; y++) for (let x = 0; x < n; x++, o++) {
+      let a = 1e9, b = 1e9; const ci = Math.floor(x * C / n), cj = Math.floor(y * C / n);
+      for (let j = cj - 2; j <= cj + 2; j++) for (let i = ci - 2; i <= ci + 2; i++) {
+        const p = P[((j + C) % C) * C + (i + C) % C], e = Math.hypot(x - p[0] - Math.floor(i / C) * n, y - p[1] - Math.floor(j / C) * n);
+        if (e < a) { b = a; a = e; } else if (e < b) b = e;
+      }
+      d[o * 4] = 127.5 + gx[o] / mg * 127; d[o * 4 + 1] = 127.5 + gy[o] / mg * 127; d[o * 4 + 2] = 127.5 + h[o] / mh * 127; d[o * 4 + 3] = Math.min(255, (b - a) / (n / C) * 255);
+    }
+    return d;
   }
 
   // ───────────── shader ─────────────
   const VT = COMUNE + `
   uniform mat4 M; layout(location=0) in vec2 a; layout(location=1) in vec4 m; layout(location=2) in float t; layout(location=3) in float w;
-  out vec2 u, q; flat out vec2 h; flat out int tipo, k;
-  void main(){ u = m.xy; h = m.zw; q = a; int c = int(t + .5); tipo = c / 16; k = c % 16; gl_Position = M * vec4(a, quota0(w) + (terr.x > 0. ? .6 : 0.), 1.);
+  out vec2 u, q, o; flat out vec2 h; flat out int tipo, k;
+  void main(){ u = m.xy; h = o = m.zw; q = a; int c = int(t + .5); tipo = c / 16; k = c % 16; gl_Position = M * vec4(a, quota0(w) + (terr.x > 0. ? .6 : 0.), 1.);
     if (terr.x > 0.) { vec4 v = M * vec4(a + normalize(cam.xy - a) * 9., quota0(w) + 9., 1.); gl_Position.z = v.z / v.w * gl_Position.w; } }`;   // un po' davanti al terreno, che non passa esattamente per queste quote
   const FT = `#version 300 es
-  precision highp float; uniform vec3 tinte[15]; uniform float vicino; in vec2 u, q; flat in vec2 h; flat in int tipo, k; out vec4 col;
+  precision highp float; uniform vec3 tinte[17], riva, mezzo, fondo, luce; uniform sampler2D onde; uniform float vicino, tempo, notte; in vec2 u, q, o; flat in vec2 h; flat in int tipo, k; out vec4 col;
   float px;   // metri per punto dello schermo
   // riga larga l dove d = 0; quando è più sottile di un punto si schiarisce invece di sfarfallare
   float riga(float d, float l){ return clamp((l * .5 - abs(d)) / px + .5, 0., 1.) * min(1., l / px); }
   float cornice(vec2 p, vec2 b, float l){ vec2 d = abs(p) - b; return riga(max(d.x, d.y), l); }
   float ogni(float x, float p, float l){ float w = fwidth(x), f = (abs(fract(x / p) - .5)) * p; return mix(clamp((l * .5 - (p * .5 - f)) / w + .5, 0., 1.), l / p, smoothstep(.3, .7, w / p)); }
+  // stessa acqua di fiumi e laghi, stile Cartone con la riga chiara a riva: p = posto, n = metri dalla riva
+  // qui in piccolo (maglie e fondali ristretti), perché una piscina è larga pochi metri
+  vec3 acqua(vec2 p, float n, float S){
+    float p0 = fract(tempo / 7.), p1 = fract(tempo / 7. + .5), mix01 = abs(1. - 2. * p0), d = n * S, e = max(px, .06); vec2 m = p * S, f = vec2(1.1, .7);
+    vec4 g = texture(onde, m / 230.); float l = g.b - .5, r = d + l * 9. + sin(tempo * .45 + l * 9.) * .7, giorno = notte > .5 ? .45 : 1.;
+    vec3 c = mix(riva, mezzo, smoothstep(0., 9., d)); c = mix(c, fondo, .55 * smoothstep(18., 24., r + l * 10.));
+    vec2 M = vec2(texture(onde, (m - f * 7. * (p0 - .5)) / 96. + g.rg * .06).a, texture(onde, (m - f * 7. * (p1 - .5)) / 96. + 17.3 / 96. + g.rg * .06).a), k = vec2(1. - mix01, mix01);
+    float q = clamp(px * S / 9., .025, .5), largo = .035 + .05 * g.r, dentro = smoothstep(2., 7., d) * (1. - smoothstep(1.2, 4., px * S * .4));
+    c *= 1. - .10 * dot(1. - smoothstep(vec2(largo), vec2(largo + .22), M), k.yx) * dentro; c = mix(c, luce, dot(1. - smoothstep(vec2(largo), vec2(largo + q * 1.4), M), k.yx) * dentro * .34 * giorno);
+    return mix(c, mix(riva, luce, notte > .5 ? .25 : .6), 1. - smoothstep(.5 - e * .5, .5 + e * .5, n));
+  }
+  // macchia tonda irregolare: metri dal bordo, positivi dentro
+  float macchia(vec2 p, vec2 b, float k){ float a = atan(p.y / b.y, p.x / b.x), r = .82 + .11 * sin(2. * a + k) + .06 * sin(3. * a + k * 1.7); return (r - length(p / b)) * min(b.x, b.y); }
   void main(){
     px = max(length(fwidth(u)) * .7, 1e-4); vec2 p = abs(u); vec3 c; float r = 0., a = 1., L = .45; vec3 bianco = tinte[12];
     if (tipo == 0) c = tinte[k];
@@ -115,19 +159,35 @@ function creaLuoghi(COMUNE) {
       c = tinte[9]; r = max(riga(p.y - h.y + 2., 1.1), riga(u.y, 1.3) * step(.42, fract(u.x / 50.)));
     } else if (tipo == 10) { c = tinte[9]; r = smoothstep(.5 - px * .3, .5 + px * .3, abs(fract(u.y / 4.75) - .5) * 2.) * step(1.2, p.y);
     } else if (tipo == 11) {   // piscina: bordo chiaro, acqua, corsie se è grande
-      vec2 b = h - .8; bool d = max(p.x - b.x, p.y - b.y) < 0.; c = d ? tinte[14] * (.96 + .06 * sin(u.x * 1.7 + sin(u.y * 1.3) * 1.5)) : bianco * .92; if (d && h.x > 10. && h.y > 4.) r = riga((abs(fract(u.y / 2.5) - .5)) * 2.5, .22) * step(p.x, b.x - 1.) * .8;
+      vec2 b = h - .8; float n = min(b.x - p.x, b.y - p.y); c = mix(bianco * .92, acqua(u, n, 4.), clamp(n / px + .5, 0., 1.)); if (n > 0. && h.x > 10. && h.y > 4.) r = riga((abs(fract(u.y / 2.5) - .5)) * 2.5, .22) * step(p.x, b.x - 1.) * .75;
+    } else if (tipo == 12) {   // cimitero: prato e muretto chiaro attorno
+      px = max(fwidth(u.x), 1e-4); a = clamp(u.x / px + .5, 0., 1.); c = mix(tinte[0], tinte[0] * .8, 1. - smoothstep(1.8, 5.5, u.x)); r = (1. - smoothstep(1.8 - px * .5, 1.8 + px * .5, u.x)) * .85;
+    } else if (tipo == 13) {   // cava: gradoni sempre più scuri verso il fondo, con la scarpata in ombra e il ciglio in luce
+      px = max(fwidth(u.x), 1e-4); a = clamp(u.x / px + .5, 0., 1.); float d = u.x + 3. * sin(o.x * .045 + 1.3 * sin(o.y * .031)) + 2.4 * sin(o.y * .06 + 2.), g = d / 13., liv = clamp(floor(g), 0., 4.), x = (g - liv) * 13.;
+      c = tinte[4] * (1.05 - .085 * liv); float su = smoothstep(0., px, x), giu = 1. - smoothstep(3.2, 3.2 + px + .4, x); if (g < 5. && g > 1.) { c *= 1. - .30 * su * giu; c = mix(c, tinte[4] * 1.18, (1. - smoothstep(.0, 1.1 + px, abs(x - 12.6))) * .6 * step(g, 4.9)); }
+      c *= 1. + .035 * sin(o.x * .7 + 2. * sin(o.y * .11)) * (1. - smoothstep(1., 3., px));
+    } else if (tipo == 14) {   // fairway curvo, a strisce di tosatura, e la piazzola di partenza
+      float g = k % 2 == 1 ? 1. : -1., y = u.y - g * 7. * cos(u.x / h.x * 1.571), w = 11. + 2.5 * sin(u.x * .05 + float(k)), x = h.x - 6. - p.x, n = min(w - abs(y), x), t = min(x, w - abs(y)); if (x < w && abs(y) > 0.) n = w - length(vec2(max(0., w - x), y));
+      c = mix(tinte[16], tinte[16] * 1.07, step(.5, fract((u.x + y * .6) / 14.))); a = clamp(n / px + .5, 0., 1.);
+      vec2 b = abs(vec2(u.x + h.x - 9., y)) - vec2(4., 2.6); if (max(b.x, b.y) < 0.) c = tinte[15];
+    } else if (tipo == 15) {   // green: corona più scura, erba rasata a scacchi leggeri
+      float n = macchia(u, h, float(k)); a = clamp(n / px + .5, 0., 1.); c = tinte[15] * (step(.5, fract(u.x / 5.)) == step(.5, fract(u.y / 5.)) ? 1. : 1.045); c = mix(tinte[16] * .9, c, smoothstep(1.5 - px * .5, 1.5 + px * .5, n));
+      c = mix(c, vec3(.07, .09, .08), 1. - smoothstep(.55, .55 + px, length(u - vec2(3., 0.))));
+    } else if (tipo == 16) {   // buca di sabbia: ciglio d'erba in ombra, sabbia rastrellata
+      float n = macchia(u, h, float(k)), l = macchia(u - vec2(.5, .7), h, float(k)); a = clamp(n / px + .5, 0., 1.); c = tinte[14] * (1. + .03 * sin(length(u) * 5.) * (1. - smoothstep(.2, .7, px))); c = mix(c, tinte[14] * .72, 1. - smoothstep(.7, 1.3 + px, l)); c = mix(tinte[16] * .78, c, smoothstep(.45 - px * .5, .45 + px * .5, n));
+    } else if (tipo == 17) { float n = macchia(u, h, float(k)); a = clamp(n / px + .5, 0., 1.); c = acqua(u, n, 1.7);
     } else { c = tinte[9] * 1.08; r = 0.; c = mix(c, tinte[13], riga(u.y, .7)); }
     float v = vicino * (1. - smoothstep(1150., 1420., length(q))); col = vec4(mix(c, bianco, clamp(r, 0., 1.)), 1.) * a * v;
   }`;
   const VS = COMUNE + `
-  uniform mat4 M; uniform vec2 io; uniform vec3 tinte[16]; uniform float notte, ritira;
+  uniform mat4 M; uniform vec2 io; uniform vec3 tinte[16]; uniform float notte, ritira, scala;
   layout(location=0) in vec3 p; layout(location=1) in vec4 n; layout(location=2) in vec4 q; layout(location=3) in vec4 w;   // q: x, y, z, larghezza; w: profondità, altezza, giro, quota
   out vec4 C;
   void main(){
     float b = quota0(w.w), k = bordo(q.xy) * smoothstep(9., 16., distance(q.xy, io)), cs = cos(w.z), sn = sin(w.z); mat2 R = mat2(cs, sn, -sn, cs);
     // come gli alberi: quello che coprirebbe il percorso si abbassa
-    float alto = q.z * bordo(q.xy) + ritira * w.y; vec2 v = dietro(vec3(q.xy, b + alto), b) - q.xy; for (int i = 0; i <= 4; i++) { vec2 x = q.xy + v * float(i) / 4.; k = min(k, smoothstep(1., 6., via(x))); }
-    vec3 P = vec3(q.xy + R * (p.xy * vec2(q.w, w.x)) * min(1., k * 3.), b + q.z * bordo(q.xy) + p.z * w.y * k), N = vec3(R * n.xy, n.z); int c = int(n.w + .5);
+    float alto = q.z * bordo(q.xy) + ritira * w.y * scala; vec2 v = dietro(vec3(q.xy, b + alto), b) - q.xy; for (int i = 0; i <= 4; i++) { vec2 x = q.xy + v * float(i) / 4.; k = min(k, smoothstep(1., 6., via(x))); }
+    vec3 P = vec3(q.xy + R * (p.xy * vec2(q.w, w.x)) * scala * min(1., k * 3.), b + q.z * bordo(q.xy) + p.z * w.y * scala * k), N = vec3(R * n.xy, n.z); int c = int(n.w + .5);
     float luce = notte > .5 && c == ${BUIO} ? 1. : .68 + .2 * max(0., dot(N.xy, vec2(-.57, -.82))) + .3 * max(0., N.z);
     float a = c == ${RETE} ? .38 : 1.; C = vec4(tinte[c] * (c == ${RETE} ? 1. : luce) * a, a); gl_Position = k < .02 ? vec4(2., 2., 2., 1.) : M * vec4(P, 1.);
   }`;
@@ -136,12 +196,14 @@ function creaLuoghi(COMUNE) {
 
   let gl = null, G = null, caricato = null, quote = null;
   const attr = (i, n, passo, da, ist) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, passo, da); if (ist) gl.vertexAttribDivisor(i, 1); };
-  function libera() { if (!G) return; for (const b of G.buf) gl.deleteBuffer(b); for (const v of G.vao) gl.deleteVertexArray(v); gl.deleteProgram(G.pt.p); gl.deleteProgram(G.ps.p); G = null; caricato = null; }
+  function libera() { if (!G) return; for (const b of G.buf) gl.deleteBuffer(b); for (const v of G.vao) gl.deleteVertexArray(v); gl.deleteTexture(G.onde); gl.deleteProgram(G.pt.p); gl.deleteProgram(G.ps.p); G = null; caricato = null; }
   return {
     libera,
     prepara(g, programma) {
       libera(); gl = g; const buf = [], vao = [], B = () => { const b = gl.createBuffer(); buf.push(b); return b; }, A = () => { const a = gl.createVertexArray(); vao.push(a); return a; };
-      G = {buf, vao, pt: programma(VT, FT), ps: programma(VS, FS), v: A(), bv: B(), bi: B(), bq: B(), M: [], n: 0};
+      G = {buf, vao, onde: gl.createTexture(), pt: programma(VT, FT), ps: programma(VS, FS), v: A(), bv: B(), bi: B(), bq: B(), M: [], n: 0};
+      gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, G.onde); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, increspature()); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.activeTexture(gl.TEXTURE0);
       gl.bindVertexArray(G.v); gl.bindBuffer(gl.ARRAY_BUFFER, G.bv); attr(0, 2, 28, 0); attr(1, 4, 28, 8); attr(2, 1, 28, 24); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, G.bi); gl.bindBuffer(gl.ARRAY_BUFFER, G.bq); attr(3, 1, 4, 0);
       for (const m of modelli()) { const o = {v: A(), n: m.length / 7, q: 0, b: null, alto: m.reduce((a, v, i) => i % 7 === 2 ? Math.max(a, v) : a, 0)}; gl.bindVertexArray(o.v); gl.bindBuffer(gl.ARRAY_BUFFER, B()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m), gl.STATIC_DRAW); attr(0, 3, 28, 0); attr(1, 4, 28, 12); o.b = B(); gl.bindBuffer(gl.ARRAY_BUFFER, o.b); attr(2, 4, 32, 0, true); attr(3, 4, 32, 16, true); G.M.push(o); }
       gl.bindVertexArray(null);
@@ -157,11 +219,12 @@ function creaLuoghi(COMUNE) {
     },
     terra(D, usa, scuro, z) {   // righe a terra, sotto ombre e case
       if (!G || !G.n) return; const U = usa(G.pt, G.v);
-      gl.uniform3fv(U['tinte[0]'], lista(TERRA, scuro)); gl.uniform1f(U.vicino, Math.min(1, Math.max(0, (z - 14.2) / .6))); gl.drawElements(gl.TRIANGLES, G.n, gl.UNSIGNED_INT, 0);
+      gl.uniform3fv(U['tinte[0]'], lista(TERRA, scuro)); ['riva', 'mezzo', 'fondo', 'luce'].forEach((k, i) => gl.uniform3f(U[k], ...rgb(ACQUA[scuro ? 'dark' : 'light'][i]))); gl.uniform1f(U.tempo, performance.now() / 1000 % 5040); gl.uniform1f(U.notte, +scuro); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, G.onde); gl.uniform1i(U.onde, 5);
+      gl.uniform1f(U.vicino, Math.min(1, Math.max(0, (z - 14.2) / .6))); gl.drawElements(gl.TRIANGLES, G.n, gl.UNSIGNED_INT, 0);
     },
-    solidi(usa, scuro, io) {
+    solidi(usa, scuro, io, z) {   // le croci crescono quando la mappa si allontana, così si riconoscono sempre
       if (!G) return;
-      for (const o of G.M) { if (!o.q) continue; const U = usa(G.ps, o.v); gl.uniform3fv(U['tinte[0]'], lista(SOLIDI, scuro)); gl.uniform1f(U.notte, +scuro); gl.uniform2f(U.io, ...io); gl.uniform1f(U.ritira, o.alto); gl.drawArraysInstanced(gl.TRIANGLES, 0, o.n, o.q); }
+      for (const o of G.M) { if (!o.q) continue; const U = usa(G.ps, o.v); gl.uniform3fv(U['tinte[0]'], lista(SOLIDI, scuro)); gl.uniform1f(U.notte, +scuro); gl.uniform2f(U.io, ...io); gl.uniform1f(U.ritira, o.alto); gl.uniform1f(U.scala, o === G.M[0] ? Math.min(1.75, Math.max(.8, 2 ** ((17 - z) * .8))) : 1); gl.drawArraysInstanced(gl.TRIANGLES, 0, o.n, o.q); }
     },
   };
 }

@@ -4,10 +4,10 @@
 /* exported luoghiDati */
 const luoghiDati = (() => {
   // tipi dei disegni a terra e dei modelli: gli stessi numeri sono in luoghi.js
-  const T = {TINTA: 0, CALCIO: 1, TENNIS: 2, BASKET: 3, PALLAVOLO: 4, POSTO: 5, BINARIO: 6, PISTA: 7, RULLAGGIO: 8, CAMPO: 9, TESTATA: 10, PISCINA: 11};
-  const COLORI = {cimitero: 0, atletica: 1, giochi: 2, piazzale: 3, cava: 4};
-  const MODELLI = ['croce', 'ospedale', 'scivolo', 'altalena', 'pompa', 'porta', 'retetennis', 'retevolley', 'canestro', 'rugby', 'aereo', 'barca', 'tenda', 'casello', 'ghiaia', 'bandierina'];
-  const nuovo = () => ({sport: new Map(), zone: [], corsie: [], viali: [], binari: [], piste: [], moli: [], punti: []});
+  const T = {TINTA: 0, CALCIO: 1, TENNIS: 2, BASKET: 3, PALLAVOLO: 4, POSTO: 5, BINARIO: 6, PISTA: 7, RULLAGGIO: 8, CAMPO: 9, TESTATA: 10, PISCINA: 11, CIMITERO: 12, CAVA: 13, FAIRWAY: 14, GREEN: 15, SABBIA: 16, LAGHETTO: 17};
+  const COLORI = {atletica: 1, giochi: 2};
+  const MODELLI = ['croce', 'ospedale', 'scivolo', 'altalena', 'pompa', 'porta', 'retetennis', 'retevolley', 'canestro', 'rugby', 'aereo', 'barca', 'tenda', 'casello', 'ghiaia', 'bandierina', 'escavatore', 'camion', 'nastro'];
+  const nuovo = () => ({sport: new Map(), zone: [], corsie: [], binari: [], piste: [], moli: [], punti: []});
 
   // un oggetto del riquadro, se riguarda i luoghi (chiamata per ogni oggetto letto)
   function leggi(R, L, f, m) {
@@ -23,7 +23,6 @@ const luoghiDati = (() => {
     else if (L.name === 'transportation' && f.type === 2 && p.brunnel !== 'tunnel') {
       if (p.service === 'parking_aisle') for (const l of f.lines) R.corsie.push(m(l));
       else if (c === 'rail' || (c === 'transit' && s !== 'subway')) for (const l of f.lines) R.binari.push(m(l));
-      if (/^(path|service|track)$/.test(c)) for (const l of f.lines) R.viali.push(m(l));
     }
   }
 
@@ -65,6 +64,15 @@ const luoghiDati = (() => {
       const segno = l => { let a = 0; for (let i = 0, j = l.length - 1; i < l.length; j = i++) a += l[j][0] * l[i][1] - l[i][0] * l[j][1]; return a; }, primo = Math.sign(segno(r[0].map(p => [X(p), Y(p)])));
       for (const l of r.map(metri)) { if (l.length < 4) continue; if (Math.sign(segno(l)) === primo) chiudi(); else buchi.push(piatti.length / 2); for (const q of l.slice(0, -1)) piatti.push(...q); } chiudi();
     };
+    // zona a griglia: ogni punto sa quanti metri è dentro il bordo vero (non i tagli dei riquadri). Serve a muretti e gradoni
+    const orlata = (z, t) => {
+      const lati = []; for (const r of z.P) for (const l of r) for (let i = 1; i < l.length; i++) { const [ax, ay] = l[i - 1], [bx, by] = l[i], L = Math.hypot(bx - ax, by - ay); if (L < .05) continue; const mx = (ax + bx) / 2, my = (ay + by) / 2, nx = (by - ay) / L * .6, ny = -(bx - ax) / L * .6; if (z.P.length === 1 || !(inZona(z, mx + nx, my + ny) && inZona(z, mx - nx, my - ny))) lati.push([ax, ay, bx - ax, by - ay]); }
+      const {x, y} = z.R, m = Math.max(z.R.a, z.R.b) * 1.05 + 4; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const r of z.P) for (const [a, b] of r[0]) { x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); }
+      const S = Math.max(3, Math.sqrt((x1 - x0) * (y1 - y0) / 5000)), nx = Math.ceil((x1 - x0) / S) + 2, ny = Math.ceil((y1 - y0) / S) + 2, i0 = V.length / 7, D = new Float32Array((nx + 1) * (ny + 1));
+      for (let j = 0, k = 0; j <= ny; j++) for (let i = 0; i <= nx; i++, k++) { const px = x0 + (i - 1) * S, py = y0 + (j - 1) * S; let d = 1e9; for (const [ax, ay, dx, dy] of lati) { const f = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy))), ex = ax + dx * f - px, ey = ay + dy * f - py, q = ex * ex + ey * ey; if (q < d) d = q; } d = Math.sqrt(d); if (!inZona(z, px, py)) d = -d; D[k] = d; V.push(px, py, d, 0, px - x, py - y, t * 16); }
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = j * (nx + 1) + i, q = [k, k + 1, k + nx + 1, k + nx + 2]; if (q.every(n => D[n] < 0)) continue; const n = q.map(v => v + i0); I.push(n[0], n[1], n[2], n[1], n[3], n[2]); }
+      return D;
+    };
     // nastro lungo una linea, con i metri percorsi (servono a traversine e strisce); tagliato dove passa una strada
     const nastro = (P, b, t, taglia) => { let u = 0; for (let i = 1; i < P.length; i++) {
       const [ax, ay] = P[i - 1], dx = P[i][0] - ax, dy = P[i][1] - ay, L = Math.hypot(dx, dy); if (L < .05) continue; const n = taglia ? Math.ceil(L / 6) : 1;
@@ -88,16 +96,17 @@ const luoghiDati = (() => {
     }
     for (const l of RR.flatMap(R => R.binari)) nastro(metri(l), 2.1, T.BINARIO, true);
 
-    // ---- cimiteri: croci in file lungo il lato principale, lasciando liberi vialetti e cappelle
-    const passo = new Set(), cella = (x, y, q) => Math.round(x / q) + ',' + Math.round(y / q);
-    for (const l of RR.flatMap(R => R.viali)) { const P = metri(l); for (let i = 1; i < P.length; i++) { const L = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); for (let u = 0; u <= L; u += 1.5) { const f = u / (L || 1); passo.add(cella(P[i - 1][0] + (P[i][0] - P[i - 1][0]) * f, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * f, 3)); } } }
+    // ---- cimiteri: croci in file lungo il lato principale
+    const cella = (x, y, q) => Math.round(x / q) + ',' + Math.round(y / q);
     for (const z of Z) if (z.t === 'cemetery') {
-      z.pezzi.forEach(r => tinta(r, COLORI.cimitero)); const {x, y, a, b, c, s} = z.R, S = Math.max(1, Math.sqrt(4 * a * b / 80 / 900)), su = 10 * S, sv = 8 * S;
-      for (let u = -a + 5; u < a - 3; u += su) for (let v = -b + 5; v < b - 3; v += sv) {
-        if (Math.abs(u) < 4 || Math.abs(v) < 4) continue;   // i due viali principali
-        const px = x + u * c - v * s, py = y + u * s + v * c; if (!qui(px, py, 5) || !inZona(z, px, py) || !E.libero(px, py) || strada(px, py) < 3 || passo.has(cella(px, py, 3))) continue;
-        modello('croce', px, py, 0, 2.3, 2.3, Math.atan2(s, c) + Math.PI / 2);
+      // poche e grandi: devono leggersi alla distanza da cui si guida
+      orlata(z, T.CIMITERO); const {x, y, a, b, c, s} = z.R, S = Math.max(1, Math.sqrt(4 * a * b / 600 / 70)), su = 34 * S, sv = 36 * S, nu = Math.max(1, Math.round(2 * a / su)), nv = Math.max(1, Math.round(2 * b / sv)); let messe = 0, meglio = null;
+      for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+        const u = ((i + .5) / nu * 2 - 1) * a, v = ((j + .5) / nv * 2 - 1) * b, px = x + u * c - v * s, py = y + u * s + v * c; if (!qui(px, py, 5) || !inZona(z, px, py)) continue;
+        if (!meglio || Math.hypot(u, v) < meglio[0]) meglio = [Math.hypot(u, v), px, py]; if (!E.libero(px, py) || strada(px, py) < 3) continue;
+        messe++; modello('croce', px, py, 0, 1, 1, Math.atan2(s, c) + Math.PI / 2);
       }
+      if (!messe && meglio) modello('croce', meglio[1], meglio[2], 0, 1, 1, Math.atan2(s, c) + Math.PI / 2);
     }
 
     // ---- campi sportivi: righe vere se la forma è un rettangolo, altrimenti solo il colore
@@ -158,9 +167,35 @@ const luoghiDati = (() => {
     }
     // ---- piscine, cave, golf, barche ai moli
     for (const z of Z) if (z.t === 'swimming_pool') { const {x, y, a, b, c, s, A} = z.R; if (z.pezzi.length === 1 && area(z.P[0][0]) / A > .85) lastra(x, y, c, s, a + .8, b + .8, T.PISCINA); }
-    for (const z of Z) if (z.t === 'quarry' || z.t === 'golf_course') {
-      const {x, y, a, b, c, s} = z.R, cava = z.t === 'quarry', S = Math.max(cava ? 42 : 130, Math.sqrt(4 * a * b / 160)); if (cava) z.pezzi.forEach(r => tinta(r, COLORI.cava));
-      for (let u = -a + S / 2; u < a; u += S) for (let v = -b + S / 2; v < b; v += S) { const i = Math.round(u), j = Math.round(v), p = u + (caso(i, j) - .5) * S * .6, q = v + (caso(j, i) - .5) * S * .6, X0 = x + p * c - q * s, Y0 = y + p * s + q * c, r = 6 + 7 * caso(i + 3, j); if ((cava && caso(i, j + 7) < .35) || !inZona(z, X0, Y0) || !posto(X0, Y0)) continue; if (cava) modello('ghiaia', X0, Y0, 0, r, r * .7, p); else modello('bandierina', X0, Y0, 0, 2, 2, .6); }
+    // cava: gradoni verso il fondo, macchine e mucchi. Le macchine una volta sola ogni tanto, i mucchi vicino al nastro
+    for (const z of Z) if (z.t === 'quarry') {
+      orlata(z, T.CAVA); const {x, y, a, b, c, s} = z.R, S = Math.max(75, Math.sqrt(4 * a * b / 60)), nu = Math.max(1, Math.round(2 * a / S)), nv = Math.max(1, Math.round(2 * b / S)); let n = 0;
+      for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+        const u = ((i + .5) / nu * 2 - 1) * a + (caso(i, j) - .5) * S * .3, v = ((j + .5) / nv * 2 - 1) * b + (caso(j, i + 9) - .5) * S * .3, X0 = x + u * c - v * s, Y0 = y + u * s + v * c, r = caso(i + 3, j) * 6.28; if (!inZona(z, X0, Y0) || !posto(X0, Y0)) continue;
+        const accanto = (k, d, g, h) => { const px = X0 + Math.cos(r + g) * d, py = Y0 + Math.sin(r + g) * d; if (inZona(z, px, py) && posto(px, py)) modello(k, px, py, 0, h, h * (k === 'ghiaia' ? .75 : 1), r + g * 1.7); };
+        if (n % 3 === 0) { modello('escavatore', X0, Y0, 0, 2, 2, r); accanto('camion', 19, .5, 2); accanto('ghiaia', 16, -.7, 9); }
+        else if (n % 3 === 1) { modello('nastro', X0, Y0, 0, 1.6, 1.6, r); accanto('ghiaia', 26, 2.4, 11); accanto('ghiaia', 28, 3.5, 7); }
+        else { modello('ghiaia', X0, Y0, 0, 13, 9, r); accanto('ghiaia', 17, 1, 8); accanto('camion', 24, 2.6, 2); }
+        n++;
+      }
+    }
+    // golf: buche inventate dentro il campo vero. Battitore, fairway curvo, green con la bandierina, sabbia attorno e ogni tanto un laghetto
+    for (const z of Z) if (z.t === 'golf_course') {
+      const {x, y, a, b, c, s} = z.R, dentroTutto = (u, v) => { const px = x + u * c - v * s, py = y + u * s + v * c; return inZona(z, px, py) && posto(px, py); }; let n = 0; const file = Math.max(1, Math.round(2 * b / 78)), F = [], L2 = [];
+      for (let j = 0; j < file; j++) {
+        const v = ((j + .5) / file * 2 - 1) * b; let da = null; const prove = [];   // tratti liberi lungo la fila
+        for (let u = -a; u <= a + 6; u += 6) { const ok = u <= a && dentroTutto(u, v) && dentroTutto(u, v + 17) && dentroTutto(u, v - 17); if (ok && da == null) da = u; if (!ok && da != null) { prove.push([da, u - 6]); da = null; } }
+        for (const [p, q] of prove) { const m = Math.floor((q - p) / 120) || (q - p > 70 ? 1 : 0); for (let i = 0; i < m; i++) F.push([p + (q - p) * i / m + 8, p + (q - p) * (i + 1) / m - 8, v]); }
+      }
+      for (const [p, q, v] of F) {
+        const g = n % 2 ? -1 : 1, h = Math.min(105, (q - p) / 2), u0 = (p + q) / 2, C1 = c * g, S1 = s * g, k = n * 5 % 16, piega = k % 2 ? 1 : -1; n++;
+        const a1 = (du, dv) => { const u = u0 * g + du, w = v * g + dv; return [x + u * C1 - w * S1, y + u * S1 + w * C1]; }, metti = (du, dv, ha, hb, t, kk) => { const [px, py] = a1(du, dv); lastra(px, py, C1, S1, ha, hb, t, kk); return [px, py]; };
+        for (let du = -h; du <= h; du += 9) { const [px, py] = a1(du, piega * 7 * Math.cos(du / h * 1.571)); E.sgombra(px, py, 13); }
+        L2.push(() => { metti(0, 0, h, 24, T.FAIRWAY, k); const ug = h - 15, [gx, gy] = metti(ug, 0, 15, 12, T.GREEN, k); modello('bandierina', gx + C1 * 3, gy + S1 * 3, 0, 2.6, 2.6, .6);
+          metti(ug - 17, piega * -13, 9, 6, T.SABBIA, (k + 3) % 16); metti(ug + 3, piega * 17, 10, 5.5, T.SABBIA, (k + 7) % 16); if (h > 60) metti(ug * .1, piega * -11, 8, 5.5, T.SABBIA, (k + 11) % 16);
+          if (k % 3 === 0 || F.length < 3) { const du = -h * .35, dv = piega * -22; if ([[0, 0], [20, 0], [-20, 0], [0, 11], [0, -11]].every(([i, j]) => { const [px, py] = a1(du + i, dv + j); return inZona(z, px, py) && posto(px, py); })) { const [px, py] = metti(du, dv, 24, 14, T.LAGHETTO, (k + 5) % 16); E.sgombra(px, py, 22); } } });
+      }
+      L2.forEach(f => f());
     }
     const ormeggi = new Set(); for (const l of RR.flatMap(R => R.moli)) lungo(metri(l), 7, (x, y, c, s) => {
       for (const g of [1, -1]) { const nx = -s * g, ny = c * g, px = x + nx * 7.5, py = y + ny * 7.5, k = cella(px, py, 6); if (ormeggi.has(k) || caso(Math.round(px), Math.round(py)) < .25 || !qui(px, py, 5) || !E.acqua(px, py) || !E.acqua(px + nx * 5, py + ny * 5)) continue; ormeggi.add(k); modello('barca', px, py, 0, .9, .9 + .3 * caso(Math.round(py), 2), Math.atan2(ny, nx)); }
