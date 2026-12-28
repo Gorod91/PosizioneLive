@@ -3,7 +3,7 @@
 /* global earcut, importScripts */
 importScripts('lib/earcut-2.2.4.min.js');
 const RAGGIO = 1500, PX = 2.5, LATO = 2 * RAGGIO / PX, MAXD = 12, MAXPUNTI = 110000, ALB = 2 ** 21.5;   // metri, metri per punto, punti, metri, vertici di pianta, celle degli alberi per giro del mondo
-const N14 = 16384, riquadri = new Map();
+const N14 = 16384, riquadri = new Map(), versi = new Map();   // versi: direzione dei solchi, per numero del campo
 let mvtDecode = null;
 
 const area = r => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a; };
@@ -11,7 +11,7 @@ const area = r => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j
 async function leggi(k, url) {
   const r = await fetch(url.replace('{z}', 14).replace('{x}', k.split('/')[0]).replace('{y}', k.split('/')[1]));
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  const [tx, ty] = k.split('/').map(Number), T = {case: [], strade: [], verde: [], senza: []};
+  const [tx, ty] = k.split('/').map(Number), T = {case: [], strade: [], verde: [], senza: [], campi: []};
   for (const L of mvtDecode(await r.arrayBuffer())) {
     if (!/^(building|transportation|landcover|landuse|park|water)$/.test(L.name)) continue;
     const m = l => l.map(p => [(tx + p[0] / L.extent) / N14, (ty + p[1] / L.extent) / N14]);
@@ -25,6 +25,11 @@ async function leggi(k, url) {
       }
       if (f.type !== 3) continue;
       const v = L.name === 'park' ? 2 : L.name === 'landcover' ? (c === 'wood' ? 3 : c === 'grass' ? (/park|garden/.test(f.props.subclass) ? 2 : 1) : 0) : L.name === 'landuse' && c === 'cemetery' ? 1 : 0;
+      if (L.name === 'landcover' && c === 'farmland') {
+        // bordo = lato vero del campo; gli altri sono i tagli fatti dal margine del riquadro
+        const taglio = (p, q) => [0, 1].some(i => p[i] === q[i] && (p[i] < 0 || p[i] > L.extent)), t = f.props.subclass;
+        T.campi.push({id: f.id, t: t === 'vineyard' ? 4 : /orchard|plant_nursery/.test(t) ? 5 : Math.floor(f.id / 10) % 4, r: f.lines.map(m), veri: f.lines.map(l => l.slice(1).map((p, i) => !taglio(l[i], p))), a: f.lines.map(area), box: [tx / N14, ty / N14, (tx + 1) / N14, (ty + 1) / N14]});
+      }
       if (v) T.verde.push([v, f.lines.map(m)]);
       else if (L.name === 'water' || (L.name === 'landuse' && /pitch|playground|track|stadium/.test(c))) T.senza.push(f.lines.map(m));
       else if (L.name === 'building' && !f.props.hide_3d) {   // case unite per altezza nello stesso oggetto: si separano per contorno esterno
@@ -71,6 +76,42 @@ function prepara(cx, cy, K, TT) {
     if (!g || Math.abs(x) >= RAGGIO || Math.abs(y) >= RAGGIO || dist[k] < 60 || caso(i, j, 3) > [0, .18, .45, .62][g]) continue;
     alberi.push(x, y, 6 + caso(i, j, 4) * 6 + (g === 3 ? 2 : 0), Math.floor(caso(i, j, 5) * 99));
   }
+  // ---- campi: solchi lungo il lato dominante, bordi e filari dei frutteti
+  const cV = [], cI = [], perId = new Map();
+  for (const T of TT) for (const c of T.campi) { let q = perId.get(c.id); if (!q) perId.set(c.id, q = []); q.push(c); }
+  for (const [id, pezzi] of perId) {
+    let o = versi.get(id);
+    if (!o) {
+      const h = new Float64Array(36); let gx = 0, gy = 0;   // quanti metri di bordo per ogni direzione, a passi di 5 gradi
+      const lati = pezzi.flatMap(c => c.r.flatMap((l, k) => l.slice(1).flatMap((p, i) => c.veri[k][i] ? [[X(p) - X(l[i]), Y(p) - Y(l[i])]] : [])));
+      for (const [x, y] of lati) h[(Math.round(Math.atan2(y, x) / Math.PI * 36) + 72) % 36] += Math.hypot(x, y);
+      let b = 0; const somma = i => h[i] + .6 * (h[(i + 1) % 36] + h[(i + 35) % 36]); for (let i = 1; i < 36; i++) if (somma(i) > somma(b)) b = i;
+      for (const [x, y] of lati) { const a = Math.atan2(y, x), d = Math.cos(2 * (a - b * Math.PI / 36)); if (d > .94) { const l = Math.hypot(x, y); gx += Math.cos(2 * a) * l; gy += Math.sin(2 * a) * l; } }
+      o = {a: Math.atan2(gy, gx) / 2, p: pezzi[0].r[0][0]}; versi.set(id, o);   // si tiene: ricaricando i dati i solchi non si spostano
+    }
+    const cs = Math.cos(o.a), sn = Math.sin(o.a), ox = X(o.p), oy = Y(o.p);
+    const punto = (x, y, t) => { cV.push(x, y, -(x - ox) * sn + (y - oy) * cs, (x - ox) * cs + (y - oy) * sn, t); return cV.length / 5 - 1; };
+    for (const c of pezzi) {
+      let piatti = [], buchi = [];
+      const chiudi = () => { if (!piatti.length) return; const b = cV.length / 5; for (let i = 0; i < piatti.length; i += 2) punto(piatti[i], piatti[i + 1], c.t); for (const i of earcut(piatti, buchi)) cI.push(b + i); piatti = []; buchi = []; };
+      c.r.forEach((l, k) => { if (l.length < 4) return; if (c.a[k] > 0) chiudi(); else if (piatti.length) buchi.push(piatti.length / 2); else return; for (const p of l.slice(0, -1)) piatti.push(X(p), Y(p)); }); chiudi();
+    }
+    if (pezzi[0].t === 5) for (const c of pezzi) {   // frutteto: alberi in fila ogni 9 metri
+      const P = c.r.map(l => l.map(p => [X(p), Y(p)])), U = P[0].map(([x, y]) => [-(x - ox) * sn + (y - oy) * cs, (x - ox) * cs + (y - oy) * sn]), S = 9;
+      const [u0, u1, v0, v1] = [[0, Math.min], [0, Math.max], [1, Math.min], [1, Math.max]].map(([i, f]) => U.reduce((a, p) => f(a, p[i]), U[0][i]));
+      for (let i = Math.ceil(u0 / S); i * S < u1; i++) for (let j = Math.ceil(v0 / S); j * S < v1; j++) {
+        const u = i * S, v = j * S, x = ox - u * sn + v * cs, y = oy + u * cs + v * sn; if (Math.abs(x) >= RAGGIO || Math.abs(y) >= RAGGIO) continue;
+        const m = [cx + x / K, cy - y / K]; if (m[0] < c.box[0] || m[0] >= c.box[2] || m[1] < c.box[1] || m[1] >= c.box[3]) continue;   // i riquadri si sovrappongono: niente doppioni
+        let d = false; for (const l of P) for (let a = 0, b = l.length - 1; a < l.length; b = a++) if ((l[a][1] <= y) !== (l[b][1] <= y) && x < l[a][0] + (y - l[a][1]) / (l[b][1] - l[a][1]) * (l[b][0] - l[a][0])) d = !d;
+        if (d && dist[Math.floor((y + RAGGIO) / PX) * LATO + Math.floor((x + RAGGIO) / PX)] > 60) alberi.push(x, y, 5 + caso(i, j, 6), Math.floor(caso(i, j, 5) * 99));
+      }
+    }
+  }
+  for (const pezzi of perId.values()) for (const c of pezzi) c.r.forEach((l, k) => l.slice(1).forEach((p, i) => {   // bordi per ultimi, sopra i solchi
+    if (!c.veri[k][i]) return; const ax = X(l[i]), ay = Y(l[i]), dx = X(p) - ax, dy = Y(p) - ay, q = Math.hypot(dx, dy); if (q < .1) return;
+    const nx = -dy / q * 1.4, ny = dx / q * 1.4, b = cV.length / 5; for (const [x, y] of [[ax + nx, ay + ny], [ax - nx, ay - ny], [ax + dx + nx, ay + dy + ny], [ax + dx - nx, ay + dy - ny]]) cV.push(x, y, 0, 0, 6);
+    cI.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+  }));
   // ---- case, dalle più vicine: se la città è fittissima ci si ferma a MAXPUNTI
   let CC = [];
   for (const T of TT) for (const c of T.case) { const q = c.r[0], x = X(q[0]), y = Y(q[0]), d = Math.hypot(x, y); if (d < RAGGIO) CC.push([d, c]); }
@@ -100,7 +141,7 @@ function prepara(cx, cy, K, TT) {
     for (let i = q0; i < bordi.length; i += 2) raggio = Math.max(raggio, Math.hypot(bordi[i] - x, bordi[i + 1] - y));
     info.push(x, y, c.h, raggio, i0, I.length - i0, q0, bordi.length);
   });
-  return {cx, cy, K, RAGGIO, PX, LATO, MAXD, oltre, dist, alberi: new Float32Array(alberi), V: new Float32Array(V), I: new Uint32Array(I), S: new Uint32Array(S), bordi: new Float32Array(bordi), info: new Float32Array(info)};
+  return {campiV: new Float32Array(cV), campiI: new Uint32Array(cI), cx, cy, K, RAGGIO, PX, LATO, MAXD, oltre, dist, alberi: new Float32Array(alberi), V: new Float32Array(V), I: new Uint32Array(I), S: new Uint32Array(S), bordi: new Float32Array(bordi), info: new Float32Array(info)};
 }
 
 let ultimo = 0;
@@ -115,6 +156,6 @@ self.onmessage = async e => {
     while (riquadri.size > 16) riquadri.delete(riquadri.keys().next().value);
     if (n !== ultimo) return;   // nel frattempo ti sei spostato: vale la richiesta nuova
     const d = prepara(cx, cy, K, TT); d.n = n;
-    self.postMessage(d, [d.dist.buffer, d.alberi.buffer, d.V.buffer, d.I.buffer, d.S.buffer, d.bordi.buffer, d.info.buffer]);
+    self.postMessage(d, [d.dist.buffer, d.alberi.buffer, d.V.buffer, d.I.buffer, d.S.buffer, d.bordi.buffer, d.info.buffer, d.campiV.buffer, d.campiI.buffer]);
   } catch (err) { self.postMessage({n, errore: String(err && err.message || err)}); }
 };

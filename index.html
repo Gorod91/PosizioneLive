@@ -1002,6 +1002,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
 <script src="suoni.js"></script>
 <script src="ponti3d.js"></script>
 <script src="citta3d.js"></script>
+<script src="campi.js"></script>
 <script src="voce.js"></script>
 <script>
 {
@@ -1722,6 +1723,7 @@ function initMap() {
     if (stops.length) drawStops();
     if (fix) map.getSource('acc').setData(circle(fix.p, fix.acc));
     ponti3d.stile(map);
+    campi.stile(map, stileMappa === '3d');
     citta3d.stile(map, stileMappa === '3d');
   });
   map.on('error', e => {
@@ -1814,7 +1816,8 @@ function mvtDecode(buf, solo) {   // solo: nome dell'unico livello che serve (gl
       else if (f === 2) {
         const fend = varint() + pos, F = {type:0, tags:[], geom:[]};
         while (pos < fend) { const k3 = varint(), g = k3 >> 3, t3 = k3 & 7;
-          if (g === 2) { const e = varint() + pos; F.tags = packed(e); }
+          if (g === 1) F.id = varint();
+          else if (g === 2) { const e = varint() + pos; F.tags = packed(e); }
           else if (g === 3) F.type = varint();
           else if (g === 4) { const e = varint() + pos; F.geom = packed(e); }
           else skip(t3); }
@@ -6314,6 +6317,7 @@ const citta3d = creaCitta3D({
   percorso: () => nav && nav.pts ? nav : null, sAdesso: () => nav ? nav.s : 0,
   quota: (lon, lat) => (rilievi.alto(lon, lat) + map.transform.elevation) / (map.terrain.exaggeration || 1),   // metri veri sul mare
 });
+const campi = creaCampi({scuro: () => styleNow === 'dark', dati: () => citta3d.dati});   // campi.js
 function scegliStile(s) {
   if (s === stileMappa) return;
   stileMappa = s; store.set('stile', s); styleNow = ''; applyTheme();   // ricarica lo stile: i colori di partenza cambiano
