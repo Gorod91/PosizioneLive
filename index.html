@@ -1494,14 +1494,26 @@ function roadWidthExpr(cls) {
 }
 // ---- strade private o chiuse a tutti ----
 // Nei riquadri della mappa le strade con access=private|no su OpenStreetMap hanno access = 'no' (le due cose non si
-// distinguono); il percorso le evita già (vedi ACC). Qui si vedono: fondo spento e tratteggio al centro, colori che non
-// si confondono con traffico e velocità. Vie minori e accessi hanno livelli loro, SOTTO le strade pubbliche dello stile,
-// così agli incroci non le coprono; ponti, gallerie e strade grandi (rare) prendono solo il colore.
+// distinguono); il percorso le evita già (vedi ACC). Qui si vedono: strisce diagonali grigie su tutta la strada (scelta di
+// Francesco: niente icone, e niente rosso, che sembra una chiusura temporanea). Vie minori e accessi hanno livelli loro,
+// SOTTO le strade pubbliche dello stile, così agli incroci non le coprono; ponti, gallerie e strade grandi (rare)
+// prendono solo il colore 'road', a metà fra i due delle strisce.
 const PRIV = ['==', ['get', 'access'], 'no'];
-const PRIV_COL = {light: {road: '#d3c6cf', dash: '#a88fa1'}, dark: {road: '#4a4350', dash: '#94869c'}};
+const PRIV_COL = {light: {road: '#bfbcc4', chiara: '#efedf0', scura: '#8f8a99', bordo: '#77727f'},
+                  dark: {road: '#686e7a', chiara: '#8b929e', scura: '#444a55', bordo: '#14171c'}};
 const ROAD_FILL = L => L['source-layer'] === 'transportation' && L.type === 'line' &&
   !/^priv-|casing|rail|path|pedestrian|ferry|aerialway|pier|subtle|hatching|dashline/.test(L.id);
 const privColor = c => ['case', PRIV, PRIV_COL[styleNow === 'dark' ? 'dark' : 'light'].road, c];
+// i vialetti del tema chiaro sono larghi 2-4 px e le strisce non si leggerebbero: larghezza minima in px per zoom
+const PRIV_MIN = {13: 0, 14: 0, 15: 3, 16: 5, 17: 8, 18: 11, 20: 18};
+// immagine delle strisce, larga quanto la strada (line-pattern la scala da solo) e senza giunte quando si ripete
+function privStripes(col) {
+  const N = 32, c = document.createElement('canvas'); c.width = c.height = N;
+  const x = c.getContext('2d');
+  x.fillStyle = col.chiara; x.fillRect(0, 0, N, N); x.fillStyle = col.scura;
+  for (const i of [-N, 0]) { x.beginPath(); x.moveTo(i, N); x.lineTo(i + N, 0); x.lineTo(i + N * 1.5, 0); x.lineTo(i + N / 2, N); x.fill(); }
+  return x.getImageData(0, 0, N, N);
+}
 function privateRoads() {
   const col = PRIV_COL[styleNow === 'dark' ? 'dark' : 'light'], roads = map.getStyle().layers.filter(ROAD_FILL);
   const minor = roads.filter(L => /^(road_service_track|road_minor|highway_minor)$/.test(L.id));
@@ -1511,12 +1523,17 @@ function privateRoads() {
     const c = map.getPaintProperty(L.id, 'line-color');
     if (typeof c === 'string') map.setPaintProperty(L.id, 'line-color', privColor(c));
   }
-  const add = (L, id, paint, layout) => map.addLayer({id, type: 'line', source: L.source, 'source-layer': L['source-layer'],
-    minzoom: L.minzoom || 0, filter: ['all', L.filter, PRIV], layout: {'line-join': 'round', ...layout}, paint}, before);
-  for (const L of minor) add(L, 'priv-' + L.id, {'line-color': col.road, 'line-width': L.paint['line-width']}, {'line-cap': 'round'});
+  if (map.hasImage('priv-strisce')) map.removeImage('priv-strisce');
+  map.addImage('priv-strisce', privStripes(col), {pixelRatio: 2});
+  const add = (L, id, paint, minzoom) => map.addLayer({id, type: 'line', source: L.source, 'source-layer': L['source-layer'],
+    minzoom: Math.max(minzoom || 0, L.minzoom || 0), filter: ['all', L.filter, PRIV], layout: {'line-join': 'round', 'line-cap': 'round'}, paint}, before);
+  const vialetto = L => L.id === 'road_service_track';
+  const width = (L, extra) => !vialetto(L) ? L.paint['line-width'] : ['interpolate', ['linear'], ['zoom'],
+    ...Object.entries(PRIV_MIN).flatMap(([z, min]) => [+z, Math.max(min, evalZoomW(L.paint['line-width'], +z) || 0) + extra])];
+  // il bordo dello stile è fatto per la larghezza originale: ai vialetti allargati ne serve uno loro
+  for (const L of minor) if (vialetto(L)) add(L, 'priv-bordo', {'line-color': col.bordo, 'line-width': width(L, 2)}, 14.5);
   for (const L of minor) {
-    const w = ['interpolate', ['linear'], ['zoom'], ...[13, 14, 15, 16, 17, 18, 20].flatMap(z => [z, (evalZoomW(L.paint['line-width'], z) || 0) * .3])];
-    add(L, 'priv-dash-' + L.id, {'line-color': col.dash, 'line-width': w, 'line-dasharray': [2.5, 2]}, {'line-cap': 'butt'});
+    add(L, 'priv-' + L.id, {'line-pattern': 'priv-strisce', 'line-width': width(L, 0)});
     map.setFilter(L.id, ['all', L.filter, ['!', PRIV]]);
   }
 }
