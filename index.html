@@ -503,8 +503,8 @@ body:has(#prefs.open) #ver{visibility:hidden}
 #sbody .row .play{display:grid;place-items:center;flex:none;width:44px;height:44px;min-height:44px;padding:0;border-radius:50%}
 #sbody .row .play svg{width:22px;height:22px;fill:currentColor}
 #sbody .row .t small,#suonin,#mironota{white-space:normal!important;line-height:1.3}
-#svolv{min-width:52px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
-#svol{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--blue)}
+#svolv,#corgv{min-width:52px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+#svol,#corg{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--blue)}
 /* ---- storico navigazioni ---- */
 #tbody .row{min-height:56px}
 #tbody .row .v{font-weight:800;font-size:19px;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -925,6 +925,13 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
         </div>
       </div>
       <div class="grp">
+        <h3>Sperimentale</h3>
+        <div class="card">
+          <label class="row"><span class="t"><b>Guida da vicino con le corsie</b><small>In guida: corsie, strisce e stop sull'asfalto. Rilievi e ponti 3D si spengono</small></span><input id="corsw" class="sw" type="checkbox"></label>
+          <div class="row" id="corgrow"><label for="corg"><b>Inclinazione</b></label><input id="corg" type="range" min="45" max="75" step="1"><output id="corgv" for="corg"></output></div>
+        </div>
+      </div>
+      <div class="grp">
         <h3>Informazioni sulla mappa</h3>
         <div class="card">
           <label class="row"><span class="t"><b>Strade per velocità</b><small>Più chiare le più veloci</small></span><input id="spdmap" class="sw" type="checkbox"></label>
@@ -1007,6 +1014,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
 <script src="campi-riquadri.js"></script>
 <script src="campi.js"></script>
 <script src="acqua.js"></script>
+<script src="corsie.js"></script>
 <script src="voce.js"></script>
 <script>
 {
@@ -1404,7 +1412,7 @@ const rilievi = (() => {
     guarda, via,
     // a ogni fotogramma: il rilievo cresce e si abbassa piano, mai di scatto
     frame(dt) {
-      const vuole = on && vicini && map.getPitch() > (map.terrain ? 5 : 10);
+      const vuole = on && vicini && !corsie.vuole && map.getPitch() > (map.terrain ? 5 : 10);
       if (!map.terrain) { if (vuole && map.getSource('route') && !map.isEasing()) accendi(); return; }
       if (k < .01 && vuole && !map.isSourceLoaded('quote3d')) return;   // si alza quando le quote sono arrivate
       const a = vuole ? meta : 0;
@@ -1637,6 +1645,7 @@ function initMap() {
     return undefined;
   };
   map.on('style.load', () => {
+    corsie.stile(map);
     // strade più contrastate: bordi marcati su tutte le strade, edifici più tenui
     const dark = styleNow === 'dark';
     try {
@@ -2013,7 +2022,7 @@ let stradeIdx = null;
 function stradeIndice() {
   if (stradeIdx) return stradeIdx;
   const make = j => { const set = new Set(); for (const [lv, ks] of Object.entries(j.livelli || {})) for (const k of ks) set.add(lv + ':' + k.replace('_', ':'));
-    set.creato = j.creato_ms || Date.parse(j.creato || '') || 0; return set; };
+    set.creato = j.creato_ms || Date.parse(j.creato || '') || 0; set.corsie = !!j.corsie; return set; };
   return stradeIdx = (async () => {
     if (typeof DecompressionStream === 'undefined') return new Set();
     try {
@@ -2606,6 +2615,7 @@ function applySpeedBase() {
     if (!baseRoadColor.has(L.id)) baseRoadColor.set(L.id, map.getPaintProperty(L.id, 'line-color'));
     try { map.setPaintProperty(L.id, 'line-color', speedOn ? privColor(col) : baseRoadColor.get(L.id)); } catch (_) {}
   }
+  corsie.ritinta();
 }
 const SPEED_LV = [[13, 'L'], [10.5, 'M'], [8.5, 'P'], [6.5, 'T']];
 function addSpeedLayer() {
@@ -5160,6 +5170,7 @@ function laneThin(s) {
 // arrotondati (media di 6 m prima e dopo). Percorso e freccia usano gli stessi punti, così il blu non spunta di lato
 const inArrow = (a, b) => !!nav.arrowZ && nav.arrowZ.some(z => b > z[0] && a < z[1]);
 function linePt(s) {
+  const c = corsie.posto(s); if (c) return c;
   const at = x => { const q = pointAt(x), o = laneOffAt(x); return o ? move(q.p, o, q.h + 90) : q.p; };
   if (!inArrow(s, s)) return at(s);
   const r = Math.min(3, Math.floor(Math.min(s, nav.total - s) / 2)); let la = 0, lo = 0;
@@ -5172,6 +5183,7 @@ function drawRoute(force) {
   const q = nav.dispI != null ? {i: nav.dispI, p: nav.pts[nav.dispI + 1] || nav.pts[nav.dispI], head: true} : pointAt(nav.s);
   if (!force && q.i === nav.drawnSeg) return;
   nav.drawnSeg = q.i;
+  if (corsie.nastro) { drawWx(); return; }   // la disegna corsie.js
   const feats = []; let cur = null, c = null;
   // davanti a un incrocio con le corsie disegnate la linea si sposta, con una curva dolce, nella corsia da prendere
   const sh = nav.laneShift, su = ponti3d.tratti();   // su: tratti disegnati sui ponti 3D, qui si saltano
@@ -5285,6 +5297,7 @@ function updateRouteHead() {
   const sNow = nav.cum[best.i] + (nav.cum[best.i + 1] - nav.cum[best.i]) * best.t;
   if (Math.abs(sNow - (nav.stripS ?? -1e9)) > 20) { nav.stripS = sNow; drawStrip(sNow); }
   nav.sTesta = sNow;
+  if (corsie.nastro) return;
   const sEnd = nav.cum[best.i + 1], su = ponti3d.tratti().find(t => t[1] > sNow && t[0] < sEnd);
   let coords = [[p[1], p[0]], [b[1], b[0]]], corsia = false;
   if ((nav.laneShift && sEnd > nav.laneShift.z0 && sNow < nav.laneShift.z3) || inArrow(sNow, sEnd)) {   // anche il pezzetto davanti all'auto segue la linea
@@ -5372,7 +5385,7 @@ function drawManArrow() {
   // corsie disegnate sulla strada come la segnaletica vera, negli ultimi ~70 m prima dell'incrocio. OSM disegna la strada
   // sulla mezzeria: a senso unico le corsie stanno a cavallo della linea, a doppio senso tutte alla sua destra.
   // Larghe quanto serve per stare nella strada disegnata (laneWidth); sc scala strisce, frecce dipinte e freccia grande.
-  const L = m.lanes, zNow = map.getZoom(), LWd = L ? laneWidth(L, zNow) : {road: 0, lw: 4.2}, LW = LWd.lw, sc = LW / 4.2, sm = sc;
+  const L = corsie.nastro ? null : m.lanes, zNow = map.getZoom(), LWd = L ? laneWidth(L, zNow) : {road: 0, lw: 4.2}, LW = LWd.lw, sc = LW / 4.2, sm = sc;
   nav.laneZ = L ? zNow : null;
   let laneOff = null, la0 = 0, la1 = 0;
   if (L) {
@@ -5442,7 +5455,7 @@ function drawManArrow() {
     const line = slice(s0, s1), n = line.length;
     // punta: triangolo di ~16 m di base e ~13 m di lunghezza, nella direzione degli ultimi metri; dentro una corsia è stretta
     // come la corsia
-    const end = line[n - 1], ln = end.t, mix = (a, b) => ln * a * sc + (1 - ln) * b, TL = mix(6, 13), TW = mix(3.4, 8);
+    const end = line[n - 1], ln = end.t, mix = (a, b) => ln * a * sc + (1 - ln) * b, lc = corsie.nastro ? corsie.largo(s1) : 0, TL = lc ? lc * 1.8 : mix(6, 13), TW = lc ? lc * .95 : mix(3.4, 8);
     const base = end.p, h = bearing(line[Math.max(0, n - 4)].p, base);
     const tip = move(base, TL, h), w1 = move(base, TW, h - 90), w2 = move(base, TW, h + 90);
     // pezzi con la stessa larghezza; dove cambia, ognuno si sovrappone al successivo per non lasciare fessure
@@ -6408,6 +6421,16 @@ const citta3d = creaCitta3D({
 const campi = creaCampi({scuro: () => styleNow === 'dark', dati: () => citta3d.dati});   // campi.js
 const quotaVera = (lon, lat) => (rilievi.alto(lon, lat) + map.transform.elevation) / (map.terrain.exaggeration || 1);   // metri veri sul mare
 const acqua = creaAcqua({mvtDecode, scuro: () => styleNow === 'dark', quota: quotaVera});   // acqua.js
+// guida da vicino con le corsie (corsie.js), sperimentale: solo in guida, con la mappa inclinata
+const corsie = creaCorsie({
+  scuro: () => styleNow === 'dark', nav: () => nav, vicino: () => pitched && !overview && !srchMap, punto: s => pointAt(s).p,
+  indice: stradeIndice, base: STRADE, leggi: decodeStrade,
+  coda: c => JAM.findIndex(j => j.c === c) + 1, colori: () => JAM.map(j => j.via),
+  sospendi: v => ponti3d.sospendi(v), freccia: () => { if (nav && nav.man) drawManArrow(); },
+  ridisegna: () => { if (!nav || !nav.man) return; if (map.getSource('route-head')) map.getSource('route-head')._head = null; drawRoute(true); drawManArrow(); },
+});
+corsie.on = store.get('corsie', false); corsie.gradi = store.get('corsieGradi', 65);
+const pitch3d = () => corsie.on && nav ? corsie.gradi : PITCH_3D;
 function scegliStile(s) {
   if (s === stileMappa) return;
   stileMappa = s; store.set('stile', s); styleNow = ''; applyTheme();   // ricarica lo stile: i colori di partenza cambiano
@@ -6421,6 +6444,7 @@ const MAX_ZOOM_OUT = 1.8, ZOOM_FLOOR = 14.3;
 // sotto i 30 km/h la mappa è più ingrandita: cresce fra 32 e 25 km/h, senza scatti
 const SLOW_ZOOM = 0.6;
 function navZoomTarget(v, c) {
+  if (corsie.vuole) return corsie.zoom(v) + NAV_ZOOM_OFS[navZoom];
   const slow = Math.min(1, Math.max(0, (32 - v * 3.6) / 7));
   const zSpeed = (v < 8 ? 17.2 : v < 17 ? 16.6 : v < 25 ? 15.9 : 15.2) + SLOW_ZOOM * slow;
   let z = zSpeed;
@@ -6444,6 +6468,7 @@ function camMossa(center) {
 }
 function frame(now) {
   const dt = Math.min((now - lastFrame)/1000, .1); lastFrame = now;
+  corsie.frame(now);
   if (fix && shown) {
     const moving = fix.speed != null && fix.speed > 1.2, ahead = Math.min((now - fix.t)/1000, 1.6);
     const mh = moving ? (motion.hdg ?? fix.hdg) : null;
@@ -6455,7 +6480,7 @@ function frame(now) {
       // aggancio alla strada: avanza lungo il percorso, curve comprese
       const sA = nav.s + (moving ? fix.speed * ahead : 0), q = pointAt(sA);
       target = q.p; if (moving) want = q.h;
-      const lo = laneOffAt(sA); if (lo) target = move(q.p, lo, q.h + 90);   // davanti alle corsie la freccia sta sulla linea del percorso, nella corsia
+      const lo = laneOffAt(sA), inCorsia = corsie.posto(sA); if (inCorsia) target = inCorsia; else if (lo) target = move(q.p, lo, q.h + 90);   // davanti alle corsie la freccia sta sulla linea del percorso, nella corsia
     } else if (mh != null) target = move(fix.p, fix.speed * ahead, mh);
     if (dist(shown, target) > 300) shown = target.slice();
     else { const k = 1 - Math.exp(-dt/0.22); shown[0] += (target[0]-shown[0])*k; shown[1] += (target[1]-shown[1])*k; }
@@ -6473,7 +6498,7 @@ function frame(now) {
     if (follow && !touching) {
       const kk = 1 - Math.exp(-dt/0.45);
       camBearing = (camBearing + angDiff(camBearing, headingUp ? shownHdg : 0)*kk + 360) % 360;
-      camPitch += ((pitched ? PITCH_3D : 0) - camPitch)*kk;
+      camPitch += ((pitched ? pitch3d() : 0) - camPitch)*kk;
       if (nav) {
         const zt = navZoomTarget(fix.speed || 0, map.getContainer());
         // si allontana con calma, si avvicina un po' più svelto quando la svolta arriva
@@ -6800,8 +6825,9 @@ function moveFav(k, d) {
 function openAllFavs() { renderAllFavs(); $('allfavs').classList.add('open'); }
 function closeAllFavs() { favSorting = false; $('allfavs').classList.remove('open'); }
 const showRilievi = () => { for (const b of document.querySelectorAll('#rilseg button')) b.classList.toggle('on', +b.dataset.x === rilievi.altezza); };
+const showCorsie = () => { $('corsw').checked = corsie.on; $('corg').value = corsie.gradi; $('corgv').textContent = corsie.gradi + '°'; $('corgrow').style.display = corsie.on ? '' : 'none'; };
 function renderPrefs() {
-  $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn; showRilievi(); $('swpon').checked = ponti3d.on; showAuto(); showStile();
+  $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn; showRilievi(); $('swpon').checked = ponti3d.on; showCorsie(); showAuto(); showStile();
   $('veloxsw').checked = veloxOn; showAvvisi();
   $('wxmap').checked = wxMapOn; $('wxmapleg').style.display = wxMapOn ? '' : 'none'; $('wxroute').checked = wxRouteOn; $('wxleg').style.display = wxRouteOn ? '' : 'none';
   for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
@@ -6871,7 +6897,7 @@ function showSommari() {
   const evita = [avoidTolls && 'pedaggi', avoidZtl && 'ZTL'].filter(Boolean).join(' e '), n = favKeys().filter(k => places[k]).length;
   S('percorso', liste([evita ? 'Evita ' + evita : 'Nessuna strada da evitare', shortcutsOn && 'scorciatoie']));
   S('avvisi', liste([{voce: 'Voce', suoni: 'Suoni', muto: 'Muto'}[avvisi], veloxOn && 'autovelox', wxRouteOn && 'meteo']));
-  S('mappa', liste([stileMappa === '3d' ? 'Stile 3D' : 'Stile classico', 'tema ' + {auto: 'automatico', light: 'chiaro', dark: 'scuro'}[theme], auto3d.tipo === 'juke' ? 'Juke' : 'Golf']));
+  S('mappa', liste([stileMappa === '3d' ? 'Stile 3D' : 'Stile classico', 'tema ' + {auto: 'automatico', light: 'chiaro', dark: 'scuro'}[theme], auto3d.tipo === 'juke' ? 'Juke' : 'Golf', corsie.on && 'corsie']));
   S('preferiti', !places.home || !places.work ? `${[!places.home && 'Casa', !places.work && 'Lavoro'].filter(Boolean).join(' e ')} da impostare` : `${n} luoghi`);
   S('dati', liste([trips.length ? `${trips.length} ${trips.length === 1 ? 'viaggio' : 'viaggi'}` : 'Nessun viaggio', 'statistiche ' + ($('statson').checked ? 'attive' : 'spente')]));
   S('servizi', ttKey ? 'Traffico attivo' : 'Manca la chiave del traffico');
@@ -7173,6 +7199,10 @@ $('autoseg').addEventListener('click', e => { const b = e.target.closest('button
 $('rilseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { rilievi.scegli(+b.dataset.x); showRilievi(); } });
 $('stileseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { scegliStile(b.dataset.s); showStile(); } });
 $('swpon').addEventListener('change', e => { ponti3d.on = e.target.checked; store.set('ponti', ponti3d.on); });
+$('corsw').addEventListener('change', e => { corsie.on = e.target.checked; store.set('corsie', corsie.on); showCorsie(); showSommari();
+  if (corsie.on && !views.nav.pitched) { views.nav.pitched = true; store.set('viewNav', views.nav); if (nav) applyView(); } });   // serve la mappa inclinata
+$('corg').addEventListener('input', e => { corsie.gradi = +e.target.value; $('corgv').textContent = corsie.gradi + '°'; });
+$('corg').addEventListener('change', () => store.set('corsieGradi', corsie.gradi));
 $('spdleg').insertAdjacentHTML('beforeend', JAM.map(j => `<span><i style="background:${j.light}"></i>${j.nome}</span>`).join(''));
 $('spdmap').addEventListener('change', e => { speedOn = e.target.checked; store.set('speedMap', speedOn); speedKeys = null; updateSpeed(); setTrafficLayer(); applySpeedBase(); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
@@ -7208,7 +7238,7 @@ $('mode').addEventListener('click', e => { headingUp = !headingUp; saveView(); e
   // se non stai seguendo la tua posizione, il cambio vale subito per la vista che stai guardando
   if (!follow) { lastInteract = performance.now(); map.easeTo({bearing: headingUp ? shownHdg : 0, duration: 500}); } });
 $('tilt').addEventListener('click', e => { pitched = !pitched; saveView(); e.currentTarget.classList.toggle('on', pitched);
-  if (!follow) { lastInteract = performance.now(); map.easeTo({pitch: pitched ? PITCH_3D : 0, duration: 500}); } });
+  if (!follow) { lastInteract = performance.now(); map.easeTo({pitch: pitched ? pitch3d() : 0, duration: 500}); } });
 $('mirob').addEventListener('click', () => { if (Miro.pronta) speak('Fra duecento metri, gira a destra in via Milano.'); else Miro.accendi(true); });
 $('voice').addEventListener('click', () => { setAvvisi({voce: 'suoni', suoni: 'muto', muto: 'voce'}[avvisi]);
   toast({voce: 'Avvisi a voce', suoni: 'Avvisi con i suoni', muto: 'Avvisi muti'}[avvisi], 2000); });
@@ -7283,7 +7313,7 @@ addEventListener('resize', () => setTimeout(fixViewport, 120));
 initMap();
 boot();
 // esposto solo per i test
-window.__nav = {ponti3d, citta3d, acqua, scegliStile, chooseDest, onPos, stats, motion, auto3d, rilievi, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get stops(){ return stops; }, addStop, get tourBest(){ return tourBest; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
+window.__nav = {corsie, ponti3d, citta3d, acqua, scegliStile, chooseDest, onPos, stats, motion, auto3d, rilievi, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get stops(){ return stops; }, addStop, get tourBest(){ return tourBest; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
 }
 </script>
 </body>

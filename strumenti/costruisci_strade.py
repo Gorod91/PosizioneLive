@@ -5,7 +5,9 @@ Fa in anticipo, una volta sola, quello che l'app chiedeva ai server Overpass riq
 per ogni riquadro (stessa griglia e stessi tipi di strada dei livelli L, M, P, T di index.html) le strade
 percorribili in auto (con le frecce delle corsie, turn:lanes), i loro nodi (con semafori, stop, precedenze e passaggi a livello) e i divieti di svolta. Ogni riquadro diventa un piccolo
 file binario compresso (vedi FORMATO in fondo) che l'app scarica da GitHub Pages. In più il livello S (griglia di L)
-con le sole strade di servizio aperte, che l'app usa solo attorno a partenza e meta (accessi ai parcheggi).
+con le sole strade di servizio aperte, che l'app usa solo attorno a partenza e meta (accessi ai parcheggi), e il
+livello C (griglia di L): quello che serve in più a disegnare le corsie (numero di corsie, larghezza, strisce pedonali...),
+scaricato solo da chi accende la "Guida da vicino" nelle Impostazioni.
 
 Uso: costruisci_strade.py estratto.osm.pbf cartella_uscita copre1.poly,copre2.poly,... vicino1.poly,vicino2.poly,...
 I confini (.poly di Geofabrik) servono a pubblicare solo i riquadri completi: un riquadro è pubblicato se tocca
@@ -46,8 +48,28 @@ LEVEL_SETS = {lv: set(c.split('|')) for lv, (c, _, _) in TILE_LEVELS.items()}
 # turn:lanes*: frecce disegnate sulle corsie (es. "left|through|through;right"), per dire in che corsia stare
 # quando la tua direzione è permessa solo da alcune corsie
 WAY_KEYS = ('highway', 'oneway', 'junction', 'name', 'ref', 'maxspeed', 'toll', 'service', 'turn:lanes', 'turn:lanes:forward', 'turn:lanes:backward')
+# livello C: solo per disegnare la carreggiata (corsie-dati.js nell'app), non per il percorso
+DRAW_KEYS = ('lanes', 'lanes:forward', 'lanes:backward', 'width', 'lane_markings', 'overtaking', 'layer', 'bridge', 'tunnel',
+             'sidewalk', 'sidewalk:both', 'sidewalk:left', 'sidewalk:right', 'shoulder')
 REL_KEYS = ('type', 'restriction', 'restriction:motorcar', 'except')
 BAD_ACCESS = ('private', 'no')
+
+
+def segno(t):
+    """segnaletica di un nodo per il disegno: 1 strisce pedonali, 2 semaforo, 4 stop, 8 precedenza, 16 isola, 32/64 vale solo
+    nel verso della via / nel verso opposto. 0 se non serve o se basta quello che c'è già nei riquadri L"""
+    hw, cr, cm = t.get('highway'), t.get('crossing', ''), t.get('crossing:markings', '')
+    strisce = hw == 'crossing' and cr not in ('unmarked', 'informal', 'no') and 'no' not in cm.split(';') \
+        and bool(cm or cr in ('uncontrolled', 'marked', 'zebra', 'traffic_signals'))
+    verso = t.get('direction') or t.get('traffic_signals:direction') or ''
+    k = 32 if verso == 'forward' else 64 if verso == 'backward' else 0
+    if not strisce and not (k and hw in ('traffic_signals', 'stop', 'give_way')):
+        return 0
+    if strisce:
+        k |= 1 | (16 if t.get('crossing:island') == 'yes' else 0)
+    if hw == 'traffic_signals' or strisce and (cr == 'traffic_signals' or t.get('crossing:signals') == 'yes'):
+        k |= 2
+    return k | (4 if hw == 'stop' else 8 if hw == 'give_way' else 0)
 
 
 def log(*a):
@@ -157,6 +179,8 @@ class Reader(osmium.SimpleHandler):
         self.signals = set()
         self.stops, self.yields = set(), set()   # cartelli di stop e di dare precedenza (solo per la mappa dell'app)
         self.crossings = set()                   # passaggi a livello (railway=level_crossing, non quelli del tram)
+        self.segni = {}                          # nodo → segno(), per il livello C
+        self.way_draw = []
         self.way_id, self.way_tags, self.way_start = [], [], [0]
         self.nid, self.lat, self.lon = [], [], []
         self.rels = []
@@ -171,6 +195,9 @@ class Reader(osmium.SimpleHandler):
             self.yields.add(n.id)
         if n.tags.get('railway') == 'level_crossing':
             self.crossings.add(n.id)
+        k = segno(n.tags)
+        if k:
+            self.segni[n.id] = k
 
     def way(self, w):
         t = w.tags
@@ -217,6 +244,7 @@ class Reader(osmium.SimpleHandler):
             extra += (('ztlz', self.zone[zi]['nome']),)
         self.way_id.append(w.id)
         self.way_tags.append(tuple((k, t[k]) for k in WAY_KEYS if k in t) + extra)
+        self.way_draw.append(tuple((k, t[k]) for k in DRAW_KEYS if k in t))
         self.nid.extend(ids); self.lat.extend(la); self.lon.extend(lo)
         self.way_start.append(len(self.nid))
 
@@ -331,6 +359,44 @@ def encode_tile(ways, R, rels):
     return gzip.compress(bytes(head + body), 9, mtime=0)
 
 
+def encode_draw(ways, R):
+    """livello C: per le strade del riquadro (per id crescente) i tag del disegno, e i nodi con segnaletica"""
+    strings, sidx, sets, setidx = [], {}, [], {}
+
+    def s(x):
+        if x not in sidx:
+            sidx[x] = len(strings); strings.append(x)
+        return sidx[x]
+    body, n, prev = bytearray(), 0, 0
+    nodes = set()
+    for w in ways:
+        for nid in R.nid_arr[R.way_start[w]:R.way_start[w + 1]].tolist():
+            if nid in R.segni:
+                nodes.add(nid)
+        t = R.way_draw[w]
+        if not t:
+            continue
+        if t not in setidx:
+            setidx[t] = len(sets); sets.append([(s(k), s(v)) for k, v in t])
+        uvar(body, R.way_id[w] - prev); prev = R.way_id[w]
+        uvar(body, setidx[t]); n += 1
+    head = bytearray(b'PLC1')
+    uvar(head, len(strings))
+    for x in strings:
+        e = x.encode('utf-8'); uvar(head, len(e)); head += e
+    uvar(head, len(sets))
+    for t in sets:
+        uvar(head, len(t))
+        for k, v in t:
+            uvar(head, k); uvar(head, v)
+    uvar(head, n)
+    uvar(body, len(nodes)); prev = 0
+    for nid in sorted(nodes):
+        uvar(body, nid - prev); prev = nid
+        uvar(body, R.segni[nid])
+    return gzip.compress(bytes(head + body), 9, mtime=0)
+
+
 def main(pbf, outdir, copre, vicini):
     t0 = time.time()
     cover = unary_union([read_poly(p) for p in copre.split(',')])
@@ -396,7 +462,9 @@ def main(pbf, outdir, copre, vicini):
                 if complete(box(j * dlon, i * dlat, (j + 1) * dlon, (i + 1) * dlat)):
                     inside.append((i, j))
         os.makedirs(os.path.join(outdir, lv), exist_ok=True)
-        nb = 0
+        nb = nc = 0
+        if lv == 'L':
+            os.makedirs(os.path.join(outdir, 'C'), exist_ok=True)
         for (i, j) in inside:
             ways = sorted(tiles.get((i, j), []), key=lambda w: R.way_id[w])
             seen, rels = set(), []
@@ -409,9 +477,18 @@ def main(pbf, outdir, copre, vicini):
             with open(os.path.join(outdir, lv, f'{i}_{j}.bin'), 'wb') as f:
                 f.write(data)
             nb += len(data)
+            if lv == 'L':
+                data = encode_draw(ways, R)
+                with open(os.path.join(outdir, 'C', f'{i}_{j}.bin'), 'wb') as f:
+                    f.write(data)
+                nc += len(data)
         total_bytes += nb
         index['livelli'][lv] = [f'{i}_{j}' for i, j in inside]
         log(f'livello {lv}: {len(inside)} riquadri, {nb / 1048576:.1f} MB')
+        if nc:
+            total_bytes += nc
+            index['corsie'] = 1   # c'è anche il livello C, stessi riquadri di L
+            log(f'livello C: {nc / 1048576:.1f} MB')
     # perimetri delle ZTL per la mappa dell'app (sempre visibili), con la regola oraria per colorarle
     os.makedirs(outdir, exist_ok=True)
     feats = []
