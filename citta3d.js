@@ -356,6 +356,7 @@ function creaCitta3D(app) {
       }
       chiedi();
     },
+    get dati() { return attiva ? D : null; },   // servono anche a campi.js
     get _dbg() { return {D, vetri, quanti, conRilievo, G, chiesto, W}; },
   };
 }
