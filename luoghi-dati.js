@@ -48,7 +48,9 @@ const luoghiDati = (() => {
     const LIBERI = {bandierina: 11, pompa: 9, tenda: 6, casello: 8};   // metri senza alberi attorno
     const modello = (k, x, y, z, sx, h, rot, sy = sx) => { M[MODELLI.indexOf(k)].push(x, y, z, sx, sy, h, rot); if (LIBERI[k]) E.sgombra(x, y, LIBERI[k]); };
     // rettangolo a terra: u lungo c,s e v di traverso, in metri dal centro
+    const acque = [];   // centri di piscine e laghetti
     const lastra = (x, y, c, s, a, b, t, k = 0, u0 = 0) => {
+      if (t === T.PISCINA || t === T.LAGHETTO) acque.push(x, y);
       const nu = Math.max(1, Math.ceil(a / 12)), nv = Math.max(1, Math.ceil(b / 12)), i = V.length / 7;   // a pezzi, perché coi rilievi segua il terreno
       for (let q = 0; q <= nv; q++) for (let p = 0; p <= nu; p++) { const u = (p / nu * 2 - 1) * a, v = (q / nv * 2 - 1) * b; V.push(x + c * u - s * v, y + s * u + c * v, u0 + u, v, a, b, t * 16 + k); }
       for (let q = 0; q < nv; q++) for (let p = 0; p < nu; p++) { const n = i + q * (nu + 1) + p; I.push(n, n + 1, n + nu + 1, n + 1, n + nu + 2, n + nu + 1); }
@@ -212,7 +214,7 @@ const luoghiDati = (() => {
       const m = s.w / 2 + 5 - s.d; if (m > 0) { x += s.nx * m; y += s.ny * m; }
       const k = cella(x, y, 25); if (fatte.has(k)) return; fatte.add(k); modello('pompa', x, y, 0, 1, 1, Math.atan2(s.s, s.c));
     }
-    return {via, V: new Float32Array(V), I: new Uint32Array(I), M: M.map(a => new Float32Array(a))};
+    return {via, acque: new Float32Array(acque), V: new Float32Array(V), I: new Uint32Array(I), M: M.map(a => new Float32Array(a))};
   }
   return {nuovo, leggi, prepara};
 })();

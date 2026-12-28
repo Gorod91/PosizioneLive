@@ -17,8 +17,8 @@ function creaCitta3D(app) {
   // dove finisce a terra lo sguardo che passa per p (b = quota del terreno lì)
   vec2 dietro(vec3 p, float b){ float H = max(cam.z - b, 1.), h = p.z - b; return cam.xy + (p.xy - cam.xy) * H / max(H - h, 1.); }
   float bordo(vec2 p){ return cresce * (1. - smoothstep(raggio - 220., raggio - 20., length(p))); }\n`;
-  const luoghi = creaLuoghi(COMUNE);   // luoghi.js
-  let map = null, attiva = false, W = null, D = null, chiesto = null, nRich = 0, errore = 0, timer = 0;
+  const luoghi = creaLuoghi(COMUNE, app);   // luoghi.js
+  let map = null, attiva = false, W = null, D = null, chiesto = null, nRich = 0, errore = 0, timer = 0, ondeT = 0;
 
   // ───────────── colori della mappa sotto le case (chiamata da style.load) ─────────────
   const GRIGI = {light: ['#f4e9b4', '#f5f2ea', '#e3e0e2'], dark: ['#d8cfa0', '#b7b3ac', '#85848d']};
@@ -324,6 +324,7 @@ function creaCitta3D(app) {
     gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     let U; gl.depthMask(false);
     luoghi.quote(D, nQuote, conRilievo ? (x, y) => app.quota(...lngLat(x, y)) : null); luoghi.terra(D, usa, sc, z);
+    clearTimeout(ondeT); if (app.acqua().scorre && luoghi.bagnati(D, M)) ondeT = setTimeout(() => map.triggerRepaint(), 66);   // da fermi l'acqua delle piscine si muove, con la stessa pausa di acqua.js
     if (!T) { U = usa(G.pt, G.vq); gl.uniform1f(U.forza, (sc ? .30 : .20) * cresce); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
     alberi(vista); U = usa(G.pa, G.va);
     if (sc) { gl.uniform3f(U.foglia, .20, .36, .30); gl.uniform3f(U.tronco, .22, .20, .21); } else { gl.uniform3f(U.foglia, .42, .66, .46); gl.uniform3f(U.tronco, .52, .44, .40); }
