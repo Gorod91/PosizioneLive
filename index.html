@@ -1409,7 +1409,7 @@ function setTrafficLayer() {
     // OSM del livello 'speed' (speedTraffic), e le code compaiono nel livello 'speed-jam'.
     map.addSource('trafspeed', {type: 'vector', tiles: trafficTiles('absolute'), minzoom: 0, maxzoom: 22});
     map.addLayer({id: 'trafspeed', type: 'line', source: 'trafspeed', 'source-layer': 'Traffic flow',
-      paint: {'line-width': 1, 'line-opacity': 0}}, speedBefore && map.getLayer(speedBefore) ? speedBefore : 'route-halo');
+      paint: {'line-width': 1, 'line-opacity': 0}}, speedBefore && map.getLayer(speedBefore) ? speedBefore : 'route-casing');
     trafDirty = true;
     return;
   }
@@ -1419,7 +1419,7 @@ function setTrafficLayer() {
     filter: ['<', lvl, JAM_SLOW],
     layout: {'line-join':'round','line-cap':'round'},
     paint: {'line-width': ['interpolate',['linear'],['zoom'],10,1.5,16,5],
-            'line-color': ['step', lvl, jam[1], JAM_STOP, jam[0]]}}, 'route-halo');
+            'line-color': ['step', lvl, jam[1], JAM_STOP, jam[0]]}}, 'route-casing');
 }
 // tema della mappa: chiaro, scuro o automatico (segue la modalità scura dell'iPhone)
 let theme = store.get('theme', 'auto');
@@ -1522,7 +1522,7 @@ function initMap() {
     map.addSource('acc', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
     map.addLayer({id:'acc', type:'fill', source:'acc', paint:{'fill-color':'#0a5cff','fill-opacity':.13}});
     map.addSource('route', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
-    // percorso sempre blu con un bordo bianco, così si riconosce anche in mezzo alle code; il traffico è una riga al centro:
+    // percorso sempre blu con un bordo blu scuro (niente bordo bianco); il traffico è una riga al centro:
     // arancione rallentato, rosso coda
     // larghezza del percorso: px come sempre; davanti alle corsie (t > 0) scende fino a m metri × sc, dentro la corsia
     const routeW = (px, m) => { const at = z => z <= 10 ? px[0] : px[0] + (px[1] - px[0]) * Math.min(1, (z - 10) / 7);
@@ -1537,7 +1537,6 @@ function initMap() {
     map.addSource('route-head', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
     // un livello alla volta per tutti e due: così dove la testa tocca il resto il bordo dell'una non taglia il blu dell'altro
     for (const [k, color, width, more] of [
-      ['-halo', '#ffffff', routeW([8,23], 4)],
       ['-casing', '#0640b8', routeW([6,18], 3.5)],
       ['-line', '#2f7dff', routeW([3.4,14], 2.5)],
       ['-core', ['match',['get','c'],'h','#e6261f','#ff9500'], routeW([1.5,6.5], 1.1), {filter: ['in',['get','c'],['literal',['h','s']]]}],
@@ -1561,16 +1560,16 @@ function initMap() {
     map.addSource('lanes', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
     // dove la strada della mappa è troppo stretta per le corsie si allarga come una strada vera (raccordo a imbuto, stesso
     // colore e bordo della strada della mappa: vedi laneRoadColors), senza sfumature
-    map.addLayer({id:'lane-road-edge', type:'fill', source:'lanes', filter:kind('edge'), paint:{'fill-color':dk ? '#1c1e22' : '#c8c4bc'}}, 'route-halo');
-    map.addLayer({id:'lane-road', type:'fill', source:'lanes', filter:kind('road'), paint:{'fill-color':dk ? '#585d65' : '#ffffff'}}, 'route-halo');
+    map.addLayer({id:'lane-road-edge', type:'fill', source:'lanes', filter:kind('edge'), paint:{'fill-color':dk ? '#1c1e22' : '#c8c4bc'}}, 'route-casing');
+    map.addLayer({id:'lane-road', type:'fill', source:'lanes', filter:kind('road'), paint:{'fill-color':dk ? '#585d65' : '#ffffff'}}, 'route-casing');
     map.addLayer({id:'lane-ok', type:'line', source:'lanes', filter:kind('ok'), layout:{'line-join':'round','line-cap':'butt'},
-      paint:{'line-width':mS(3.6),'line-color':'#3d8bff','line-opacity':dk ? .42 : .28}}, 'route-halo');
+      paint:{'line-width':mS(3.6),'line-color':'#3d8bff','line-opacity':dk ? .42 : .28}}, 'route-casing');
     map.addLayer({id:'lane-sep', type:'line', source:'lanes', filter:kind('sep'), layout:{'line-cap':'butt'},
-      paint:{'line-width':mS(.5),'line-dasharray':[7,8],'line-color':paintC,'line-opacity':.92}}, 'route-halo');
+      paint:{'line-width':mS(.5),'line-dasharray':[7,8],'line-color':paintC,'line-opacity':.92}}, 'route-casing');
     map.addLayer({id:'lane-stop', type:'line', source:'lanes', filter:kind('stop'), layout:{'line-cap':'butt'},
-      paint:{'line-color':paintC,'line-width':mS(.8),'line-opacity':.95}}, 'route-halo');
+      paint:{'line-color':paintC,'line-width':mS(.8),'line-opacity':.95}}, 'route-casing');
     map.addLayer({id:'lane-mark', type:'line', source:'lanes', filter:['all',kind('mark'),['==',['get','ok'],0]], layout:{'line-join':'round','line-cap':'round'},
-      paint:{'line-color':paintC,'line-opacity':.6,'line-width':mS(.55)}}, 'route-halo');
+      paint:{'line-color':paintC,'line-opacity':.6,'line-width':mS(.55)}}, 'route-casing');
     map.addLayer({id:'lane-mark-ok', type:'line', source:'lanes', filter:['all',kind('mark'),['==',['get','ok'],1]], layout:{'line-join':'round','line-cap':'round'},
       paint:{'line-color':'#ffffff','line-width':mS(.65)}});
     // freccia della prossima manovra, disegnata sulla strada. Davanti alle corsie (ln = 1) è larga in metri, quanto
@@ -2009,11 +2008,11 @@ function addHistLayers() {
   map.addSource('hist', {type: 'geojson', data: histGeo()});
   const navd = ['>', ['get', 'n'], 0];
   // area di tocco più larga del pallino, invisibile
-  map.addLayer({id: 'hist-hit', type: 'circle', source: 'hist', paint: {'circle-radius': 18, 'circle-color': '#000', 'circle-opacity': 0}}, 'route-halo');
+  map.addLayer({id: 'hist-hit', type: 'circle', source: 'hist', paint: {'circle-radius': 18, 'circle-color': '#000', 'circle-opacity': 0}}, 'route-casing');
   map.addLayer({id: 'hist-dot', type: 'circle', source: 'hist', layout: {'circle-sort-key': ['get', 'n']},
     paint: {'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, ['case', navd, 5, 3], 15, ['case', navd, 9, 5.5]],
             'circle-color': ['case', navd, '#ff8a00', '#5b6b85'], 'circle-opacity': ['case', navd, 1, .8],
-            'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['case', navd, 2.5, 1.5]}}, 'route-halo');
+            'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['case', navd, 2.5, 1.5]}}, 'route-casing');
   // nomi su tutti i pallini, sopra le scritte della mappa (altrimenti queste li coprivano e sparivano)
   map.addLayer({id: 'hist-label', type: 'symbol', source: 'hist', minzoom: 11,
     layout: {'text-field': ['get', 'name'], 'text-size': ['case', navd, 13, 11.5], 'text-font': ['Noto Sans Bold'],
@@ -2031,9 +2030,9 @@ function markNavigated(dest) {
 }
 function addZtlLayers() {
   map.addSource('ztl', {type: 'geojson', data: ztlGeo || {type: 'FeatureCollection', features: []}});
-  map.addLayer({id: 'ztl-fill', type: 'fill', source: 'ztl', paint: {'fill-color': ['case', ['==', ['get', 'on'], 1], '#e6261f', '#8a8f98'], 'fill-opacity': ['case', ['==', ['get', 'on'], 1], .14, .06]}}, 'route-halo');
+  map.addLayer({id: 'ztl-fill', type: 'fill', source: 'ztl', paint: {'fill-color': ['case', ['==', ['get', 'on'], 1], '#e6261f', '#8a8f98'], 'fill-opacity': ['case', ['==', ['get', 'on'], 1], .14, .06]}}, 'route-casing');
   map.addLayer({id: 'ztl-line', type: 'line', source: 'ztl', layout: {'line-join': 'round'},
-    paint: {'line-color': ['case', ['==', ['get', 'on'], 1], '#c4161c', '#6b717b'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 16, 3], 'line-dasharray': [3, 2]}}, 'route-halo');
+    paint: {'line-color': ['case', ['==', ['get', 'on'], 1], '#c4161c', '#6b717b'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 16, 3], 'line-dasharray': [3, 2]}}, 'route-casing');
   map.addLayer({id: 'ztl-label', type: 'symbol', source: 'ztl', minzoom: 13,
     layout: {'text-field': ['get', 'lab'], 'text-size': 12, 'text-font': ['Noto Sans Bold'], 'symbol-placement': 'point'},
     paint: {'text-color': ['case', ['==', ['get', 'on'], 1], '#a10f14', '#4a4f57'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}});
@@ -2418,7 +2417,7 @@ const SPEED_LV = [[13, 'L'], [10.5, 'M'], [8.5, 'P'], [6.5, 'T']];
 function addSpeedLayer() {
   // sopra le strade a terra ma sotto le scritte che le seguono (nomi delle vie, frecce dei sensi unici). Non il primo livello
   // di scritte in assoluto: nello stile scuro è il nome dei laghi, sotto le strade, e il traffico restava coperto.
-  const ls = map.getStyle().layers, after = f => { const i = ls.findLastIndex(f); return (ls.slice(i + 1).find(L => L.type === 'symbol') || {}).id || 'route-halo'; };
+  const ls = map.getStyle().layers, after = f => { const i = ls.findLastIndex(f); return (ls.slice(i + 1).find(L => L.type === 'symbol') || {}).id || 'route-casing'; };
   speedBefore = after(L => ROAD_FILL(L) && !/^bridge/.test(L.id));
   const mode = styleNow === 'dark' ? 'dark' : 'light', [fast, main, local] = ROAD_GRAY[mode], jam = JAM_COL[mode];
   baseRoadColor.clear(); applySpeedBase();
@@ -3115,7 +3114,7 @@ function addIncLayers() {
   map.addSource('inc', {type: 'geojson', data: incGeo});
   const col = ['match', ['get', 'cat'], 1, '#e6261f', 8, '#c4161c', 7, '#ff8c00', '#e0a000'];
   map.addLayer({id: 'inc-line', type: 'line', source: 'inc', filter: ['==', ['geometry-type'], 'LineString'], layout: {'line-join': 'round', 'line-cap': 'butt'},
-    paint: {'line-color': col, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 16, 6], 'line-dasharray': [1.5, 1]}}, 'route-halo');
+    paint: {'line-color': col, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 16, 6], 'line-dasharray': [1.5, 1]}}, 'route-casing');
   map.addLayer({id: 'inc-dot', type: 'circle', source: 'inc', minzoom: 11,
     filter: ['==', ['geometry-type'], 'Point'], paint: {'circle-radius': 6, 'circle-color': col, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2}});
   map.addLayer({id: 'inc-label', type: 'symbol', source: 'inc', minzoom: 14,
@@ -4463,7 +4462,7 @@ function wxColor(steps, v) {
 }
 function drawWxMap() {
   if (!map || !map.getLayer('route-casing')) return;
-  const below = ['speed', 'trafspeed-case', 'trafspeed', 'traffic', 'route-halo'].find(id => map.getLayer(id));
+  const below = ['speed', 'trafspeed-case', 'trafspeed', 'traffic', 'route-casing'].find(id => map.getLayer(id));
   if (!wxMapOn || !wxGrid) {
     for (const id of ['wxmap', 'wxmap-icon']) if (map.getLayer(id)) map.removeLayer(id);
     return;
@@ -4506,7 +4505,7 @@ function drawWxMap() {
   if (ps) ps.setData(fc); else map.addSource('wxpts', {type: 'geojson', data: fc});
   if (!map.getLayer('wxmap-icon')) map.addLayer({id: 'wxmap-icon', type: 'symbol', source: 'wxpts',
     layout: {'icon-image': ['concat', 'wx-', ['get', 'k']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 7, .7, 13, 1], 'icon-padding': 10,
-             'symbol-sort-key': ['get', 'o']}}, 'route-halo');
+             'symbol-sort-key': ['get', 'o']}}, 'route-casing');
   wxMapVis();
 }
 // un simbolo ogni ~120 px circa (a ogni zoom), più ogni picco di grandine e temporale anche se piccolo
@@ -4792,7 +4791,7 @@ function wx3dLayer() {
 }
 function addWxLayers() {
   wxIcons();
-  if (!map.getLayer('wx3d')) map.addLayer(wx3dLayer(), 'route-halo');   // sotto il percorso: la tua strada resta sopra la tenda
+  if (!map.getLayer('wx3d')) map.addLayer(wx3dLayer(), 'route-casing');   // sotto il percorso: la tua strada resta sopra la tenda
   map.addSource('wx', {type: 'geojson', data: {type: 'FeatureCollection', features: []},
     attribution: '<a href="https://open-meteo.com/" target="_blank">Meteo Open-Meteo</a>'});
   // solo l'icona dove comincia il brutto tempo: la linea del percorso resta tutta blu (la striscia colorata al centro la faceva sembrare più sottile)
@@ -6156,8 +6155,8 @@ const ponti3d = creaPonti3D({
   },
   sAdesso: () => nav ? nav.sTesta ?? nav.s : 0,
   percorsoCambiato: () => { if (nav && map.getSource('route')) drawRoute(true); },
-  // bordo bianco, bordo blu, blu, riga del traffico: come routeW
-  larghezzaPercorso: () => { const k = Math.max(0, Math.min(1, (map.getZoom() - 10) / 7)); return [8 + 15 * k, 6 + 12 * k, 3.4 + 10.6 * k, 1.5 + 5 * k]; },
+  // bordo blu, blu, riga del traffico: come routeW
+  larghezzaPercorso: () => { const k = Math.max(0, Math.min(1, (map.getZoom() - 10) / 7)); return [6 + 12 * k, 3.4 + 10.6 * k, 1.5 + 5 * k]; },
   // strade in coda, come il livello 'speed-jam'
   code: () => {
     const d = speedOn && map.getSource('speed') ? map.getSource('speed')._data : null;
