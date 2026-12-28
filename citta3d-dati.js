@@ -1,7 +1,7 @@
 // Lavora in un worker, così la mappa resta fluida: prende i riquadri della mappa attorno a un punto e prepara la città in 3D
 // (muri e tetti, spigoli, alberi, distanze dalle strade). Il disegno è in citta3d.js.
-/* global earcut, importScripts */
-importScripts('lib/earcut-2.2.4.min.js', 'campi-riquadri.js');
+/* global earcut, importScripts, luoghiDati */
+importScripts('lib/earcut-2.2.4.min.js', 'campi-riquadri.js', 'luoghi-dati.js');
 const RAGGIO = 1500, PX = 2.5, LATO = 2 * RAGGIO / PX, MAXD = 12, MAXPUNTI = 110000, ALB = 2 ** 21.5;   // metri, metri per punto, punti, metri, vertici di pianta, celle degli alberi per giro del mondo
 const N14 = 16384, riquadri = new Map(), versi = new Map(), doppioni = new Set();   // versi: direzione dei solchi, per numero del campo
 let mvtDecode = null;
@@ -33,12 +33,14 @@ async function leggiVisti(k) {
 async function leggi(k, url) {
   const r = await fetch(url.replace('{z}', 14).replace('{x}', k.split('/')[0]).replace('{y}', k.split('/')[1]));
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  const [tx, ty] = k.split('/').map(Number), T = {case: [], strade: [], verde: [], senza: [], campi: [], pieno: []};
+  const [tx, ty] = k.split('/').map(Number), T = {case: [], strade: [], verde: [], senza: [], campi: [], pieno: [], acqua: [], luoghi: luoghiDati.nuovo()};
   for (const L of mvtDecode(await r.arrayBuffer())) {
-    if (!/^(building|transportation|landcover|landuse|park|water)$/.test(L.name)) continue;
+    if (!/^(building|transportation|landcover|landuse|park|water|poi|aeroway)$/.test(L.name)) continue;
     const m = l => l.map(p => [(tx + p[0] / L.extent) / N14, (ty + p[1] / L.extent) / N14]);
     for (const f of L.feats) {
-      const c = f.props.class;
+      const c = f.props.class; luoghiDati.leggi(T.luoghi, L, f, m);
+      if (L.name === 'aeroway' && c === 'aerodrome' && f.type === 3) T.senza.push(f.lines.map(m));   // niente alberi attorno alle piste
+      if (L.name === 'poi' || L.name === 'aeroway') continue;
       if (L.name === 'transportation') {
         if (f.type !== 2 || f.props.brunnel === 'tunnel') continue;
         const w = /motorway|trunk/.test(c) ? 15 : /primary|secondary/.test(c) ? 12 : c === 'tertiary' ? 10 : /^minor|busway/.test(c) ? 7 : 0;
@@ -46,13 +48,14 @@ async function leggi(k, url) {
         continue;
       }
       if (f.type !== 3) continue;
+      if (L.name === 'water' && c !== 'swimming_pool') T.acqua.push(f.lines.map(m));
       if (L.name === 'landcover' ? /farmland|wood|wetland|grass/.test(c) : L.name === 'landuse' ? /residential|industrial|commercial|retail|cemetery|school|hospital|railway|quarry|stadium|pitch/.test(c) : L.name !== 'park') T.pieno.push(f.lines.map(m));
-      const v = L.name === 'park' ? 2 : L.name === 'landcover' ? (c === 'wood' ? 3 : c === 'grass' ? (/park|garden/.test(f.props.subclass) ? 2 : 1) : 0) : L.name === 'landuse' && c === 'cemetery' ? 1 : 0;
+      const v = L.name === 'park' ? 2 : L.name === 'landcover' ? (c === 'wood' ? 3 : c === 'grass' ? (/park|garden/.test(f.props.subclass) ? 2 : 1) : 0) : 0;
       if (L.name === 'landcover' && c === 'farmland') {
         const t = f.props.subclass; T.campi.push(campo(f.id, t === 'vineyard' ? 4 : /orchard|plant_nursery/.test(t) ? 5 : Math.floor(f.id / 10) % 4, f.lines, L.extent, tx, ty, N14));
       }
       if (v) T.verde.push([v, f.lines.map(m)]);
-      else if (L.name === 'water' || (L.name === 'landuse' && /pitch|playground|track|stadium/.test(c))) T.senza.push(f.lines.map(m));
+      else if (L.name === 'water' || (L.name === 'landuse' && /pitch|playground|track|stadium|cemetery|quarry/.test(c))) T.senza.push(f.lines.map(m));
       else if (L.name === 'building' && !f.props.hide_3d) {   // case unite per altezza nello stesso oggetto: si separano per contorno esterno
         let cur = null;
         for (const l of f.lines) { const g = l.slice(0, -1); if (g.length < 3) continue; if (area(g) > 0) { cur = {h: f.props.render_height || 6, r: [m(g)]}; T.case.push(cur); } else if (cur) cur.r.push(m(g)); }
@@ -89,6 +92,18 @@ function prepara(cx, cy, K, TT, VV) {
   };
   for (const [v, r] of TT.flatMap(T => T.verde).sort((a, b) => a[0] - b[0])) riempi(r, v);
   for (const T of TT) { for (const r of T.senza) riempi(r, 0); for (const c of T.case) riempi(c.r, 0); }
+  // ---- luoghi speciali (luoghi-dati.js)
+  const chiuso = new Uint8Array(LATO * LATO); for (const T of TT) for (const c of T.case) riempi(c.r, 1, chiuso);
+  const bagnato = new Uint8Array(LATO * LATO); for (const T of TT) for (const q of T.acqua) riempi(q, 1, bagnato);
+  const cel = (x, y) => Math.floor((y + RAGGIO) / PX) * LATO + Math.floor((x + RAGGIO) / PX);
+  const vicina = (x, y) => {   // strada più vicina: distanza dall'asse, larghezza, verso, e da che parte sta il punto
+    let q = null; for (const T of TT) for (const [w, l] of T.strade) for (let i = 1; i < l.length; i++) {
+      const ax = X(l[i - 1]), ay = Y(l[i - 1]), dx = X(l[i]) - ax, dy = Y(l[i]) - ay, L = Math.hypot(dx, dy); if (L < .1) continue;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L / L)), d = Math.hypot(ax + dx * t - x, ay + dy * t - y); if (q && d >= q.d) continue;
+      const g = (x - ax) * -dy + (y - ay) * dx > 0 ? 1 : -1; q = {d, w, c: dx / L, s: dy / L, nx: -dy / L * g, ny: dx / L * g};
+    } return q; };
+  const luoghi = luoghiDati.prepara(TT.map(T => T.luoghi), TT.flatMap(T => T.case), {X, Y, RAGGIO, earcut, vicina, strada: (x, y) => dist[cel(x, y)] / 255 * MAXD, libero: (x, y) => !chiuso[cel(x, y)], acqua: (x, y) => !!bagnato[cel(x, y)],
+    sgombra: (x, y, r) => { for (let b = -r; b <= r; b += PX) for (let a = -r; a <= r; a += PX) if (a * a + b * b <= r * r && Math.abs(x + a) < RAGGIO && Math.abs(y + b) < RAGGIO) verdi[cel(x + a, y + b)] = 0; }});
   // posizioni inventate ma sempre uguali: dipendono solo dalla cella del mondo
   const alberi = [], caso = (i, j, k) => { let h = Math.imul(i ^ k * 7919, 374761393) + Math.imul(j, 668265263); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
   const r = RAGGIO / K;
@@ -169,7 +184,7 @@ function prepara(cx, cy, K, TT, VV) {
   }
   // ---- case, dalle più vicine: se la città è fittissima ci si ferma a MAXPUNTI
   let CC = [];
-  for (const T of TT) for (const c of T.case) { const q = c.r[0], x = X(q[0]), y = Y(q[0]), d = Math.hypot(x, y); if (d < RAGGIO) CC.push([d, c]); }
+  for (const T of TT) for (const c of T.case) { if (luoghi.via.has(c)) continue; const q = c.r[0], x = X(q[0]), y = Y(q[0]), d = Math.hypot(x, y); if (d < RAGGIO) CC.push([d, c]); }
   CC.sort((a, b) => a[0] - b[0]);
   let punti = 0, fin = CC.length; for (let i = 0; i < CC.length; i++) { for (const q of CC[i][1].r) punti += q.length; if (punti > MAXPUNTI || i >= 65000) { fin = i; break; } }
   const oltre = fin < CC.length ? CC[fin][0] : RAGGIO; CC = CC.slice(0, fin);
@@ -196,7 +211,8 @@ function prepara(cx, cy, K, TT, VV) {
     for (let i = q0; i < bordi.length; i += 2) raggio = Math.max(raggio, Math.hypot(bordi[i] - x, bordi[i + 1] - y));
     info.push(x, y, c.h, raggio, i0, I.length - i0, q0, bordi.length);
   });
-  return {nascosti, solchi: new Float32Array(solchi), nVisti: nVisti < 0 ? cI.length : nVisti, campiV: new Float32Array(cV), campiI: new Uint32Array(cI), cx, cy, K, RAGGIO, PX, LATO, MAXD, oltre, dist, alberi: new Float32Array(alberi), V: new Float32Array(V), I: new Uint32Array(I), S: new Uint32Array(S), bordi: new Float32Array(bordi), info: new Float32Array(info)};
+  delete luoghi.via;
+  return {luoghi, nascosti, solchi: new Float32Array(solchi), nVisti: nVisti < 0 ? cI.length : nVisti, campiV: new Float32Array(cV), campiI: new Uint32Array(cI), cx, cy, K, RAGGIO, PX, LATO, MAXD, oltre, dist, alberi: new Float32Array(alberi), V: new Float32Array(V), I: new Uint32Array(I), S: new Uint32Array(S), bordi: new Float32Array(bordi), info: new Float32Array(info)};
 }
 
 let ultimo = 0;
@@ -215,6 +231,6 @@ self.onmessage = async e => {
     while (riquadri.size > 16) riquadri.delete(riquadri.keys().next().value);
     if (n !== ultimo) return;   // nel frattempo ti sei spostato: vale la richiesta nuova
     const d = prepara(cx, cy, K, TT, VV); d.n = n;
-    self.postMessage(d, [d.dist.buffer, d.alberi.buffer, d.V.buffer, d.I.buffer, d.S.buffer, d.bordi.buffer, d.info.buffer, d.campiV.buffer, d.solchi.buffer, d.campiI.buffer]);
+    self.postMessage(d, [d.dist.buffer, d.alberi.buffer, d.V.buffer, d.I.buffer, d.S.buffer, d.bordi.buffer, d.info.buffer, d.campiV.buffer, d.solchi.buffer, d.campiI.buffer, d.luoghi.V.buffer, d.luoghi.I.buffer, ...d.luoghi.M.map(a => a.buffer)]);
   } catch (err) { self.postMessage({n, errore: String(err && err.message || err)}); }
 };

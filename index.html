@@ -1002,6 +1002,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="suoni.js"></script>
 <script src="ponti3d.js"></script>
+<script src="luoghi.js"></script>
 <script src="citta3d.js"></script>
 <script src="campi-riquadri.js"></script>
 <script src="campi.js"></script>
@@ -6360,7 +6361,7 @@ const citta3d = creaCitta3D({
   mvtDecode, scuro: () => styleNow === 'dark',
   io: () => fix && shown, direzione: () => shownHdg, inMarcia: () => !!(fix && fix.speed > 1.2),
   percorso: () => nav && nav.pts ? nav : null, sAdesso: () => nav ? nav.s : 0,
-  quota: (lon, lat) => quotaVera(lon, lat),
+  quota: (lon, lat) => quotaVera(lon, lat), acqua: () => acqua,
 });
 const campi = creaCampi({scuro: () => styleNow === 'dark', dati: () => citta3d.dati});   // campi.js
 const quotaVera = (lon, lat) => (rilievi.alto(lon, lat) + map.transform.elevation) / (map.terrain.exaggeration || 1);   // metri veri sul mare

@@ -243,7 +243,7 @@ function creaAcqua(app) {
       stese = null; map.addLayer(livello, prima); chiedi();
     },
     // per chi disegna altra acqua uguale (piscine): GLSL da mettere dopo la precisione, immagine 'onde' 256x256 RGBA che si ripete, colori 0-1, tempo in secondi
-    glsl: COLORE, onde: increspature, colori: () => colori().map(rgb), get tempo() { return tempo; },
+    glsl: COLORE, onde: increspature, colori: () => colori().map(rgb), get tempo() { return tempo; }, get scorre() { return passo > 0; },
     get _dbg() { return {D, G, chiesto, passo, tempo, siVede, origine, W}; },
   };
 }
