@@ -121,7 +121,7 @@ function creaLuoghi(COMUNE) {
     vec3 c = mix(riva, mezzo, smoothstep(0., 9., d)); c = mix(c, fondo, .55 * smoothstep(18., 24., r + l * 10.));
     vec2 M = vec2(texture(onde, (m - f * 7. * (p0 - .5)) / 96. + g.rg * .06).a, texture(onde, (m - f * 7. * (p1 - .5)) / 96. + 17.3 / 96. + g.rg * .06).a), k = vec2(1. - mix01, mix01);
     float q = clamp(px * S / 9., .025, .5), largo = .035 + .05 * g.r, dentro = smoothstep(2., 7., d) * (1. - smoothstep(1.2, 4., px * S * .4));
-    c *= 1. - .10 * dot(1. - smoothstep(vec2(largo), vec2(largo + .22), M), k.yx) * dentro; c = mix(c, luce, dot(1. - smoothstep(vec2(largo), vec2(largo + q * 1.4), M), k.yx) * dentro * .34 * giorno);
+    c *= 1. - .10 * dot(1. - smoothstep(vec2(largo), vec2(largo + .22), M), k) * dentro; c = mix(c, luce, dot(1. - smoothstep(vec2(largo), vec2(largo + q * 1.4), M), k) * dentro * .34 * giorno);
     return mix(c, mix(riva, luce, notte > .5 ? .25 : .6), 1. - smoothstep(.5 - e * .5, .5 + e * .5, n));
   }
   // macchia tonda irregolare: metri dal bordo, positivi dentro
