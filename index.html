@@ -1004,6 +1004,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
 <script src="citta3d.js"></script>
 <script src="campi-riquadri.js"></script>
 <script src="campi.js"></script>
+<script src="acqua.js"></script>
 <script src="voce.js"></script>
 <script>
 {
@@ -1754,6 +1755,7 @@ function initMap() {
     if (fix) map.getSource('acc').setData(circle(fix.p, fix.acc));
     ponti3d.stile(map);
     campi.stile(map, stileMappa === '3d');
+    acqua.stile(map, stileMappa === '3d');
     citta3d.stile(map, stileMappa === '3d');
   });
   map.on('error', e => {
@@ -6348,9 +6350,11 @@ const citta3d = creaCitta3D({
   mvtDecode, scuro: () => styleNow === 'dark',
   io: () => fix && shown, direzione: () => shownHdg, inMarcia: () => !!(fix && fix.speed > 1.2),
   percorso: () => nav && nav.pts ? nav : null, sAdesso: () => nav ? nav.s : 0,
-  quota: (lon, lat) => (rilievi.alto(lon, lat) + map.transform.elevation) / (map.terrain.exaggeration || 1),   // metri veri sul mare
+  quota: (lon, lat) => quotaVera(lon, lat),
 });
 const campi = creaCampi({scuro: () => styleNow === 'dark', dati: () => citta3d.dati});   // campi.js
+const quotaVera = (lon, lat) => (rilievi.alto(lon, lat) + map.transform.elevation) / (map.terrain.exaggeration || 1);   // metri veri sul mare
+const acqua = creaAcqua({mvtDecode, scuro: () => styleNow === 'dark', quota: quotaVera});   // acqua.js
 function scegliStile(s) {
   if (s === stileMappa) return;
   stileMappa = s; store.set('stile', s); styleNow = ''; applyTheme();   // ricarica lo stile: i colori di partenza cambiano
@@ -7225,7 +7229,7 @@ addEventListener('resize', () => setTimeout(fixViewport, 120));
 initMap();
 boot();
 // esposto solo per i test
-window.__nav = {ponti3d, citta3d, scegliStile, chooseDest, onPos, stats, motion, auto3d, rilievi, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get stops(){ return stops; }, addStop, get tourBest(){ return tourBest; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
+window.__nav = {ponti3d, citta3d, acqua, scegliStile, chooseDest, onPos, stats, motion, auto3d, rilievi, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get stops(){ return stops; }, addStop, get tourBest(){ return tourBest; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
 }
 </script>
 </body>
