@@ -2546,6 +2546,44 @@ function veloxOnFix(v, turnSoon) {
   }
   return false;
 }
+// ---- caselli autostradali ----
+// Annunciati come una svolta (richiesta di Francesco, 28/12/2026): nel riquadro con la distanza, a voce e nella riga
+// "dopo". Elenco da OpenStreetMap, solo Italia (strumenti/caselli.py → caselli.json): [lat, lon, verso o -1, nome].
+let caselli = null;
+async function loadCaselli() {
+  try { const r = await fetch('caselli.json', {cache: 'no-cache'}); if (r.ok) caselli = (await r.json()).v; } catch (_) {}
+  if (!caselli || !nav) return;
+  nav.man = conCaselli(nav.man.filter(m => m.kind !== 'toll'), nav.pts, nav.cum); nav.k = 1; nav.arrowK = -1;   // navOnFix torna da sola alla manovra giusta
+}
+// caselli attraversati dal percorso: sulla tua strada e nel tuo verso. Le file di porte vicine sono un casello solo
+function caselliOnPath(pts, cum) {
+  const ky = D2R * R, M = .0003, trovati = [];
+  let la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
+  for (const [a, b] of pts) { la0 = Math.min(la0, a); la1 = Math.max(la1, a); lo0 = Math.min(lo0, b); lo1 = Math.max(lo1, b); }
+  for (const [la, lo, verso, nome] of caselli || []) {
+    if (la < la0 - M || la > la1 + M || lo < lo0 - M || lo > lo1 + M) continue;
+    const kx = ky * Math.cos(la * D2R); let best = null;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [a, b] = [pts[i], pts[i + 1]];
+      if (la < Math.min(a[0], b[0]) - M || la > Math.max(a[0], b[0]) + M || lo < Math.min(a[1], b[1]) - M || lo > Math.max(a[1], b[1]) + M) continue;
+      const bx = (b[1] - a[1]) * kx, by = (b[0] - a[0]) * ky, l2 = bx * bx + by * by; if (!l2) continue;
+      if (verso >= 0 && Math.abs(angDiff(Math.atan2(bx, by) / D2R, verso)) > 40) continue;
+      const px = (lo - a[1]) * kx, py = (la - a[0]) * ky, t = Math.max(0, Math.min(1, (px * bx + py * by) / l2)), d = Math.hypot(px - t * bx, py - t * by);
+      if (d <= 12 && (!best || d < best.d)) best = {d, nome, m: cum[i] + t * (cum[i + 1] - cum[i])};
+    }
+    if (best) trovati.push(best);
+  }
+  const out = [];
+  for (const x of trovati.sort((a, b) => a.m - b.m)) { const l = out[out.length - 1];
+    if (l && x.m - l.m < 200) { if (x.d < l.d) { l.d = x.d; l.nome = x.nome || l.nome; } else l.nome = l.nome || x.nome; continue; } out.push(x); }
+  return out;
+}
+// le manovre del percorso con i caselli al loro posto (partenza e arrivo restano la prima e l'ultima)
+function conCaselli(man, pts, cum) {
+  const fine = man[man.length - 1].s, C = caselliOnPath(pts, cum).filter(x => x.m > 5 && x.m < fine - 5)
+    .map(x => ({s: x.m, kind: 'toll', ang: 0, text: /^Barriera/.test(x.nome) ? x.nome : `Casello${x.nome ? ' ' + x.nome : ''}`}));
+  return C.length ? [man[0], ...[...man.slice(1, -1), ...C].sort((a, b) => a.s - b.s), man[man.length - 1]] : man;
+}
 // ---- colori per velocità (si accende nelle Impostazioni) ----
 // Ogni strada in un grigio secondo la velocità che si tiene di solito (wayKmh: limite e tipo di strada, la stessa stima
 // usata per i percorsi): più chiara e netta = più veloce (ROAD_GRAY).
@@ -3712,6 +3750,9 @@ function lanesSvg(L) {
 function iconSvg(m) {
   if (!m) return '';
   if (m.kind === 'arrive') return '<path d="M14 6v36" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M16 8h20l-5 7 5 7H16z" fill="#fff"/>';
+  // casello: tettoia, cabina e sbarra alzata
+  if (m.kind === 'toll') return '<path d="M5 10h38" stroke="#fff" stroke-width="6" stroke-linecap="round"/><path d="M12 12v8M12 43V29" stroke="#fff" stroke-width="4"/><rect x="6" y="20" width="12" height="23" rx="2" fill="#fff"/><rect x="9" y="24" width="6" height="7" rx="1" fill="#0a5cff"/>'
+    + '<path d="M24 38 40 20" stroke="#fff" stroke-width="6" stroke-linecap="round"/><path d="M28.500 33l3-3.400M34.500 26.200l2.500-2.800" stroke="#e6261f" stroke-width="6"/><path d="M24 43v-5" stroke="#fff" stroke-width="5" stroke-linecap="round"/>';
   if (m.kind === 'round' && m.rb) return roundaboutIcon(m);
   if (m.kind === 'round') return '<circle cx="24" cy="28" r="9" fill="none" stroke="#fff" stroke-width="4"/><path d="M24 19V5m-6 6 6-6 6 6" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
     + `<text x="24" y="33" font-size="13" font-weight="800" text-anchor="middle" fill="#fff" font-family="Figtree,sans-serif">${m.exit}</text>`;
@@ -3817,7 +3858,7 @@ const RICHIAMO_MIN = 10;     // minuti senza indicazioni dopo cui serve il richi
 let indicatoAt = 0;          // ultima indicazione data (o partenza)
 // suono di una manovra: destra o sinistra. "Prosegui…" non ne ha; in rotonda conta da che parte esci (dritto = destra)
 function manSuono(m) {
-  if (m.kind === 'arrive' || m.kind === 'lane' || /^Prosegui/.test(m.text)) return null;
+  if (m.kind === 'arrive' || m.kind === 'lane' || m.kind === 'toll' || /^Prosegui/.test(m.text)) return null;
   if (m.kind === 'round') return m.rb && m.rb.aout > 200 && m.rb.aout < 330 ? 'sinistra' : 'destra';
   return (m.side || m.ang) < 0 ? 'sinistra' : 'destra';
 }
@@ -3827,7 +3868,7 @@ function startNav(dest, res) {
   syncStops(dest);
   if (previewing) closePreview(true);
   hideShortcut();
-  nav = {dest, gid: g.gid, pts, cum, ct, incs: incOnPath(g, res.path, cum), path: res.path, endT, mode: res.mode || 'normal', total: cum[cum.length-1], man: buildManeuvers(g, res.path, cum), k: 1, seg: 0, s: 0, off: 0, lastRoute: Date.now(),
+  nav = {dest, gid: g.gid, pts, cum, ct, incs: incOnPath(g, res.path, cum), path: res.path, endT, mode: res.mode || 'normal', total: cum[cum.length-1], man: conCaselli(buildManeuvers(g, res.path, cum), pts, cum), k: 1, seg: 0, s: 0, off: 0, lastRoute: Date.now(),
          // per ogni tratto: livello di traffico (h coda, s rallentato) e limite di velocità della strada
          cls: res.path.map(e => jamCls(g.fac[e])),
          lim: res.path.map(e => g.ways[g.eway[e]].limit), drawnSeg: -1,
@@ -5287,7 +5328,8 @@ function arrowEnd(m) {
 // la freccia resta sulla manovra appena passata finché non hai finito la curva (fine della freccia)
 function arrowIdx() {
   const pm = nav.k > 0 && nav.man[nav.k - 1];
-  return pm && (pm.kind === 'turn' || pm.kind === 'round') && nav.s < arrowEnd(pm) - 5 ? nav.k - 1 : nav.k;
+  if (pm && (pm.kind === 'turn' || pm.kind === 'round') && nav.s < arrowEnd(pm) - 5) return nav.k - 1;
+  return nav.man[nav.k].kind === 'toll' ? nav.k + 1 : nav.k;   // al casello si va dritto: la freccia è già quella della svolta dopo
 }
 // larghezza della strada come la disegna la mappa allo zoom attuale (metri) e di una corsia: se la strada basta le
 // corsie ci stanno dentro, altrimenti corsie da 3 m e la strada si allarga (drawManArrow). Le strade dello stile
@@ -5383,7 +5425,7 @@ function drawManArrow() {
   // la linea blu del percorso entra nella corsia giusta (vedi drawRoute): dall'inizio delle corsie fin dopo l'incrocio
   // (andando dritto resta nella corsia fino alla punta della freccia, ma torna al centro prima di un'altra svolta vicina:
   // spostata di lato farebbe un gomito finto sulla curva)
-  const nx = nav.man[nav.arrowK + 1], near = nx && nx.kind !== 'arrive' && nx.s - m.s < 300;
+  const nx = nav.man.slice(nav.arrowK + 1).find(x => x.kind !== 'toll'), near = nx && nx.kind !== 'arrive' && nx.s - m.s < 300;
   const straight = Math.abs(m.ang) < 25, z2 = Math.max(la1 + 2, straight ? Math.min(arrowEnd(m), near ? nx.s - 20 : Infinity) : 0);
   const shift = laneOff != null && lfeats.length ? {z0: la0 - 15, z1: la0, z2, z3: z2 + (straight && near ? Math.max(5, Math.min(15, nx.s - 4 - z2)) : 15), w: la1 + 2, off: laneOff, sc} : null;
   nav.laneColK = null; laneRoadColors();
@@ -5603,7 +5645,7 @@ function navOnFix(f) {
   if (!m.said && d <= near) {
     m.said = m.warned = true;
     const suono = manSuono(m); if (suono) indicatoAt = Date.now();
-    avvisa(suono, fraseSvolta(nav.k));
+    avvisa(suono, fraseSvolta(nav.k)); if (m.kind === 'toll') lampeggia('turn');
   }
   updateTurn();
 }
@@ -7006,6 +7048,7 @@ function boot() {
   navigator.geolocation.watchPosition(onPos, onErr, {enableHighAccuracy:true, maximumAge:0, timeout:20000});
   keepAwake();
   stradeIndice();                                                    // elenco dei riquadri pronti, in anticipo
+  loadCaselli();
   loadVelox();                                                       // autovelox fissi
   loadZtlGeo().then(drawZtl);                                        // perimetri delle ZTL per la mappa
   requestAnimationFrame(t => { lastFrame = t; frame(t); });
