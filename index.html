@@ -456,8 +456,44 @@ body.srch #toast{z-index:9;bottom:auto!important;top:calc(140px + env(safe-area-
 #phead,#thead,#fhead,#shead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px}
 #phead h2,#thead h2,#fhead h2,#shead h2{margin:0;font-size:28px;font-weight:800}
 #pdone,#tdone,#fdone,#sdone{background:var(--blue);padding:0 25px}
-#pbody,#tbody,#fbody,#sbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;gap:16px;align-content:start;padding-bottom:7px}
-@media (orientation:landscape){#pbody,#tbody,#fbody,#sbody{grid-template-columns:1fr 1fr;gap:16px 21px}}
+#tbody,#fbody,#sbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;gap:16px;align-content:start;padding-bottom:7px}
+@media (orientation:landscape){#tbody,#fbody,#sbody{grid-template-columns:1fr 1fr;gap:16px 21px}}
+/* impostazioni: elenco di sezioni + pagina. .pg = una pagina aperta (in verticale copre l'elenco) */
+#ptit{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pback{display:none;place-items:center;flex:none;width:48px;height:48px;min-height:48px;padding:0;border-radius:50%}
+#pback svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+#pbody{flex:1;min-height:0;display:flex}
+#pnav,#ppag{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:7px 0}
+#pnav{display:flex;flex-direction:column;gap:16px}#pnav .card{flex:none}
+#pnav .row{width:100%;border-radius:0;background:none;text-align:left;font-weight:500;font-size:18px;min-height:68px}
+#pnav .row i{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px}
+#pnav .row i svg{width:25px;height:25px}
+/* la versione qui sta in fondo all'elenco: nell'angolo coprirebbe Fine */
+#pver{margin:0;text-align:center;font-size:14px;opacity:.55}
+body:has(#prefs.open) #ver{visibility:hidden}
+#pnav .fr{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;opacity:.4}
+.pag{display:none;gap:16px;align-content:start}
+.pag.on{display:grid}
+#pnav .t small,#ppag .row:not(.fadd) .t small{white-space:normal;line-height:1.3}
+#ppag .seg button,#themeseg button{padding:0 6px}
+#ppag .row.tit{min-height:46px;padding-bottom:0}
+#ppag #avvseg{margin-top:14px}
+#ppag .acts{display:flex;gap:7px;padding:0 16px 14px}
+#ppag .acts button{flex:1;min-height:44px;font-size:16px;border-radius:22px}
+#ppag .acts .del{background:none;color:#ff6b62}
+.keyrow label{font-size:15px;font-weight:700}
+@media (orientation:portrait){#prefs:not(.pg) #ppag,#prefs.pg #pnav{display:none}#prefs.pg #pback{display:grid}#prefs.pg #ptit{font-size:min(24px,6vw)}}
+@media (orientation:landscape){
+  #pbody{gap:21px}
+  #pdone{min-height:44px}
+  #phead{margin-bottom:5px}
+  #pnav{flex:0 0 min(270px,38%);gap:9px}
+  #pnav .row{min-height:46px;padding:4px 12px;gap:12px;border-top:0}
+  #pnav .row i{width:32px;height:32px;border-radius:10px}#pnav .row i svg{width:20px;height:20px}
+  #pnav .row small,#pnav .fr{display:none}
+  #pnav .row.sel{background:var(--btn)}
+}
+@media (prefers-reduced-motion:no-preference){.pag.on{animation:pagin .18s ease-out}@keyframes pagin{from{opacity:0;transform:translateX(14px)}}}
 /* ---- suoni degli avvisi ---- */
 #sbody .grp h3{display:flex;align-items:center;justify-content:space-between;opacity:1}
 #sbody .grp h3 span{opacity:.55}
@@ -799,7 +835,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
       <li>I primi e gli ultimi 300 m di ogni viaggio non vengono salvati.</li>
       <li>Con lo schermo spento o l'app in secondo piano iOS ferma il GPS, quindi lì non si registra.</li>
     </ul>
-    <p class="small">Puoi spegnerla, esportare o cancellare i dati in Impostazioni › Statistiche dei percorsi.</p>
+    <p class="small">Puoi spegnerla, esportare o cancellare i dati in Impostazioni › Storico e dati.</p>
     <div class="btns"><button id="siok" class="on">Va bene</button><button id="sino">Non registrare</button></div>
   </div>
 </div>
@@ -814,65 +850,133 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
 </div>
 
 <div id="prefs" role="dialog" aria-label="Impostazioni">
-  <div id="phead"><h2>Impostazioni</h2><button id="pdone">Fine</button></div>
+  <div id="phead"><button id="pback" aria-label="Torna all'elenco delle impostazioni"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><h2 id="ptit">Impostazioni</h2><button id="pdone">Fine</button></div>
+  <!-- elenco delle sezioni e pagina di quella scelta: in verticale una alla volta, in orizzontale affiancati -->
   <div id="pbody">
-    <div class="grp">
-      <h3>Luoghi preferiti</h3>
-      <div class="card" id="favs"></div>
-      <h3>Percorso</h3>
+    <nav id="pnav" aria-label="Sezioni">
       <div class="card">
-        <label class="row"><span class="t"><b>Evita pedaggi</b><small>Niente autostrade a pagamento</small></span><input id="tolls" class="sw" type="checkbox"></label>
-        <label class="row"><span class="t"><b>Evita ZTL attive</b><small>Secondo gli orari di OpenStreetMap all'ora in cui ci arrivi; senza orari noti la ZTL conta come sempre attiva</small></span><input id="ztlavoid" class="sw" type="checkbox"></label>
-        <label class="row"><span class="t"><b>Autovelox fissi</b><small>Sulla mappa e avviso in guida, anche i Tutor. Da OpenStreetMap, solo in Italia: qualcuno può mancare</small></span><input id="veloxsw" class="sw" type="checkbox"></label>
-        <label class="row"><span class="t"><b>Proponi scorciatoie</b><small>Durante la guida, se strade secondarie fanno arrivare prima</small></span><input id="shortcuts" class="sw" type="checkbox"></label>
-        <label class="row"><span class="t"><b>Mostra A* al lavoro</b><small>Animazione della ricerca, solo da fermo</small></span><input id="showsearch" class="sw" type="checkbox"></label>
+        <button class="row" data-sez="percorso"><i style="background:#0a5cff"><svg viewBox="0 0 24 24"><path d="M6 20c0-5 12-5 12-10a4 4 0 0 0-4-4H9m3-3L9 6l3 3" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i><span class="t"><b>Percorso</b><small id="som-percorso"></small></span><svg class="fr" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+        <button class="row" data-sez="avvisi"><i style="background:#d9480f"><svg viewBox="0 0 24 24"><path d="M4 9.500h3.500L12 6v12l-4.500-3.500H4zM15.500 9.500a4 4 0 0 1 0 5M18 7a7.500 7.500 0 0 1 0 10" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i><span class="t"><b>Avvisi in guida</b><small id="som-avvisi"></small></span><svg class="fr" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+        <button class="row" data-sez="mappa"><i style="background:#00875a"><svg viewBox="0 0 24 24"><path d="M3.500 6.500 9 4l6 2.500L20.500 4v13.500L15 20l-6-2.500L3.500 20zM9 4v13.500M15 6.500V20" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i><span class="t"><b>Mappa</b><small id="som-mappa"></small></span><svg class="fr" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+        <button class="row" data-sez="preferiti"><i style="background:#b7791f"><svg viewBox="0 0 24 24"><path d="m12 3.500 2.600 5.500 6 .7-4.500 4.100 1.200 6L12 16.800l-5.300 3 1.200-6L3.400 9.700l6-.7z" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i><span class="t"><b>Preferiti</b><small id="som-preferiti"></small></span><svg class="fr" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
       </div>
-    </div>
-    <div class="grp">
-      <h3>Mappa</h3>
       <div class="card">
-        <div class="row" style="border:0;min-height:46px"><span class="t"><b>Tema</b></span></div>
-        <div id="themeseg"><button data-theme="auto">Automatico</button><button data-theme="light">Chiaro</button><button data-theme="dark">Scuro</button></div>
-        <div class="row" style="border:0;min-height:46px"><span class="t"><b>Stile</b><small>In 3D case alte, alberi e ombre</small></span></div>
-        <div id="stileseg" class="seg"><button data-s="3d">3D</button><button data-s="classico">Classico</button></div>
-        <div class="row" style="border:0;min-height:46px"><span class="t"><b>La tua auto</b><small>In 3D sulla mappa, al posto della freccia</small></span></div>
-        <div id="autoseg" class="seg"><button data-auto="golf"><i style="background:#1b2f8c"></i>Golf</button><button data-auto="juke"><i style="background:#939ba0"></i>Juke</button></div>
-        <div class="row" style="min-height:46px"><span class="t"><b>Rilievi in 3D</b><small>Quante volte l'altezza vera</small></span></div>
-        <div id="rilseg" class="seg"><button data-x="0">Spenti</button><button data-x="1">1x</button><button data-x="2">2x</button><button data-x="3">3x</button></div>
-        <label class="row"><span class="t"><b>Ponti e cavalcavia in 3D</b><small>Con la mappa inclinata, da vicino</small></span><input id="swpon" class="sw" type="checkbox"></label>
-        <label class="row"><span class="t"><b>Strade per velocità</b><small>Più chiare le più veloci</small></span><input id="spdmap" class="sw" type="checkbox"></label>
-        <div id="spdleg"><span><i style="background:#fff"></i>veloce</span><span><i style="background:#b9bdc3"></i>principale</span><span><i style="background:#7c8087"></i>locale</span><span><i style="background:#d98f45"></i>rallentata</span><span><i style="background:#c2483f"></i>coda</span></div>
-        <label class="row"><span class="t"><b>Pioggia e neve sulla mappa</b><small id="wxinfo">Adesso, da Open-Meteo</small></span><input id="wxmap" class="sw" type="checkbox"></label>
-        <div id="wxmapleg"><i></i><span><b>debole</b><b>forte</b></span><span class="k"><em style="background:#cfe0ff"></em>neve<em style="background:#8c939c"></em>nebbia<em style="background:#e03ad8"></em>grandine</span></div>
-        <label class="row"><span class="t"><b>Meteo sul percorso</b><small>Avviso grandine, neve e nebbia</small></span><input id="wxroute" class="sw" type="checkbox"></label>
-        <div id="wxleg"><span><i style="background:#e03ad8"></i>grandine</span><span><i style="background:#a6f0ff"></i>gelicidio</span><span><i style="background:#ffffff"></i>neve</span><span><i style="background:#ffe100"></i>temporale</span><span><i style="background:#9aa4b0"></i>nebbia</span><span><i style="background:#00b7ff"></i>pioggia</span></div>
+        <button class="row" data-sez="dati"><i style="background:#6b46c1"><svg viewBox="0 0 24 24"><path d="M3.500 12a8.500 8.500 0 1 0 2.500-6M3 3.500V8h4.500M12 7.500V12l3 2" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i><span class="t"><b>Storico e dati</b><small id="som-dati"></small></span><svg class="fr" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+        <button class="row" data-sez="servizi"><i style="background:#4a5568"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></i><span class="t"><b>Traffico e servizi</b><small id="som-servizi"></small></span><svg class="fr" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
       </div>
-      <h3>Avvisi in guida</h3>
-      <div class="card">
-        <div id="avvseg" class="seg"><button data-a="voce">Voce</button><button data-a="suoni">Suoni</button><button data-a="muto">Muto</button></div>
-        <div class="row" id="svolrow"><label for="svol"><b>Volume</b></label><input id="svol" type="range" min="50" max="300" step="10"><output id="svolv" for="svol"></output></div>
-        <div class="row" id="mirorow"><span class="t"><b>Voce Miro</b><small id="mironota" aria-live="polite"></small></span><button id="mirob"></button></div>
-        <div class="row"><span class="t"><b>Suoni degli avvisi</b><small id="suonin"></small></span><button id="suoniopen">Scegli</button></div>
-      </div>
-      <h3>Traffico TomTom</h3>
-      <div class="card"><div class="keyrow">
-        <input id="key" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Incolla qui la chiave API">
-        <span class="st" id="keyst"></span>
-      </div></div>
-      <h3>Dati</h3>
-      <div class="card"><div class="row"><span class="t"><b>Storico navigazioni</b><small id="tripsn"></small></span><button id="tripsopen">Apri</button></div>
-        <div class="row"><span class="t"><b>Cronologia ricerche</b><small id="histn"></small></span><button id="clearhist" class="del">Cancella</button></div></div>
-      <h3>Statistiche dei percorsi</h3>
-      <div class="card">
-        <label class="row"><span class="t"><b>Registra statistiche anonime</b><small>Velocità per strada e ora, tempi agli incroci, arrivo stimato e reale. Solo sul telefono</small></span><input id="statson" class="sw" type="checkbox"></label>
-        <div class="row"><span class="t"><b>Dati raccolti</b><small id="statsn"></small></span><button id="statsexp">Esporta</button><button id="statsdel" class="del">Cancella</button></div>
-        <div class="keyrow"><b>Invio a Supabase (facoltativo)</b>
-          <input id="sburl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Project URL (https://….supabase.co)">
-          <input id="sbkey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Chiave publishable (sb_publishable_…)">
-          <span class="st" id="cloudst"></span>
+      <p id="pver"></p>
+    </nav>
+    <div id="ppag">
+    <section class="pag" data-pag="percorso">
+      <div class="grp">
+        <h3>Da evitare</h3>
+        <div class="card">
+          <label class="row"><span class="t"><b>Pedaggi</b><small>Niente autostrade a pagamento</small></span><input id="tolls" class="sw" type="checkbox"></label>
+          <label class="row"><span class="t"><b>ZTL attive</b><small>Conta l'ora in cui ci arrivi. Se gli orari non sono noti, la ZTL è considerata sempre attiva</small></span><input id="ztlavoid" class="sw" type="checkbox"></label>
         </div>
-        <p class="note">Si registra solo con l'app aperta e lo schermo acceso: a schermo spento o con un'altra app davanti iOS ferma il GPS delle web app.</p>
       </div>
+      <div class="grp">
+        <h3>Calcolo del percorso</h3>
+        <div class="card">
+          <label class="row"><span class="t"><b>Proponi scorciatoie</b><small>In guida, quando le strade secondarie fanno arrivare prima</small></span><input id="shortcuts" class="sw" type="checkbox"></label>
+          <label class="row"><span class="t"><b>Animazione della ricerca</b><small>Mostra A* che cerca la strada, solo da fermo</small></span><input id="showsearch" class="sw" type="checkbox"></label>
+        </div>
+      </div>
+    </section>
+    <section class="pag" data-pag="avvisi">
+      <div class="grp">
+        <h3>Come avvisarti</h3>
+        <div class="card">
+          <div id="avvseg" class="seg"><button data-a="voce">Voce</button><button data-a="suoni">Suoni</button><button data-a="muto">Muto</button></div>
+          <p class="note" id="avvnota"></p>
+          <div class="row" id="svolrow"><label for="svol"><b>Volume</b></label><input id="svol" type="range" min="50" max="300" step="10"><output id="svolv" for="svol"></output></div>
+          <div class="row" id="mirorow"><span class="t"><b>Voce Miro</b><small id="mironota" aria-live="polite"></small></span><button id="mirob"></button></div>
+          <div class="row" id="suonirow"><span class="t"><b>Quali suoni</b><small id="suonin"></small></span><button id="suoniopen">Scegli</button></div>
+        </div>
+      </div>
+      <div class="grp">
+        <h3>Cosa segnalarti</h3>
+        <div class="card">
+          <label class="row"><span class="t"><b>Autovelox e Tutor</b><small>Anche sulla mappa. Solo quelli fissi in Italia: qualcuno può mancare</small></span><input id="veloxsw" class="sw" type="checkbox"></label>
+          <label class="row"><span class="t"><b>Meteo sul percorso</b><small>Avviso grandine, neve e nebbia</small></span><input id="wxroute" class="sw" type="checkbox"></label>
+          <div id="wxleg"><span><i style="background:#e03ad8"></i>grandine</span><span><i style="background:#a6f0ff"></i>gelicidio</span><span><i style="background:#ffffff"></i>neve</span><span><i style="background:#ffe100"></i>temporale</span><span><i style="background:#9aa4b0"></i>nebbia</span><span><i style="background:#00b7ff"></i>pioggia</span></div>
+        </div>
+      </div>
+    </section>
+    <section class="pag" data-pag="mappa">
+      <div class="grp">
+        <h3>Aspetto</h3>
+        <div class="card">
+          <div class="row tit"><span class="t"><b>Stile</b><small>In 3D case alte, alberi e ombre</small></span></div>
+          <div id="stileseg" class="seg"><button data-s="3d">3D</button><button data-s="classico">Classico</button></div>
+          <div class="row tit"><span class="t"><b>Tema</b></span></div>
+          <div id="themeseg"><button data-theme="auto">Automatico</button><button data-theme="light">Chiaro</button><button data-theme="dark">Scuro</button></div>
+          <div class="row tit"><span class="t"><b>La tua auto</b><small>In 3D sulla mappa, al posto della freccia</small></span></div>
+          <div id="autoseg" class="seg"><button data-auto="golf"><i style="background:#1b2f8c"></i>Golf</button><button data-auto="juke"><i style="background:#939ba0"></i>Juke</button></div>
+        </div>
+      </div>
+      <div class="grp">
+        <h3>In 3D</h3>
+        <div class="card">
+          <div class="row tit"><span class="t"><b>Rilievi</b><small>Quante volte l'altezza vera</small></span></div>
+          <div id="rilseg" class="seg"><button data-x="0">Spenti</button><button data-x="1">1x</button><button data-x="2">2x</button><button data-x="3">3x</button></div>
+          <label class="row"><span class="t"><b>Ponti e cavalcavia</b><small>Con la mappa inclinata, da vicino</small></span><input id="swpon" class="sw" type="checkbox"></label>
+        </div>
+      </div>
+      <div class="grp">
+        <h3>Informazioni sulla mappa</h3>
+        <div class="card">
+          <label class="row"><span class="t"><b>Strade per velocità</b><small>Più chiare le più veloci</small></span><input id="spdmap" class="sw" type="checkbox"></label>
+          <div id="spdleg"><span><i style="background:#fff"></i>veloce</span><span><i style="background:#b9bdc3"></i>principale</span><span><i style="background:#7c8087"></i>locale</span><span><i style="background:#d98f45"></i>rallentata</span><span><i style="background:#c2483f"></i>coda</span></div>
+          <label class="row"><span class="t"><b>Pioggia e neve</b><small id="wxinfo">Adesso, da Open-Meteo</small></span><input id="wxmap" class="sw" type="checkbox"></label>
+          <div id="wxmapleg"><i></i><span><b>debole</b><b>forte</b></span><span class="k"><em style="background:#cfe0ff"></em>neve<em style="background:#8c939c"></em>nebbia<em style="background:#e03ad8"></em>grandine</span></div>
+        </div>
+      </div>
+    </section>
+    <section class="pag" data-pag="preferiti">
+      <div class="grp">
+        <div class="card" id="favs"></div>
+      </div>
+    </section>
+    <section class="pag" data-pag="dati">
+      <div class="grp">
+        <h3>Storico</h3>
+        <div class="card">
+          <div class="row"><span class="t"><b>Navigazioni</b><small id="tripsn"></small></span><button id="tripsopen">Apri</button></div>
+          <div class="row"><span class="t"><b>Ricerche recenti</b><small id="histn"></small></span><button id="clearhist" class="del">Cancella</button></div>
+        </div>
+      </div>
+      <div class="grp">
+        <h3>Statistiche di guida</h3>
+        <div class="card">
+          <label class="row"><span class="t"><b>Registra statistiche anonime</b><small>Velocità, tempi agli incroci, arrivo stimato e reale</small></span><input id="statson" class="sw" type="checkbox"></label>
+          <div class="row"><span class="t"><b>Dati raccolti</b><small id="statsn"></small></span></div>
+          <div class="acts"><button id="statsexp">Esporta</button><button id="statsdel" class="del">Cancella</button></div>
+          <p class="note">Si registra solo con l'app aperta e lo schermo acceso. I dati restano sul telefono, se non colleghi Supabase in Traffico e servizi.</p>
+        </div>
+      </div>
+    </section>
+    <section class="pag" data-pag="servizi">
+      <div class="grp">
+        <h3>Traffico TomTom</h3>
+        <div class="card">
+          <div class="keyrow"><label for="key">Chiave API</label>
+            <input id="key" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Incolla qui la chiave API">
+            <span class="st" id="keyst"></span></div>
+        </div>
+      </div>
+      <div class="grp">
+        <h3>Invio delle statistiche a Supabase</h3>
+        <div class="card">
+          <div class="keyrow"><label for="sburl">Indirizzo del progetto</label>
+            <input id="sburl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://….supabase.co">
+            <label for="sbkey">Chiave publishable</label>
+            <input id="sbkey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sb_publishable_…">
+            <span class="st" id="cloudst"></span></div>
+          <p class="note">Facoltativo: serve solo a conservare le statistiche fuori dal telefono.</p>
+        </div>
+      </div>
+    </section>
     </div>
   </div>
 </div>
@@ -6610,10 +6714,10 @@ function renderPrefs() {
   if (document.activeElement !== $('key')) $('key').value = ttKey;
   $('keyst').textContent = ttKey ? '✓ Chiave salvata: traffico sempre attivo sulla mappa e nel percorso' : 'Senza chiave: niente traffico, ricerca indirizzi con Photon';
   $('keyst').classList.toggle('ok', !!ttKey);
-  $('histn').textContent = history.length ? `${history.length} ${history.length === 1 ? 'destinazione' : 'destinazioni'} recenti` : 'Vuota';
+  $('histn').textContent = history.length ? `${history.length} ${history.length === 1 ? 'destinazione' : 'destinazioni'}` : 'Vuota';
   $('clearhist').disabled = !history.length; $('clearhist').style.opacity = history.length ? '' : '.35';
   $('tripsn').textContent = trips.length ? `${trips.length} ${trips.length === 1 ? 'navigazione' : 'navigazioni'} · partenza e arrivo` : 'Ancora vuoto';
-  renderFavs(); stats.renderInfo();
+  renderFavs(); stats.renderInfo(); showSommari();
 }
 // ---- avvisi: voce, suoni o muto ----
 const VOCE_IC = '<path d="M4 9h4l5-4v14l-5-4H4z', VOCE_PIU = {voce: 'm12 .5a4 4 0 0 1 0 5M18 7a7 7 0 0 1 0 10"', suoni: '"', muto: 'M16.5 9.500l5 5M21.500 9.500l-5 5"'};
@@ -6623,7 +6727,8 @@ function showAvvisi() {
   $('voice').querySelector('svg').innerHTML = nota; $('voice').classList.toggle('on', avvisi !== 'muto');
   $('voice').title = 'Avvisi: ' + avvisi; $('voice').setAttribute('aria-label', 'Avvisi: ' + avvisi);
   for (const b of document.querySelectorAll('#avvseg button')) b.classList.toggle('on', b.dataset.a === avvisi);
-  $('svol').value = audio.vol; $('svolv').textContent = audio.vol + '%'; $('svolrow').style.display = avvisi === 'suoni' ? '' : 'none'; showMiro();
+  $('svol').value = audio.vol; $('svolv').textContent = audio.vol + '%'; $('svolrow').style.display = $('suonirow').style.display = avvisi === 'suoni' ? '' : 'none'; showMiro();
+  $('avvnota').textContent = {voce: 'Le indicazioni vengono lette ad alta voce', suoni: 'Un suono breve per ogni avviso, senza parole', muto: 'Nessun suono: gli avvisi si vedono soltanto'}[avvisi];
   const ids = SUONI.flatMap(([, L]) => L.map(x => x[0])), n = ids.filter(audio.acceso).length;
   $('suonin').textContent = `${n} accesi su ${ids.length}. Con l'iPhone in silenzioso non si sentono`;
 }
@@ -6652,10 +6757,36 @@ function renderSuoni() {
   $('sultimo').textContent = un ? `Ultimo suono in guida: ${un}, ${new Date(u.at).toLocaleString('it-IT', {weekday: 'short', hour: '2-digit', minute: '2-digit'})}${u.ok ? '' : ' (bloccato dal telefono)'}` : 'Nessun suono in guida finora';
   $('sbody').innerHTML = `<div class="grp">${G[0]}${G[1]}${G[3]}</div><div class="grp">${G[4]}${G[2]}</div>`;
 }
-function openPrefs() { renderPrefs(); $('prefs').classList.add('open'); }
+// sezioni: in verticale si parte dall'elenco, in orizzontale c'è sempre una pagina aperta accanto
+const orizz = () => innerWidth > innerHeight;
+let sezione = null, sezUltima = 'percorso';
+function apriSezione(k) {
+  if (sezione === 'preferiti' && k !== sezione) chiudiFavEdit();
+  if (!k && orizz()) k = sezUltima;
+  const cambia = k !== sezione; sezione = k; if (k) sezUltima = k;
+  $('prefs').classList.toggle('pg', !!k);
+  for (const p of document.querySelectorAll('#ppag .pag')) p.classList.toggle('on', p.dataset.pag === k);
+  for (const b of document.querySelectorAll('#pnav [data-sez]')) { b.classList.toggle('sel', b.dataset.sez === k); b.setAttribute('aria-current', b.dataset.sez === k); }
+  if (cambia) $('ppag').scrollTop = 0;
+  titoloPrefs();
+}
+const titoloPrefs = () => { $('ptit').textContent = sezione && !orizz() ? document.querySelector(`#pnav [data-sez="${sezione}"] b`).textContent : 'Impostazioni'; };
+// sotto il nome di ogni sezione, com'è impostata adesso
+function showSommari() {
+  const S = (k, t) => { $('som-' + k).textContent = t; }, liste = L => L.filter(Boolean).join(' · ');
+  const evita = [avoidTolls && 'pedaggi', avoidZtl && 'ZTL'].filter(Boolean).join(' e '), n = favKeys().filter(k => places[k]).length;
+  S('percorso', liste([evita ? 'Evita ' + evita : 'Nessuna strada da evitare', shortcutsOn && 'scorciatoie']));
+  S('avvisi', liste([{voce: 'Voce', suoni: 'Suoni', muto: 'Muto'}[avvisi], veloxOn && 'autovelox', wxRouteOn && 'meteo']));
+  S('mappa', liste([stileMappa === '3d' ? 'Stile 3D' : 'Stile classico', 'tema ' + {auto: 'automatico', light: 'chiaro', dark: 'scuro'}[theme], auto3d.tipo === 'juke' ? 'Juke' : 'Golf']));
+  S('preferiti', !places.home || !places.work ? `${[!places.home && 'Casa', !places.work && 'Lavoro'].filter(Boolean).join(' e ')} da impostare` : `${n} luoghi`);
+  S('dati', liste([trips.length ? `${trips.length} ${trips.length === 1 ? 'viaggio' : 'viaggi'}` : 'Nessun viaggio', 'statistiche ' + ($('statson').checked ? 'attive' : 'spente')]));
+  S('servizi', ttKey ? 'Traffico attivo' : 'Manca la chiave del traffico');
+}
+function openPrefs(sez = null) { renderPrefs(); apriSezione(sez); $('pnav').scrollTop = 0; $('prefs').classList.add('open'); }
+function chiudiFavEdit() { const r = document.querySelector('#favs .fedit'); if (r) renameFav(r.dataset.k, r.querySelector('.fname').value);
+  favEdit = null; favAdding = false; favPick = null; renderFavs(); }
 function closePrefs() { for (const id of ['key', 'sburl', 'sbkey']) $(id).blur();
-  const r = document.querySelector('#favs .fedit'); if (r) renameFav(r.dataset.k, r.querySelector('.fname').value);
-  favEdit = null; favAdding = false; favPick = null; renderFavs(); $('prefs').classList.remove('open'); }
+  chiudiFavEdit(); $('prefs').classList.remove('open'); }
 function openSheet(mode = null) {
   setMode = mode; addMode = false;
   $('sheet').classList.add('open'); $('q').value = '';
@@ -6772,7 +6903,7 @@ $('dsearch').addEventListener('click', () => { dockBig(false); openSheet(); });
 $('dtrips').addEventListener('click', openTrips);
 $('dfavs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.add) { favAdding = true; favEdit = null; openPrefs(); try { $('newfav').focus(); } catch (_) {} return; }
+  if (b.dataset.add) { favAdding = true; favEdit = null; openPrefs('preferiti'); try { $('newfav').focus(); } catch (_) {} return; }
   const k = b.dataset.go; dockBig(false);
   if (places[k]) goPlace(k); else openSheet(k);
 });
@@ -6883,7 +7014,11 @@ $('tolls').addEventListener('change', e => { avoidTolls = e.target.checked; stor
 $('ztlavoid').addEventListener('change', e => { avoidZtl = e.target.checked; store.set('ztl', avoidZtl); });
 $('themeseg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
   theme = b.dataset.theme; store.set('theme', theme); darkFailed = false; applyTheme(); renderPrefs(); });
-$('gear').addEventListener('click', openPrefs);
+$('gear').addEventListener('click', () => openPrefs());
+$('pnav').addEventListener('click', e => { const b = e.target.closest('[data-sez]'); if (b) apriSezione(b.dataset.sez); });
+$('pback').addEventListener('click', () => { document.activeElement?.blur(); apriSezione(null); });
+for (const t of ['change', 'click']) $('prefs').addEventListener(t, showSommari);
+addEventListener('resize', () => { if (!$('prefs').classList.contains('open')) return; if (!sezione && orizz()) apriSezione(null); else titoloPrefs(); });
 // lente: normale → da vicino → da lontano → normale
 const ZOOM_NAME = {'0': 'normale', '1': 'da vicino', '-1': 'da lontano'};
 function renderZoomBtn() {
@@ -6903,8 +7038,8 @@ $('pdone').addEventListener('click', closePrefs);
 $('tripsopen').addEventListener('click', openTrips);
 $('fdone').addEventListener('click', closeAllFavs);
 $('fbody').addEventListener('click', e => {
-  if (e.target.closest('[data-add]')) { closeAllFavs(); closeSheet(); favAdding = true; favEdit = null; openPrefs(); try { $('newfav').focus(); } catch (_) {} return; }
-  if (e.target.closest('[data-edit]')) { closeAllFavs(); closeSheet(); openPrefs(); return; }
+  if (e.target.closest('[data-add]')) { closeAllFavs(); closeSheet(); favAdding = true; favEdit = null; openPrefs('preferiti'); try { $('newfav').focus(); } catch (_) {} return; }
+  if (e.target.closest('[data-edit]')) { closeAllFavs(); closeSheet(); openPrefs('preferiti'); return; }
   if (e.target.closest('[data-sort]')) { favSorting = true; renderAllFavs(); return; }
   if (e.target.closest('[data-sortdone]')) { favSorting = false; renderAllFavs(); return; }
   const m = e.target.closest('[data-mv]'); if (m) { moveFav(m.closest('.row').dataset.go, +m.dataset.mv); return; }
@@ -6931,8 +7066,10 @@ $('statsdel').addEventListener('click', e => { const b = e.currentTarget;
 // alla prima apertura: avviso sulla registrazione delle statistiche
 if (!stats.asked) $('statsintro').classList.add('show');
 $('siok').addEventListener('click', () => { stats.setOn(true); $('statsintro').classList.remove('show'); });
-$('sino').addEventListener('click', () => { stats.setOn(false); $('statsintro').classList.remove('show'); toast('Statistiche spente: puoi attivarle nelle Impostazioni'); });
-$('clearhist').addEventListener('click', () => { history = []; store.set('history', history); drawHist(); renderPrefs(); toast('Cronologia cancellata'); });
+$('sino').addEventListener('click', () => { stats.setOn(false); $('statsintro').classList.remove('show'); toast('Statistiche spente: puoi attivarle in Impostazioni › Storico e dati'); });
+$('clearhist').addEventListener('click', e => { const b = e.currentTarget;
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Sicuro?'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Cancella'; }, 4000); return; }
+  delete b.dataset.sure; b.textContent = 'Cancella'; history = []; store.set('history', history); drawHist(); renderPrefs(); toast('Cronologia cancellata'); });
 $('chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.go;
   if (b.dataset.more) { $('q').blur(); openAllFavs(); return; }
   if (places[k]) { const add = addMode; closeSheet(); add ? addStop({...places[k], name: placeName(k)}) : goPlace(k); } else openSheet(k); });
@@ -7008,7 +7145,7 @@ const BUILD = (document.querySelector('meta[name="app-version"]') || {}).content
 // In navigazione si può: la destinazione viene salvata e la navigazione riparte da sola dopo l'aggiornamento.
 const busyNow = () => busy || $('statsintro').classList.contains('show') || $('sheet').classList.contains('open') || $('prefs').classList.contains('open') || $('trips').classList.contains('open') || $('ask').style.display === 'flex' || document.body.classList.contains('tedit') || (nav && nav.reached)
   || (nav && (nav.rerouting || (nav.man[nav.k] && nav.man[nav.k].kind !== 'arrive' && nav.man[nav.k].s - nav.s < 400)));
-$('ver').textContent = 'v ' + BUILD;
+$('ver').textContent = 'v ' + BUILD; $('pver').textContent = 'Versione ' + BUILD;
 function saveResume() { if (nav) store.set('resume', {dest: {p: nav.dest.p, name: nav.dest.name, sub: nav.dest.sub}, stops: stops.slice(1).map(asStop), done: stopsDone, at: Date.now()}); }
 let updT = 0;
 async function checkForUpdate() {
