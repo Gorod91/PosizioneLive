@@ -14,7 +14,7 @@ const luoghiDati = (() => {
     const p = f.props, c = p.class, s = p.subclass || '';
     if (L.name === 'poi') {
       if (c === 'pitch') R.sport.set(f.id, s);
-      const t = c === 'hospital' && s === 'hospital' ? 'ospedale' : c === 'fuel' && s === 'fuel' ? 'benzina' : c === 'playground' ? 'giochi' : s === 'camp_site' ? 'campeggio' : c === 'toll_booth' ? 'casello' : '';
+      const t = c === 'hospital' && s === 'hospital' ? 'ospedale' : c === 'fuel' && s === 'fuel' ? 'benzina' : c === 'playground' ? 'giochi' : s === 'camp_site' ? 'campeggio' : '';   // i caselli ('casello') restano fuori finché il numero di porte non è quello vero
       if (t && f.lines[0]) R.punti.push({t, id: f.id, p: m(f.lines[0])[0]});
     } else if (L.name === 'landuse' && f.type === 3 && /^(cemetery|pitch|track|playground|hospital|quarry)$/.test(c)) R.zone.push({t: c, id: f.id, r: f.lines.map(m)});
     else if (f.type === 3 && ((L.name === 'water' && c === 'swimming_pool') || s === 'golf_course')) R.zone.push({t: s || c, id: f.id, r: f.lines.map(m)});
