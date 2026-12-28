@@ -97,10 +97,10 @@ body.nav:not(.ctl) #btns #stop{display:none}
 #turn.reroute{background:#4a5260}
 #turn.reroute #ticon{animation:spin 1s linear infinite}
 /* sbarra del casello: nella riga "Poi" sempre alzata */
-.sbarra{transform-origin:24px 36px;transform:rotate(-62deg)}#ticon .sbarra{transform:none}
+.sbarra{transform-origin:24px 36px;transform:rotate(-90deg)}#ticon .sbarra{transform:none}
 #turn.soon #ticon .sbarra{animation:sbarra 3.2s ease-in-out infinite}
-@keyframes sbarra{0%,12%{transform:none}38%{transform:rotate(-66deg)}44%,72%{transform:rotate(-62deg)}94%{transform:rotate(3deg)}100%{transform:none}}
-@media (prefers-reduced-motion:reduce){#turn.soon #ticon .sbarra{animation:none;transform:rotate(-62deg)}}
+@keyframes sbarra{0%,12%{transform:none}38%{transform:rotate(-94deg)}44%,72%{transform:rotate(-90deg)}94%{transform:rotate(3deg)}100%{transform:none}}
+@media (prefers-reduced-motion:reduce){#turn.soon #ticon .sbarra{animation:none;transform:rotate(-90deg)}}
 @keyframes spin{to{transform:rotate(360deg)}}
 /* manovra successiva e barra di avvicinamento */
 #then{display:none;grid-area:3/1/4/3;align-items:center;justify-content:center;gap:8px;margin:8px -16px -10px -10px;padding:3px 12px;border-radius:0 0 21px 21px;background:#0000006b;font-size:18px;line-height:1;font-weight:700;white-space:nowrap}
