@@ -110,11 +110,11 @@ function creaCitta3D(app) {
   // ───────────── terreno: quota vera di ogni casa e albero (con i rilievi accesi) ─────────────
   let quoteVecchie = true, conRilievo = false;
   function quote() {
-    if (!map.terrain) { if (conRilievo) { conRilievo = false; D.basi.fill(0); D.case.forEach(c => { c.q = 0; }); D.nuoveBasi = true; centro = centroF = null; } return; }
+    if (!map.terrain) { if (conRilievo) { conRilievo = false; D.basi.fill(0); D.case.forEach(c => { c.q = 0; }); D.nuoveBasi = true; centro = null; } return; }
     if (conRilievo && !quoteVecchie) return;
     conRilievo = true; quoteVecchie = false; const e = map.terrain.exaggeration; if (e < .05) { quoteVecchie = true; return; }
     D.case.forEach((c, i) => { const ll = lngLat(c.x, c.y); c.q = app.quota(ll[0], ll[1]); D.basi[i] = c.q; });
-    D.nuoveBasi = true; centro = centroF = null;
+    D.nuoveBasi = true; centro = null;
   }
   const lngLat = (x, y) => [(D.cx + x / D.K) * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (D.cy - y / D.K)))) * 180 / Math.PI];
 
@@ -194,21 +194,6 @@ function creaCitta3D(app) {
     C = vec4(mix(tronco, foglia * (.86 + .28 * fract(q.w * .137)), n.w) * (.66 + .22 * max(0., dot(N.xy, vec2(-.57, -.82))) + .26 * max(0., N.z)), 1.);
     gl_Position = M * vec4(P, 1.);
   }`;
-  // filari delle viti: ogni pezzo va da q.xy a q.zw, con il fogliame a ciuffi
-  const VF = COMUNE + `
-  uniform mat4 M; uniform vec2 io; uniform vec3 foglia; uniform float lontano;
-  layout(location=0) in vec4 p; layout(location=1) in vec4 q; layout(location=2) in vec3 b;
-  out vec4 C;
-  float caso(float x){ return fract(sin(x * 12.9898) * 43758.5453); }
-  void main(){
-    vec2 d = q.zw - q.xy, a = q.xy + d * p.x, u = normalize(d), s = vec2(-u.y, u.x); float n = p.w;
-    float ciuffo = .72 + .5 * caso(b.z * 91. + n), k = bordo(a) * (1. - smoothstep(lontano * .7, lontano, distance(a, io))) * smoothstep(9., 15., distance(a, io)) * smoothstep(1., 4., min(strade(a), via(a)));
-    if (n < .5 || n > 5.5) ciuffo = .55;   // alle estremità si stringe: si vedono i ciuffi uno per uno
-    float base = mix(quota0(b.x), quota0(b.y), p.x), z = p.z * 3.6 * (.75 + .25 * ciuffo) * k;
-    vec2 xy = a + s * p.y * 1.55 * ciuffo * k; vec3 N = normalize(vec3(s * p.y, .55 + p.z * .6));
-    C = vec4(foglia * (.80 + .3 * caso(b.z * 37. + n * 3.)) * mix(.55, 1.08, p.z) * (.80 + .20 * dot(N, normalize(vec3(-.45, -.65, .6)))), 1.);
-    gl_Position = k < .02 ? vec4(2., 2., 2., 1.) : M * vec4(xy, base + z, 1.);
-  }`;
   const FA = `#version 300 es
   precision highp float; in vec4 C; out vec4 col; void main(){ col = C; }`;
   const VO = COMUNE + `
@@ -249,7 +234,7 @@ function creaCitta3D(app) {
     gl.bindVertexArray(null);
     g.tex.forEach(t => t && gl.deleteTexture(t)); const N = D.LATO, B = gl.UNSIGNED_BYTE;
     g.tex = [immagine(0, N, N, gl.R8, gl.RED, B, D.dist, gl.LINEAR), immagine(1, N, N, gl.R8, gl.RED, B, D.perc.im, gl.LINEAR), immagine(2, SMAX, SMAX, gl.R8, gl.RED, B, D.stato, gl.NEAREST), immagine(3, SMAX, SMAX, gl.R32F, gl.RED, gl.FLOAT, D.basi, gl.NEAREST), null];
-    D.perc.nuovo = D.nuoveBasi = false; centro = centroF = null; conto = -1e9; caricato = D;
+    D.perc.nuovo = D.nuoveBasi = false; centro = null; conto = -1e9; caricato = D;
   }
   function ombre(U0) {
     const fb0 = gl.getParameter(gl.FRAMEBUFFER_BINDING), vp = gl.getParameter(gl.VIEWPORT), fb = gl.createFramebuffer(), t = gl.createTexture();
@@ -270,17 +255,6 @@ function creaCitta3D(app) {
     quanti = Math.min(MAXA, v.length);
     for (let i = 0; i < quanti; i++) { const a = v[i][1]; vicini.set(A.subarray(a, a + 4), i * 5); vicini[i * 5 + 4] = conRilievo ? app.quota(...lngLat(A[a], A[a + 1])) : 0; }
     gl.bindBuffer(gl.ARRAY_BUFFER, G.ba); gl.bufferSubData(gl.ARRAY_BUFFER, 0, vicini.subarray(0, quanti * 5));
-  }
-  const MAXF = 6000, LONTF = 520, tratti = new Float32Array(MAXF * 7); let nF = 0, centroF = null, lontF = LONTF;
-  const FV = [], FI = [];   // sezione a tetto arrotondato, sei fette per pezzo
-  { const S = [[-.62, .12], [-1, .5], [-.5, 1], [.5, 1], [1, .5], [.62, .12]]; for (let i = 0; i <= 6; i++) for (const [y, z] of S) FV.push(i / 6, y, z, i); for (let i = 0; i < 6; i++) for (let j = 0; j < 5; j++) { const a = i * 6 + j, b = a + 6; FI.push(a, b, a + 1, a + 1, b, b + 1); } for (const a of [0, 36]) for (let j = 1; j < 5; j++) FI.push(a, a + j, a + j + 1); }
-  function filari(io) {   // solo quelli vicini; più in là bastano le righe disegnate a terra da campi.js
-    if (centroF && Math.hypot(io[0] - centroF[0], io[1] - centroF[1]) < 40) return;
-    centroF = io.slice(); const F = D.filari; let v = []; lontF = LONTF;
-    for (let i = 0; i < F.length; i += 5) { const d = Math.hypot(F[i] - io[0], F[i + 1] - io[1]); if (d < LONTF) v.push([d, i]); }
-    if (v.length > MAXF) { v.sort((a, b) => a[0] - b[0]); v = v.slice(0, MAXF); lontF = v[MAXF - 1][0]; }
-    nF = v.length; v.forEach(([, a], i) => { tratti.set(F.subarray(a, a + 4), i * 7); if (conRilievo) { tratti[i * 7 + 4] = app.quota(...lngLat(F[a], F[a + 1])); tratti[i * 7 + 5] = app.quota(...lngLat(F[a + 2], F[a + 3])); } else tratti[i * 7 + 4] = tratti[i * 7 + 5] = 0; tratti[i * 7 + 6] = F[a + 4]; });
-    if (nF) { gl.bindBuffer(gl.ARRAY_BUFFER, G.bf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, tratti.subarray(0, nF * 7)); }
   }
   // quali case sono di vetro: si ricalcola al massimo 8 volte al secondo guardando anche un po' avanti, così la casa è già di
   // vetro quando arrivi. Torna piena dopo un secondo che non copre più: niente sfarfallio agli incroci
@@ -309,16 +283,14 @@ function creaCitta3D(app) {
   let terr = [0, 0, 0];
   function libera() {   // MapLibre non chiama onRemove quando si cambia stile: ci pensano stile() e onAdd
     if (!G) return; const g = G; G = null; caricato = null;
-    for (const k of ['bv', 'bi', 'bs', 'bt', 'ba', 'bq', 'bg', 'bf']) gl.deleteBuffer(g[k]); for (const k of ['vc', 'vs', 'va', 'vq', 'vf']) gl.deleteVertexArray(g[k]);
-    for (const k of ['pc', 'pa', 'po', 'pt', 'pf']) gl.deleteProgram(g[k].p); g.tex.forEach(t => t && gl.deleteTexture(t));
+    for (const k of ['bv', 'bi', 'bs', 'bt', 'ba']) gl.deleteBuffer(g[k]); for (const k of ['vc', 'vs', 'va', 'vq']) gl.deleteVertexArray(g[k]);
+    for (const k of ['pc', 'pa', 'po', 'pt']) gl.deleteProgram(g[k].p); g.tex.forEach(t => t && gl.deleteTexture(t));
   }
   const livello = {id: 'citta3d', type: 'custom', renderingMode: '3d',
     onAdd(m, g) {
       libera(); gl = g; if (!cittaPossibile()) return;
-      G = {pc: programma(VS, FS), pa: programma(VA, FA), po: programma(VO, FO), pf: programma(VF, FA), pt: programma(VT, FT), tex: []};
-      for (const k of ['bv', 'bi', 'bs', 'bt', 'ba', 'bq', 'bg', 'bf']) G[k] = gl.createBuffer(); for (const k of ['vc', 'vs', 'va', 'vq', 'vf']) G[k] = gl.createVertexArray();
-      gl.bindVertexArray(G.vf); gl.bindBuffer(gl.ARRAY_BUFFER, G.bq); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(FV), gl.STATIC_DRAW); attr(0, 4, 16, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, G.bg); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(FI), gl.STATIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, G.bf); gl.bufferData(gl.ARRAY_BUFFER, tratti.byteLength, gl.DYNAMIC_DRAW); attr(1, 4, 28, 0, true); attr(2, 3, 28, 16, true);
+      G = {pc: programma(VS, FS), pa: programma(VA, FA), po: programma(VO, FO), pt: programma(VT, FT), tex: []};
+      for (const k of ['bv', 'bi', 'bs', 'bt', 'ba']) G[k] = gl.createBuffer(); for (const k of ['vc', 'vs', 'va', 'vq']) G[k] = gl.createVertexArray();
       gl.bindVertexArray(G.va); gl.bindBuffer(gl.ARRAY_BUFFER, G.bt); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(AV), gl.STATIC_DRAW); attr(0, 3, 28, 0); attr(1, 4, 28, 12);
       gl.bindBuffer(gl.ARRAY_BUFFER, G.ba); gl.bufferData(gl.ARRAY_BUFFER, vicini.byteLength, gl.DYNAMIC_DRAW); attr(2, 4, 20, 0, true); attr(3, 1, 20, 16, true); gl.bindVertexArray(null);
     },
@@ -350,8 +322,6 @@ function creaCitta3D(app) {
     gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     let U; gl.depthMask(false);
     if (!T) { U = usa(G.pt, G.vq); gl.uniform1f(U.forza, (sc ? .30 : .20) * cresce); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
-    filari(vista);
-    if (nF) { U = usa(G.pf, G.vf); gl.uniform1f(U.lontano, lontF); if (sc) gl.uniform3f(U.foglia, .19, .33, .22); else gl.uniform3f(U.foglia, .44, .62, .33); gl.depthMask(true); gl.drawElementsInstanced(gl.TRIANGLES, FI.length, gl.UNSIGNED_SHORT, 0, nF); gl.depthMask(false); }
     alberi(vista); U = usa(G.pa, G.va);
     if (sc) { gl.uniform3f(U.foglia, .20, .36, .30); gl.uniform3f(U.tronco, .22, .20, .21); } else { gl.uniform3f(U.foglia, .42, .66, .46); gl.uniform3f(U.tronco, .52, .44, .40); }
     if (quanti) { if (!T) gl.drawArraysInstanced(gl.TRIANGLES, 0, nOmbra, quanti); gl.depthMask(true); gl.drawArraysInstanced(gl.TRIANGLES, nOmbra, AV.length / 7 - nOmbra, quanti); }
@@ -387,6 +357,6 @@ function creaCitta3D(app) {
       chiedi();
     },
     get dati() { return attiva ? D : null; },   // servono anche a campi.js
-    get _dbg() { return {D, vetri, quanti, nF, lontF, conRilievo, G, chiesto, W}; },
+    get _dbg() { return {D, vetri, quanti, conRilievo, G, chiesto, W}; },
   };
 }

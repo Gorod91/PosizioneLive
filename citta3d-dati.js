@@ -3,7 +3,7 @@
 /* global earcut, importScripts */
 importScripts('lib/earcut-2.2.4.min.js', 'campi-riquadri.js');
 const RAGGIO = 1500, PX = 2.5, LATO = 2 * RAGGIO / PX, MAXD = 12, MAXPUNTI = 110000, ALB = 2 ** 21.5;   // metri, metri per punto, punti, metri, vertici di pianta, celle degli alberi per giro del mondo
-const N14 = 16384, riquadri = new Map(), versi = new Map();   // versi: direzione dei solchi, per numero del campo
+const N14 = 16384, riquadri = new Map(), versi = new Map(), doppioni = new Set();   // versi: direzione dei solchi, per numero del campo
 let mvtDecode = null;
 
 const area = r => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a; };
@@ -24,7 +24,7 @@ async function leggiVisti(k) {
   const [x, y] = k.split('/').map(Number), N = 2 ** campiRiquadri.ZOOM, b = await campiRiquadri.leggi(campiRiquadri.ZOOM, x, y), T = [];
   if (b) for (const L of mvtDecode(b)) if (L.name === 'fields') for (const f of L.feats) {
     if (f.type !== 3 || f.props.score < campiRiquadri.SICURO) continue;
-    const ll = f.lines.filter(l => l.length > 3).map(l => liscia(l, 6)).filter(l => l.length > 3);   // 6 unità sono circa 5 metri
+    const ll = f.lines.filter(l => l.length > 3).map(l => liscia(l, 5)).filter(l => l.length > 3);   // 5 unità sono circa 4 metri, meno di un punto della foto (10 m)
     if (ll.length) T.push(campo(f.props.id, Math.floor(f.props['metrics:area']) % 4, ll, L.extent, x, y, N));
   }
   return T;
@@ -33,7 +33,7 @@ async function leggiVisti(k) {
 async function leggi(k, url) {
   const r = await fetch(url.replace('{z}', 14).replace('{x}', k.split('/')[0]).replace('{y}', k.split('/')[1]));
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  const [tx, ty] = k.split('/').map(Number), T = {case: [], strade: [], verde: [], senza: [], campi: [], viottoli: []};
+  const [tx, ty] = k.split('/').map(Number), T = {case: [], strade: [], verde: [], senza: [], campi: [], pieno: []};
   for (const L of mvtDecode(await r.arrayBuffer())) {
     if (!/^(building|transportation|landcover|landuse|park|water)$/.test(L.name)) continue;
     const m = l => l.map(p => [(tx + p[0] / L.extent) / N14, (ty + p[1] / L.extent) / N14]);
@@ -42,10 +42,11 @@ async function leggi(k, url) {
       if (L.name === 'transportation') {
         if (f.type !== 2 || f.props.brunnel === 'tunnel') continue;
         const w = /motorway|trunk/.test(c) ? 15 : /primary|secondary/.test(c) ? 12 : c === 'tertiary' ? 10 : /^minor|busway/.test(c) ? 7 : 0;
-        for (const l of f.lines) if (w) T.strade.push([w, m(l)]); else if (/service|track|path/.test(c)) T.viottoli.push(m(l));
+        if (w) for (const l of f.lines) T.strade.push([w, m(l)]);
         continue;
       }
       if (f.type !== 3) continue;
+      if (L.name === 'landcover' ? /farmland|wood|wetland|grass/.test(c) : L.name === 'landuse' ? /residential|industrial|commercial|retail|cemetery|school|hospital|railway|quarry|stadium|pitch/.test(c) : L.name !== 'park') T.pieno.push(f.lines.map(m));
       const v = L.name === 'park' ? 2 : L.name === 'landcover' ? (c === 'wood' ? 3 : c === 'grass' ? (/park|garden/.test(f.props.subclass) ? 2 : 1) : 0) : L.name === 'landuse' && c === 'cemetery' ? 1 : 0;
       if (L.name === 'landcover' && c === 'farmland') {
         const t = f.props.subclass; T.campi.push(campo(f.id, t === 'vineyard' ? 4 : /orchard|plant_nursery/.test(t) ? 5 : Math.floor(f.id / 10) % 4, f.lines, L.extent, tx, ty, N14));
@@ -76,8 +77,8 @@ function prepara(cx, cy, K, TT, VV) {
     }
   }
   // ---- dove può stare un albero: verde vero, meno campi sportivi, acqua, case e strade
-  const verde = new Uint8Array(LATO * LATO);
-  const riempi = (rs, v) => {
+  const verdi = new Uint8Array(LATO * LATO);
+  const riempi = (rs, v, verde = verdi) => {
     const P = rs.map(r => r.map(p => [(X(p) + RAGGIO) / PX, (Y(p) + RAGGIO) / PX]));
     let a = 1e9, b = -1e9; for (const p of P[0]) { a = Math.min(a, p[1]); b = Math.max(b, p[1]); }
     for (let y = Math.max(0, Math.ceil(a - .5)); y < Math.min(LATO, b - .5); y++) {
@@ -92,27 +93,38 @@ function prepara(cx, cy, K, TT, VV) {
   const alberi = [], caso = (i, j, k) => { let h = Math.imul(i ^ k * 7919, 374761393) + Math.imul(j, 668265263); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
   const r = RAGGIO / K;
   for (let j = Math.floor((cy - r) * ALB); j <= (cy + r) * ALB; j++) for (let i = Math.floor((cx - r) * ALB); i <= (cx + r) * ALB; i++) {
-    const p = [(i + caso(i, j, 1) * .9) / ALB, (j + caso(i, j, 2) * .9) / ALB], x = X(p), y = Y(p), k = Math.floor((y + RAGGIO) / PX) * LATO + Math.floor((x + RAGGIO) / PX), g = verde[k];
+    const p = [(i + caso(i, j, 1) * .9) / ALB, (j + caso(i, j, 2) * .9) / ALB], x = X(p), y = Y(p), k = Math.floor((y + RAGGIO) / PX) * LATO + Math.floor((x + RAGGIO) / PX), g = verdi[k];
     if (!g || Math.abs(x) >= RAGGIO || Math.abs(y) >= RAGGIO || dist[k] < 60 || caso(i, j, 3) > [0, .18, .45, .62][g]) continue;
     alberi.push(x, y, 6 + caso(i, j, 4) * 6 + (g === 3 ? 2 : 0), Math.floor(caso(i, j, 5) * 99));
   }
   // ---- campi: solchi lungo il lato dominante, bordi e filari dei frutteti
-  const cV = [], cI = [], filari = [], perId = new Map();   // prima quelli del satellite, poi sopra quelli di OpenStreetMap
-  for (const T of VV) for (const c of T) { let q = perId.get(c.id); if (!q) perId.set(c.id, q = []); q.push(c); }
-  for (const T of TT) for (const c of T.campi) { let q = perId.get(c.id); if (!q) perId.set(c.id, q = []); q.push(c); }
-  const libero = new Uint8Array(LATO * LATO).fill(1);   // 0 dove passa un viottolo: lì niente viti
-  if (TT.some(T => T.campi.some(c => c.t === 4))) for (const T of TT) for (const l of T.viottoli) for (let i = 1; i < l.length; i++) {
-    const ax = X(l[i - 1]), ay = Y(l[i - 1]), dx = X(l[i]) - ax, dy = Y(l[i]) - ay, n = Math.ceil(Math.hypot(dx, dy) / 2) || 1;
-    for (let s = 0; s <= n; s++) { const x = Math.floor((ax + dx * s / n + RAGGIO) / PX), y = Math.floor((ay + dy * s / n + RAGGIO) / PX); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (x + a >= 0 && y + b >= 0 && x + a < LATO && y + b < LATO) libero[(y + b) * LATO + x + a] = 0; }
+  const cV = [], cI = [], solchi = [], perId = new Map();   // prima quelli del satellite, poi sopra quelli di OpenStreetMap
+  // un campo del satellite che sta quasi tutto su qualcosa che OpenStreetMap conosce già (campo, bosco, paese, acqua) è un doppione: via
+  const pieno = new Uint8Array(LATO * LATO), nascosti = []; if (VV.some(T => T.length)) for (const T of TT) for (const q of T.pieno) riempi(q, 1, pieno);
+  for (const c of VV.flat()) {
+    if (doppioni.has(c.id)) continue; let n = 0, tot = 0, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    const P = c.r.map(l => l.map(p => [X(p), Y(p)])); for (const [x, y] of P[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    if (x0 < -RAGGIO || y0 < -RAGGIO || x1 >= RAGGIO || y1 >= RAGGIO) continue;   // si giudica quando si vede tutto
+    const S = Math.max(4, Math.sqrt((x1 - x0) * (y1 - y0) / 300));
+    for (let y = y0 + S / 2; y < y1; y += S) for (let x = x0 + S / 2; x < x1; x += S) {
+      let d = false; for (const l of P) for (let a = 0, b = l.length - 1; a < l.length; b = a++) if ((l[a][1] <= y) !== (l[b][1] <= y) && x < l[a][0] + (y - l[a][1]) / (l[b][1] - l[a][1]) * (l[b][0] - l[a][0])) d = !d;
+      if (d) { tot++; n += pieno[Math.floor((y + RAGGIO) / PX) * LATO + Math.floor((x + RAGGIO) / PX)]; }
+    }
+    if (tot && n / tot > .4) doppioni.add(c.id);
   }
-  const passa = (x, y) => { const i = Math.floor((x + RAGGIO) / PX), j = Math.floor((y + RAGGIO) / PX); return i < 0 || j < 0 || i >= LATO || j >= LATO || libero[j * LATO + i]; };
+  for (const T of VV) for (const c of T) {
+    if (doppioni.has(c.id)) { nascosti.push(c.id); continue; }
+    let q = perId.get(c.id); if (!q) perId.set(c.id, q = []); q.push(c); }
+  for (const T of TT) for (const c of T.campi) { let q = perId.get(c.id); if (!q) perId.set(c.id, q = []); q.push(c); }
   const bordo = c => c.r.forEach((l, k) => l.slice(1).forEach((p, i) => {
     if (!c.veri[k][i]) return; const ax = X(l[i]), ay = Y(l[i]), dx = X(p) - ax, dy = Y(p) - ay, q = Math.hypot(dx, dy); if (q < .1) return;
-    const nx = -dy / q * 1.4, ny = dx / q * 1.4, b = cV.length / 5; for (const [x, y] of [[ax + nx, ay + ny], [ax - nx, ay - ny], [ax + dx + nx, ay + dy + ny], [ax + dx - nx, ay + dy - ny]]) cV.push(x, y, 0, 0, 6);
+    const nx = dy / q * 2.4, ny = -dx / q * 2.4, b = cV.length / 5; for (const [x, y] of [[ax, ay], [ax + nx, ay + ny], [ax + dx, ay + dy], [ax + dx + nx, ay + dy + ny]]) cV.push(x, y, 0, 0, 6);
     cI.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
   }));
+  let nVisti = -1;   // da quale indice cominciano i campi di OpenStreetMap: si disegnano in due riprese
   for (const [id, pezzi] of perId) {
     if (!pezzi.some(c => c.r[0].some(p => Math.abs(X(p)) < RAGGIO * 1.3 && Math.abs(Y(p)) < RAGGIO * 1.3))) continue;
+    if (nVisti < 0 && typeof id === 'number') nVisti = cI.length;
     let o = versi.get(id);
     if (!o) {
       const h = new Float64Array(36); let gx = 0, gy = 0;   // quanti metri di bordo per ogni direzione, a passi di 5 gradi
@@ -130,17 +142,17 @@ function prepara(cx, cy, K, TT, VV) {
       c.r.forEach((l, k) => { if (l.length < 4) return; if (c.a[k] > 0) chiudi(); else if (piatti.length) buchi.push(piatti.length / 2); else return; for (const p of l.slice(0, -1)) piatti.push(X(p), Y(p)); }); chiudi();
     }
     pezzi.forEach(bordo);
-    if (pezzi[0].t === 4) for (const c of pezzi) {   // vigneto: filari ogni 7 metri (più radi del vero, così si leggono), a tratti di 12, sopra le righe disegnate a terra
-      const P = c.r.map(l => l.map(p => { const x = X(p) - ox, y = Y(p) - oy; return [-x * sn + y * cs, x * cs + y * sn]; })), S = 7, TR = 12, us = P[0].map(p => p[0]);
-      let u0 = 1e9, u1 = -1e9; for (const u of us) { u0 = Math.min(u0, u); u1 = Math.max(u1, u); }
+    if (pezzi[0].t !== 5) for (const c of pezzi) {   // le stesse righe come linee: servono solo sui rilievi, dove si stendono sul terreno
+      const P = c.r.map(l => l.map(p => { const x = X(p) - ox, y = Y(p) - oy; return [-x * sn + y * cs, x * cs + y * sn]; })), S = c.t === 4 ? 7 : 12;
+      const b0 = (c.box[0] - cx) * K, b1 = (c.box[2] - cx) * K, h0 = (cy - c.box[3]) * K, h1 = (cy - c.box[1]) * K, A = [Math.max(b0, -RAGGIO), Math.max(h0, -RAGGIO)], B = [Math.min(b1, RAGGIO), Math.min(h1, RAGGIO)];   // i riquadri si sovrappongono: ognuno il suo
+      let u0 = 1e9, u1 = -1e9; for (const p of P[0]) { u0 = Math.min(u0, p[0]); u1 = Math.max(u1, p[0]); }
       for (let i = Math.ceil(u0 / S); i * S < u1; i++) {
         const u = i * S, vs = []; for (const l of P) for (let a = 0, b = l.length - 1; a < l.length; b = a++) if ((l[a][0] <= u) !== (l[b][0] <= u)) vs.push(l[a][1] + (u - l[a][0]) / (l[b][0] - l[a][0]) * (l[b][1] - l[a][1]));
         vs.sort((a, b) => a - b);
-        for (let q = 0; q + 1 < vs.length; q += 2) for (let j = Math.floor((vs[q] + 2.5) / TR); j * TR < vs[q + 1] - 2.5; j++) {
-          const va = Math.max(j * TR, vs[q] + 2.5), vb = Math.min((j + 1) * TR, vs[q + 1] - 2.5); if (vb - va < 1.5) continue;
-          const [xa, ya, xb, yb] = [ox - u * sn + va * cs, oy + u * cs + va * sn, ox - u * sn + vb * cs, oy + u * cs + vb * sn], xm = (xa + xb) / 2, ym = (ya + yb) / 2; if (Math.abs(xm) >= RAGGIO || Math.abs(ym) >= RAGGIO) continue;
-          const vm = (j + .5) * TR, m = [cx + (ox - u * sn + vm * cs) / K, cy - (oy + u * cs + vm * sn) / K]; if (m[0] < c.box[0] || m[0] >= c.box[2] || m[1] < c.box[1] || m[1] >= c.box[3]) continue;
-          if (passa(xm, ym) && passa((xa + xm) / 2, (ya + ym) / 2) && passa((xb + xm) / 2, (yb + ym) / 2) && passa(xa, ya) && passa(xb, yb) && dist[Math.floor((ym + RAGGIO) / PX) * LATO + Math.floor((xm + RAGGIO) / PX)] > 40) filari.push(xa, ya, xb, yb, caso(i, j, 7));
+        for (let q = 0; q + 1 < vs.length; q += 2) {
+          let v0 = vs[q] + 2.5, v1 = vs[q + 1] - 2.5; const o0 = [ox - u * sn, oy + u * cs], d = [cs, sn];
+          for (const k of [0, 1]) { if (Math.abs(d[k]) < 1e-6) { if (o0[k] < A[k] || o0[k] > B[k]) v1 = -1e9; continue; } const p = (A[k] - o0[k]) / d[k], g = (B[k] - o0[k]) / d[k]; v0 = Math.max(v0, Math.min(p, g)); v1 = Math.min(v1, Math.max(p, g)); }
+          if (v1 - v0 > 1) solchi.push(o0[0] + v0 * cs, o0[1] + v0 * sn, o0[0] + v1 * cs, o0[1] + v1 * sn, c.t === 4 ? 0 : typeof id === 'number' ? 1 : 2);
         }
       }
     }
@@ -184,7 +196,7 @@ function prepara(cx, cy, K, TT, VV) {
     for (let i = q0; i < bordi.length; i += 2) raggio = Math.max(raggio, Math.hypot(bordi[i] - x, bordi[i + 1] - y));
     info.push(x, y, c.h, raggio, i0, I.length - i0, q0, bordi.length);
   });
-  return {filari: new Float32Array(filari), campiV: new Float32Array(cV), campiI: new Uint32Array(cI), cx, cy, K, RAGGIO, PX, LATO, MAXD, oltre, dist, alberi: new Float32Array(alberi), V: new Float32Array(V), I: new Uint32Array(I), S: new Uint32Array(S), bordi: new Float32Array(bordi), info: new Float32Array(info)};
+  return {nascosti, solchi: new Float32Array(solchi), nVisti: nVisti < 0 ? cI.length : nVisti, campiV: new Float32Array(cV), campiI: new Uint32Array(cI), cx, cy, K, RAGGIO, PX, LATO, MAXD, oltre, dist, alberi: new Float32Array(alberi), V: new Float32Array(V), I: new Uint32Array(I), S: new Uint32Array(S), bordi: new Float32Array(bordi), info: new Float32Array(info)};
 }
 
 let ultimo = 0;
@@ -203,6 +215,6 @@ self.onmessage = async e => {
     while (riquadri.size > 16) riquadri.delete(riquadri.keys().next().value);
     if (n !== ultimo) return;   // nel frattempo ti sei spostato: vale la richiesta nuova
     const d = prepara(cx, cy, K, TT, VV); d.n = n;
-    self.postMessage(d, [d.dist.buffer, d.alberi.buffer, d.V.buffer, d.I.buffer, d.S.buffer, d.bordi.buffer, d.info.buffer, d.campiV.buffer, d.filari.buffer, d.campiI.buffer]);
+    self.postMessage(d, [d.dist.buffer, d.alberi.buffer, d.V.buffer, d.I.buffer, d.S.buffer, d.bordi.buffer, d.info.buffer, d.campiV.buffer, d.solchi.buffer, d.campiI.buffer]);
   } catch (err) { self.postMessage({n, errore: String(err && err.message || err)}); }
 };
