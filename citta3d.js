@@ -143,41 +143,83 @@ function creaCitta3D(app) {
 
   // ───────────── shader ─────────────
   const ALTEZZA = `(${ALT.toFixed(1)} * (min(a.w, 40.) + max(0., a.w - 40.) * .4) + 2.)`;
+  const SCALE = 'vec4(1. / 16., 1. / 16., 1. / 256., 1. / 256.)';   // i vertici arrivano come interi da 16 bit: sedicesimi di metro, 256esimi, normali su 32767
   const VS = COMUNE + `
-  uniform mat4 M; uniform float passo, spigoli; uniform sampler2D stato, basi;
-  layout(location=0) in vec4 a; layout(location=1) in vec4 n;
-  out vec3 P; out vec3 N; out vec2 muro; out float quota, vetro; flat out float chi, base;
+  uniform mat4 M; uniform float passo, spigoli; uniform sampler2D stato, basi, aspetto;
+  layout(location=0) in vec4 a0; layout(location=1) in vec3 n0; layout(location=2) in float casa;
+  out vec3 P; out vec3 N; out vec2 muro; out float quota, vetro; flat out float base; flat out ivec4 tipo;
   void main(){
-    int k = int(n.w + .5); ivec2 t = ivec2(k & ${SMAX - 1}, k / ${SMAX}); vetro = texelFetch(stato, t, 0).r; base = quota0(texelFetch(basi, t, 0).r);
+    vec4 a = a0 * ${SCALE}, n = vec4(n0 * vec3(1. / 32767., 1. / 32767., 1. / 32.), casa); int k = int(n.w + .5); ivec2 t = ivec2(k & ${SMAX - 1}, k / ${SMAX}); vetro = texelFetch(stato, t, 0).r; base = quota0(texelFetch(basi, t, 0).r);
     // qualche decimetro diverso per ogni casa: dove due si sovrappongono alla stessa altezza i tetti facevano righe tremolanti
-    float h = (${ALTEZZA} + fract(n.w * .618) * .6) * bordo(a.xy); quota = h; chi = n.w;
-    N = vec3(n.xy, n.x == 0. && n.y == 0. ? 1. : 0.);
-    P = vec3(a.xy, base + (a.z > .5 ? h : -8. * min(terr.x, 1.)));   // sui pendii i muri scendono un po' sotto terra
+    float h = (${ALTEZZA} + fract(n.w * .618) * .6) * bordo(a.xy); quota = h; tipo = ivec4(texelFetch(aspetto, t, 0) * 255. + .5);
+    N = vec3(n.xy, sqrt(max(0., 1. - dot(n.xy, n.xy)))); if (N.z < .05) N.z = 0.;   // muro, falda o tetto piano
+    P = vec3(a.xy, base + (a.z > .5 ? h + (a.z - 1.) * bordo(a.xy) : -8. * min(terr.x, 1.)));   // sui pendii i muri scendono un po' sotto terra
     muro = vec2(n.z, P.z - base); gl_Position = M * vec4(P, 1.);
     // le facce che non servono in questo giro (di vetro o pieno, o girate dall'altra parte) si scartano qui, prima di colorarle
     if (h < .3 || (spigoli < .5 && ((passo < .5) != (vetro > .985) || (N.z < .5 && dot(N, cam - P) < 0.)))) gl_Position = vec4(2., 2., 2., 1.);
   }`;
   const FS = COMUNE + `
-  uniform vec3 basso, alto, filo, lucido; uniform vec2 io; uniform float forza, notte, spigoli;
-  in vec3 P; in vec3 N; in vec2 muro; in float quota, vetro; flat in float chi, base; out vec4 col;
+  uniform vec3 filo, lucido; uniform vec2 io; uniform float forza, notte, spigoli;
+  in vec3 P; in vec3 N; in vec2 muro; in float quota, vetro; flat in float base; flat in ivec4 tipo; out vec4 col;
   float caso(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+  float fascia(float f, float a, float b, float w){ return smoothstep(a - w, a + w, f) - smoothstep(b - w, b + w, f); }
+  float riquadro(vec2 f, vec4 r, vec2 w){ return fascia(f.x, r.x, r.z, w.x) * fascia(f.y, r.y, r.w, w.y); }
+  // facciata: intonaco, finestre con le persiane, balconi con le tende. n = notte
+  vec3 facciata(int t, vec2 m, vec3 muro0, float n){
+    float r1 = float(tipo.z) / 255., r2 = float(tipo.w) / 255., piani = float(tipo.y), alto1 = quota / piani, largo = t == 3 ? 3.9 : t == 4 ? 9. : 3.5;
+    vec2 q = vec2(m.x / largo, m.y / alto1), i = floor(q), f = fract(q), w = fwidth(q) * .6 + .004; float da = 1. - smoothstep(.22, .6, max(w.x, w.y)), terra = 1. - step(.5, i.y);
+    vec3 c = muro0, vetro0 = n > .5 ? mix(vec3(.13, .14, .20), vec3(1., .80, .47), step(.66, caso(i + floor(r1 * 99.)))) : vec3(.33, .37, .44), chiaro = mix(muro0, vec3(n > .5 ? .48 : .97), .55);
+    vec3 pers = (r2 < .45 ? vec3(.24, .38, .29) : r2 < .75 ? vec3(.42, .28, .20) : vec3(.45, .50, .47)) * (n > .5 ? .5 : 1.);
+    if (m.y > quota - .3 && t != 3) return t == 2 ? chiaro : muro0;
+    if (t == 4) { float s = fascia(m.y / quota, .66, .82, w.y); c = mix(c, vetro0, s * .8 * da); return mix(c, muro0 * .62, riquadro(f, vec4(.2, -.1, .62, .5), w) * step(.5, caso(vec2(i.x, 5.))) * da); }
+    if (t == 0) return mix(c, muro0 * .55, riquadro(f, vec4(.18, -.1, .82, .62), w) * da);
+    if (t == 3) {   // condominio: file di balconi alternate a finestre, solai in vista, tende da sole
+      float col = mod(i.x + floor(r2 * 3.), 3.); vec3 tenda = r1 < .35 ? vec3(.28, .50, .36) : r1 < .7 ? vec3(.86, .56, .28) : vec3(.62, .27, .25); if (n > .5) tenda *= .42;
+      if (terra > .5) c = mix(c * .9, muro0 * .5, riquadro(f, vec4(.16, -.1, .84, .66), w) * da);
+      else if (col < 1.5) {
+        c = mix(c, muro0 * .66, da * .9);   // la rientranza dietro il balcone
+        c = mix(c, vetro0, riquadro(f, vec4(.2, .1, .8, .78), w) * da);
+        float te = step(.52, caso(i + 7.3 + r1)); c = mix(c, tenda * (.9 + .12 * step(.5, fract(m.x * 1.1))), te * fascia(f.y, .60, .94, w.y) * da);
+        c = mix(c, chiaro, fascia(f.y, -.2, .36, w.y) * mix(.6, 1., da));
+      } else { c = mix(c, vetro0, riquadro(f, vec4(.3, .3, .7, .76), w) * da); c = mix(c, pers * 1.2, riquadro(f, vec4(.3, .3 + .46 * (1. - .5 * step(.6, caso(i + 2.1))), .7, .76), w) * da); }
+      c = mix(c, chiaro, fascia(f.y, -.1, .05, w.y) * .8 * da);
+      return c;
+    }
+    // casa singola e centro storico: finestre con le persiane aperte
+    bool centro = t == 2; vec4 fin = centro ? vec4(.36, .24, .64, .76) : vec4(.33, .30, .67, .74); float c1 = caso(vec2(i.x, 3. + r1)), ce = step(centro ? .06 : .22, caso(i + 11.7 + r1));
+    if (terra > .5 && (centro ? c1 < .55 : c1 < .22)) return mix(c, centro ? vec3(.36, .27, .22) * (n > .5 ? .6 : 1.) : pers, riquadro(f, centro ? vec4(.2, -.1, .8, .74) : vec4(.32, -.1, .68, .64), w) * da);   // negozi e portoni
+    c = mix(c, pers, riquadro(f, vec4(fin.x - .17, fin.y, fin.z + .17, fin.w), w) * ce * da);
+    c = mix(c, chiaro, riquadro(f, vec4(fin.x - .03, fin.y - .05, fin.z + .03, fin.w + .04), w) * ce * da);
+    c = mix(c, vetro0, riquadro(f, fin, w) * ce * da);
+    if (centro) c = mix(c, chiaro, fascia(m.y, alto1 - .25, alto1 + .1, fwidth(m.y)) * .7);   // marcapiano
+    return c * mix(.82, 1., smoothstep(.5, .9, m.y));   // zoccolo
+  }
+  vec3 intonaco(int t, float r){
+    if (t == 4) return r < .6 ? vec3(.84, .84, .85) : r < .8 ? vec3(.80, .82, .86) : vec3(.86, .82, .76);
+    if (t == 3) return r < .25 ? vec3(.93, .87, .75) : r < .45 ? vec3(.90, .80, .62) : r < .62 ? vec3(.75, .53, .43) : r < .82 ? vec3(.91, .89, .85) : vec3(.87, .74, .64);
+    if (t == 2) return r < .24 ? vec3(.91, .77, .52) : r < .42 ? vec3(.86, .65, .50) : r < .60 ? vec3(.94, .87, .72) : r < .78 ? vec3(.90, .73, .62) : r < .9 ? vec3(.80, .54, .42) : vec3(.86, .83, .77);
+    return r < .28 ? vec3(.96, .93, .86) : r < .52 ? vec3(.95, .87, .68) : r < .72 ? vec3(.94, .79, .64) : r < .86 ? vec3(.92, .75, .68) : vec3(.90, .82, .58);
+  }
   void main(){
     float pieno = smoothstep(.12, 1., vetro), z = muro.y;
     // dietro c'è una strada o il percorso? Lì la casa si fa trasparente e si vede la mappa vera, già disegnata sotto: niente copie
     // della strada ridisegnate sui muri, che non combaciavano e sembravano deformate
     vec2 g = dietro(P, base); float L = distance(g, P.xy), davanti = (1. - smoothstep(1., 6., min(strade(g), via(g)))) * smoothstep(0., 2., L) * (1. - smoothstep(90., 190., L));
     if (spigoli > .5) { float a = mix(.30, spigoli * (1. - .8 * davanti), pieno) * (1. - smoothstep(350., 900., distance(P.xy, io))); col = vec4(mix(lucido, filo, pieno) * a, a); return; }
-    float tinta = caso(vec2(floor(quota * 13.), 3.));
-    vec3 c = mix(basso, alto, clamp(quota / 70., 0., 1.)) * (.965 + .07 * tinta);
-    c *= N.z > .5 ? 1. : (.60 + .24 * max(0., dot(N.xy, vec2(-.57, -.82)))) * mix(.78, 1., smoothstep(0., 16., z));
-    if (N.z < .5 && pieno > .02) {   // finestre: scure di giorno, alcune accese di notte; da lontano si fondono
-      vec2 q = vec2(muro.x / 4.2, (z - 1.5) / 5.2), f = fract(q), w = fwidth(q);
-      float nitido = 1. - smoothstep(.18, .55, max(w.x, w.y)), v = smoothstep(.24, .24 + w.x + .02, f.x) * (1. - smoothstep(.76 - w.x - .02, .76, f.x)) * smoothstep(.26, .26 + w.y + .02, f.y) * (1. - smoothstep(.78 - w.y - .02, .78, f.y));
-      v *= step(1.5, z) * step(z, quota - 1.5) * pieno * (1. - davanti);   // via le finestre davanti a una strada: si legge meglio
-      // accese o spente secondo la forma della casa, non il suo numero: restano uguali quando si ricaricano i dati
-      float accesa = step(.68, caso(floor(q) + floor(quota * 7.)));
-      if (notte > .5) c = mix(c, mix(c * .72, vec3(1., .80, .47), accesa), v * nitido * .9) + vec3(.09, .065, .03) * (1. - nitido) * .6;
-      else c = mix(c, c * .80 + vec3(.0, .012, .03), v * nitido);
+    int t = tipo.x / 10, tetto = tipo.x - t * 10; float r1 = float(tipo.z) / 255., r2 = float(tipo.w) / 255.; vec3 c, sole = normalize(vec3(-.50, -.72, .62));
+    if (N.z > .5) {
+      if (tetto == 0) {   // coppi: file lungo la falda, da lontano si fondono
+        c = mix(vec3(.70, .45, .36), vec3(.80, .59, .48), r2); if (r1 > .8) c = vec3(.65, .47, .40);
+        float w = fwidth(muro.x / .9), w2 = fwidth(z / .55); c *= 1. - .16 * (1. - smoothstep(.3, .7, w)) * (.5 + .5 * cos(muro.x / .9 * 6.283)) - .07 * (1. - smoothstep(.3, .7, w2)) * step(.75, fract(z / .55));
+      } else if (tetto == 2) { float w = fwidth(P.x / 9.); vec2 g2 = fract(P.xy / vec2(9., 16.)); c = vec3(.76, .77, .80); c = mix(c, vec3(.88, .92, .96), (1. - smoothstep(.1, .3, w)) * fascia(g2.x, .38, .62, w) * fascia(g2.y, .2, .8, w)); }
+      else c = mix(vec3(.70, .68, .67), vec3(.78, .72, .67), r2);   // terrazza
+      c *= .74 + .36 * max(0., dot(N, sole));
+      if (notte > .5) c *= vec3(.43, .44, .55);
+    } else {
+      vec3 m0 = intonaco(t, r1) * (.97 + .06 * r2); if (notte > .5) m0 *= vec3(.42, .43, .54);
+      c = z > quota + .02 ? m0 * .95 : mix(facciata(t, muro, m0, notte), m0, max(davanti, 1. - pieno));   // davanti a una strada niente finestre: si legge meglio
+      if (t == 3 && tetto == 1 && z > quota - 1.1 && z < quota + .02) c = mix(m0, vec3(notte > .5 ? .5 : .97), .4);   // parapetto della terrazza
+      c *= (.70 + .30 * max(0., dot(N.xy, vec2(-.57, -.82)))) * mix(.86, 1., smoothstep(0., 8., z));
     }
     // vetro: una tinta leggera uguale su tutta la casa, niente riflessi né pareti più scure che spezzino quello che c'è dietro
     float a = mix(.13 * forza, mix(1., notte > .5 ? .42 : .38, davanti), pieno); col = vec4(mix(lucido, c, pieno) * a, a);
@@ -198,8 +240,8 @@ function creaCitta3D(app) {
   const FA = `#version 300 es
   precision highp float; in vec4 C; out vec4 col; void main(){ col = C; }`;
   const VO = COMUNE + `
-  uniform vec2 sole; layout(location=0) in vec4 a;
-  void main(){ float z = a.z * ${ALTEZZA} * bordo(a.xy); gl_Position = vec4((a.xy + sole * z - area.xy) * area.zw * 2. - 1., 0., 1.); }`;
+  uniform vec2 sole; layout(location=0) in vec4 a0;
+  void main(){ vec4 a = a0 * ${SCALE}; float z = a.z > .5 ? (${ALTEZZA} + a.z - 1.) * bordo(a.xy) : 0.; gl_Position = vec4((a.xy + sole * z - area.xy) * area.zw * 2. - 1., 0., 1.); }`;
   const FO = `#version 300 es
   precision mediump float; out vec4 col; void main(){ col = vec4(1.); }`;
   const VT = COMUNE + `
@@ -225,16 +267,18 @@ function creaCitta3D(app) {
   };
   const disimballa = () => { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); };
   const cittaPossibile = () => typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
-  // immagini: 0 distanza strade, 1 distanza percorso, 2 vetro, 3 quote, 4 ombre
+  // immagini: 0 distanza strade, 1 distanza percorso, 2 vetro, 3 quote, 4 ombre, 6 tipo e colori delle case
   const VICINI = 800, MAXA = 4000, vicini = new Float32Array(MAXA * 5); let quanti = 0, centro = null;
+  const forma = () => { for (const [i, n, t, da] of [[0, 4, gl.SHORT, 0], [1, 3, gl.SHORT, 8], [2, 1, gl.UNSIGNED_SHORT, 14]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, t, false, 16, da); } };
   function carica() {
     const g = G, buf = (b, t, d) => { gl.bindBuffer(t, b); gl.bufferData(t, d, gl.STATIC_DRAW); };
     gl.bindVertexArray(null);
-    gl.bindVertexArray(g.vc); buf(g.bv, gl.ARRAY_BUFFER, D.V); attr(0, 4, 32, 0); attr(1, 4, 32, 16); buf(g.bi, gl.ELEMENT_ARRAY_BUFFER, D.I);
-    gl.bindVertexArray(g.vs); gl.bindBuffer(gl.ARRAY_BUFFER, g.bv); attr(0, 4, 32, 0); attr(1, 4, 32, 16); buf(g.bs, gl.ELEMENT_ARRAY_BUFFER, D.S);
+    gl.bindVertexArray(g.vc); buf(g.bv, gl.ARRAY_BUFFER, D.V); forma(); buf(g.bi, gl.ELEMENT_ARRAY_BUFFER, D.I);
+    gl.bindVertexArray(g.vs); gl.bindBuffer(gl.ARRAY_BUFFER, g.bv); forma(); buf(g.bs, gl.ELEMENT_ARRAY_BUFFER, D.S);
     gl.bindVertexArray(null);
     g.tex.forEach(t => t && gl.deleteTexture(t)); const N = D.LATO, B = gl.UNSIGNED_BYTE;
     g.tex = [immagine(0, N, N, gl.R8, gl.RED, B, D.dist, gl.LINEAR), immagine(1, N, N, gl.R8, gl.RED, B, D.perc.im, gl.LINEAR), immagine(2, SMAX, SMAX, gl.R8, gl.RED, B, D.stato, gl.NEAREST), immagine(3, SMAX, SMAX, gl.R32F, gl.RED, gl.FLOAT, D.basi, gl.NEAREST), null];
+    g.tex[6] = immagine(6, SMAX, SMAX, gl.RGBA8, gl.RGBA, B, D.aspetto, gl.NEAREST);   // la 5 è di luoghi.js
     D.perc.nuovo = D.nuoveBasi = false; centro = null; conto = -1e9; caricato = D;
   }
   function ombre(U0) {
@@ -318,7 +362,7 @@ function creaCitta3D(app) {
     const cresce = Math.min(1, Math.max(0, (z - 14.05) / .75));
     const usa = ({p, U}, v) => {
       gl.useProgram(p); gl.bindVertexArray(v); gl.uniformMatrix4fv(U.M, false, M); gl.uniform3f(U.cam, ...C); gl.uniform2f(U.io, ...vista); gl.uniform3f(U.terr, ...terr); gl.uniform1f(U.cresce, cresce); gl.uniform1f(U.raggio, D.oltre);
-      gl.uniform4f(U.area, -D.RAGGIO, -D.RAGGIO, 1 / (2 * D.RAGGIO), 1 / (2 * D.RAGGIO)); gl.uniform1i(U.dist, 0); gl.uniform1i(U.rotta, 1); gl.uniform1i(U.stato, 2); gl.uniform1i(U.basi, 3); gl.uniform1i(U.ombre, 4); return U;
+      gl.uniform4f(U.area, -D.RAGGIO, -D.RAGGIO, 1 / (2 * D.RAGGIO), 1 / (2 * D.RAGGIO)); gl.uniform1i(U.dist, 0); gl.uniform1i(U.rotta, 1); gl.uniform1i(U.stato, 2); gl.uniform1i(U.basi, 3); gl.uniform1i(U.ombre, 4); gl.uniform1i(U.aspetto, 6); return U;
     };
     if (!T && !G.tex[4]) ombre(usa);
     gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -332,14 +376,14 @@ function creaCitta3D(app) {
     gl.depthMask(true); luoghi.solidi(usa, sc, io, z);
     U = usa(G.pc, G.vc);
     gl.uniform1f(U.notte, +sc); gl.uniform1f(U.spigoli, 0); gl.uniform1f(U.forza, sc ? 1.15 : 1);
-    const col = sc ? [[.29, .295, .37], [.46, .46, .56], [.72, .73, .86], [.55, .70, .95]] : [[.70, .695, .75], [.84, .83, .88], [1, 1, 1], [.80, .90, 1]];
-    ['basso', 'alto', 'filo', 'lucido'].forEach((k, i) => gl.uniform3f(U[k], ...col[i]));
+    const col = sc ? [[.72, .73, .86], [.55, .70, .95]] : [[1, 1, 1], [.80, .90, 1]];
+    ['filo', 'lucido'].forEach((k, i) => gl.uniform3f(U[k], ...col[i]));
     const dueGiri = f => { gl.colorMask(false, false, false, false); f(); gl.colorMask(true, true, true, true); f(); };   // prima solo la profondità: poi si colora solo la faccia più vicina, e sotto resta la mappa
     gl.uniform1f(U.passo, 0); dueGiri(() => gl.drawElements(gl.TRIANGLES, D.I.length, gl.UNSIGNED_INT, 0));   // case piene
     if (vetri.length) {                                                                         // di vetro: di ognuna solo la faccia più vicina
       gl.uniform1f(U.passo, 1); dueGiri(() => { for (const c of vetri) gl.drawElements(gl.TRIANGLES, c.n, gl.UNSIGNED_INT, c.i0 * 4); });
     }
-    gl.bindVertexArray(G.vs); gl.uniform1f(U.spigoli, sc ? .28 : .5); gl.drawElements(gl.LINES, D.S.length, gl.UNSIGNED_INT, 0);
+    gl.bindVertexArray(G.vs); gl.uniform1f(U.spigoli, sc ? .16 : .32); gl.drawElements(gl.LINES, D.S.length, gl.UNSIGNED_INT, 0);
     gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0);
   }
 

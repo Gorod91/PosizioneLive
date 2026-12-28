@@ -1,7 +1,7 @@
 // Lavora in un worker, così la mappa resta fluida: prende i riquadri della mappa attorno a un punto e prepara la città in 3D
 // (muri e tetti, spigoli, alberi, distanze dalle strade). Il disegno è in citta3d.js.
-/* global earcut, importScripts, luoghiDati */
-importScripts('lib/earcut-2.2.4.min.js', 'campi-riquadri.js', 'luoghi-dati.js');
+/* global earcut, importScripts, luoghiDati, caseItaliane */
+importScripts('lib/earcut-2.2.4.min.js', 'campi-riquadri.js', 'luoghi-dati.js', 'case-italiane.js');
 const RAGGIO = 1500, PX = 2.5, LATO = 2 * RAGGIO / PX, MAXD = 12, MAXPUNTI = 110000, ALB = 2 ** 21.5;   // metri, metri per punto, punti, metri, vertici di pianta, celle degli alberi per giro del mondo
 const N14 = 16384, riquadri = new Map(), versi = new Map(), doppioni = new Set();   // versi: direzione dei solchi, per numero del campo
 let mvtDecode = null;
@@ -33,7 +33,7 @@ async function leggiVisti(k) {
 async function leggi(k, url) {
   const r = await fetch(url.replace('{z}', 14).replace('{x}', k.split('/')[0]).replace('{y}', k.split('/')[1]));
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  const [tx, ty] = k.split('/').map(Number), T = {case: [], strade: [], verde: [], senza: [], campi: [], pieno: [], acqua: [], luoghi: luoghiDati.nuovo()};
+  const [tx, ty] = k.split('/').map(Number), T = {case: [], strade: [], verde: [], senza: [], campi: [], pieno: [], acqua: [], industria: [], luoghi: luoghiDati.nuovo()};
   for (const L of mvtDecode(await r.arrayBuffer())) {
     if (!/^(building|transportation|landcover|landuse|park|water|poi|aeroway)$/.test(L.name)) continue;
     const m = l => l.map(p => [(tx + p[0] / L.extent) / N14, (ty + p[1] / L.extent) / N14]);
@@ -48,6 +48,7 @@ async function leggi(k, url) {
         continue;
       }
       if (f.type !== 3) continue;
+      if (L.name === 'landuse' && c === 'industrial') T.industria.push(f.lines.map(m));
       if (L.name === 'water' && c !== 'swimming_pool') T.acqua.push(f.lines.map(m));
       if (L.name === 'landcover' ? /farmland|wood|wetland|grass/.test(c) : L.name === 'landuse' ? /residential|industrial|commercial|retail|cemetery|school|hospital|railway|quarry|stadium|pitch/.test(c) : L.name !== 'park') T.pieno.push(f.lines.map(m));
       const v = L.name === 'park' ? 2 : L.name === 'landcover' ? (c === 'wood' ? 3 : c === 'grass' ? (/park|garden/.test(f.props.subclass) ? 2 : 1) : 0) : 0;
@@ -58,10 +59,15 @@ async function leggi(k, url) {
       else if (L.name === 'water' || (L.name === 'landuse' && /pitch|playground|track|stadium|cemetery|quarry/.test(c))) T.senza.push(f.lines.map(m));
       else if (L.name === 'building' && !f.props.hide_3d) {   // case unite per altezza nello stesso oggetto: si separano per contorno esterno
         let cur = null;
-        for (const l of f.lines) { const g = l.slice(0, -1); if (g.length < 3) continue; if (area(g) > 0) { cur = {h: f.props.render_height || 6, r: [m(g)]}; T.case.push(cur); } else if (cur) cur.r.push(m(g)); }
+        for (const l of f.lines) { const g = l.slice(0, -1); if (g.length < 3) continue; if (area(g) > 0) { 
+          // vicino al confine la stessa casa sta in due riquadri: la tiene quello che ne contiene il centro, se nessuno l'ha tagliata
+          let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of g) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+          const E = L.extent, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, fuori = mx < 0 || my < 0 || mx >= E || my >= E, M = E / 64; if (fuori && x0 > -M && y0 > -M && x1 < E + M && y1 < E + M) { cur = null; continue; }
+          cur = {h: f.props.render_height || 5, r: [m(g)]}; T.case.push(cur); } else if (cur) cur.r.push(m(g)); }
       }
     }
   }
+  caseItaliane.classifica(T.case, T.industria, tx, ty, N14);
   return T;
 }
 
@@ -188,31 +194,62 @@ function prepara(cx, cy, K, TT, VV) {
   CC.sort((a, b) => a[0] - b[0]);
   let punti = 0, fin = CC.length; for (let i = 0; i < CC.length; i++) { for (const q of CC[i][1].r) punti += q.length; if (punti > MAXPUNTI || i >= 65000) { fin = i; break; } }
   const oltre = fin < CC.length ? CC[fin][0] : RAGGIO; CC = CC.slice(0, fin);
-  // per vertice: x, y, 0 base / 1 tetto, altezza vera, normale x, y (0,0 = tetto), metri lungo il muro, numero della casa
-  const V = [], I = [], S = [], bordi = [], info = [];
-  CC.forEach(([, c], id) => {
-    const piatti = [], buchi = [], b0 = V.length / 8, i0 = I.length, q0 = bordi.length; let sx = 0, sy = 0;
-    const R = c.r.map(q => q.map(p => [X(p), Y(p)]));
-    for (const q of R) { if (piatti.length) buchi.push(piatti.length / 2); for (const p of q) { piatti.push(p[0], p[1]); V.push(p[0], p[1], 1, c.h, 0, 0, 0, id); } }
-    for (const i of earcut(piatti, buchi)) I.push(b0 + i);
+  // tutto in numeri da 16 bit, metà memoria: vedi SCALE in citta3d.js per le unità
+  // per vertice: x, y, 0 base / 1 cima del muro / 1 + metri sopra la cima, altezza, normale x, y (lunga 1 = muro, 0 = tetto piano, in mezzo = falda), metri lungo il lato, numero della casa
+  const V = [], I = [], S = [], bordi = [], info = [], aspetto = new Uint8Array(256 * 256 * 4), CI = caseItaliane;
+  CC.forEach(([dal, c], id) => {
+    const i0 = I.length, q0 = bordi.length, h = (c.alta - 2) / 2, t = c.tipo; let sx = 0, sy = 0;   // h: l'altezza che gli shader raddoppiano
+    const R = c.r.map(q => q.map(p => [X(p), Y(p)])), v = (x, y, z, nx, ny, u) => { V.push(x * 16, y * 16, z * 256, h * 256, nx * 32767, ny * 32767, Math.min(u, 1000) * 32, id); return V.length / 8 - 1; };
+    const mx = X([c.cx, 0]), my = Y([0, c.cy]); aspetto.set([t * 10 + c.tetto, c.piani, c.tinta, c.persiane], id * 4);
+    const piano = (rs, z) => { const piatti = [], buchi = [], b = V.length / 8; for (const q of rs) { if (piatti.length) buchi.push(piatti.length / 2); for (const p of q) { piatti.push(p[0], p[1]); v(p[0], p[1], 1 + z, 0, 0, 0); } } for (const i of earcut(piatti, buchi)) I.push(b + i); };
+    const falda = (a, b, p, q, za, zp) => {   // a-b in basso, p-q in alto
+      const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); if (l < .05) return; const ex = dx / l, ey = dy / l, largo = Math.max(.05, (p[0] - a[0]) * ey - (p[1] - a[1]) * ex), s = (zp - za) / Math.hypot(largo, zp - za);
+      const n = [a, b, p, q].map((k, i) => v(k[0], k[1], 1 + (i < 2 ? za : zp), -ey * s, ex * s, (k[0] - mx) * ex + (k[1] - my) * ey)); I.push(n[0], n[1], n[2], n[1], n[3], n[2]);
+    };
+    const scatola = (x, y, a, b, cs, sn, z0, z1) => {   // camino, vano scale
+      const P = [[-a, -b], [-a, b], [a, b], [a, -b]].map(([p, q]) => [x + p * cs - q * sn, y + p * sn + q * cs]);
+      P.forEach((p, i) => { const q = P[(i + 1) % 4], l = Math.hypot(q[0] - p[0], q[1] - p[1]), nx = -(q[1] - p[1]) / l, ny = (q[0] - p[0]) / l, n = [v(...p, 1 + z0, nx, ny, 0), v(...q, 1 + z0, nx, ny, l), v(...p, 1 + z1, nx, ny, 0), v(...q, 1 + z1, nx, ny, l)]; I.push(n[0], n[1], n[2], n[1], n[3], n[2]); });
+      piano([P], z1);
+    };
+    // il lato più lungo dà la direzione a camini, vani scale e colmo
+    const Q = CI.pulisci(R[0]); let cs = 1, sn = 0, lungo = 0; Q.forEach((p, i) => { const q = Q[(i + 1) % Q.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > lungo) { lungo = l; cs = (q[0] - p[0]) / l; sn = (q[1] - p[1]) / l; } });
+    let falde = false; const dentro = CI.dentro(R, mx, my);
+    if (c.tetto === CI.COPPI) {
+      const pend = t === CI.VILLA ? .5 : t === CI.BOX ? .4 : t === CI.CENTRO ? .42 : .34, gr = t === CI.VILLA ? .8 : t === CI.BOX ? .3 : t === CI.CENTRO ? .45 : .7;
+      const lat = Q.map((p, i) => Math.hypot(Q[(i + 1) % Q.length][0] - p[0], Q[(i + 1) % Q.length][1] - p[1]));
+      if (R.length === 1 && Q.length === 4 && t !== CI.CONDOMINIO && c.persiane % 5 < 3 && Math.abs(lat[0] - lat[2]) < 1.5 && Math.abs(lat[1] - lat[3]) < 1.5) {   // a capanna: due falde e due timpani
+        const k = lat[0] + lat[2] > lat[1] + lat[3] ? 0 : 1, [A, B, C, E] = [0, 1, 2, 3].map(i => Q[(i + k) % 4]), m = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], M1 = m(B, C), M2 = m(E, A), z = lat[1 - k] / 2 * pend;
+        const ax = (M1[0] - M2[0]) / lat[k], ay = (M1[1] - M2[1]) / lat[k], g = gr * .6, f = 1 + 2 * gr / lat[1 - k], sp = (p, m, d) => [m[0] + (p[0] - m[0]) * f + ax * d, m[1] + (p[1] - m[1]) * f + ay * d], co = (m, d) => [m[0] + ax * d, m[1] + ay * d];
+        falda(sp(A, M2, -g), sp(B, M1, g), co(M2, -g), co(M1, g), -gr * pend, z); falda(sp(C, M1, g), sp(E, M2, -g), co(M1, g), co(M2, -g), -gr * pend, z);
+        for (const [p, q, m, d] of [[B, C, M1, 1], [E, A, M2, -1]]) I.push(v(...p, 1, ax * d, ay * d, 0), v(...q, 1, ax * d, ay * d, lat[1 - k]), v(...m, 1 + z, ax * d, ay * d, lat[1 - k] / 2));
+        falde = true;
+      } else falde = CI.falde(R, pend, gr, falda, piano);
+      if (falde && dal < 600 && dentro && t !== CI.BOX) { const n = t === CI.VILLA ? 1 : c.m2 > 250 ? 2 : 1; for (let i = 0; i < n; i++) { const o = (i ? -1 : 1) * Math.min(lungo * .24, 7), x = mx + cs * o, y = my + sn * o; if (CI.dentro(R, x, y)) scatola(x, y, .55, .4, cs, sn, 0, pend * Math.min(5, c.m2 / lungo / 2) + 1.5); } }
+    }
+    if (!falde) {
+      if (c.tetto === CI.COPPI) aspetto[id * 4] = t * 10 + CI.PIANO;
+      piano(R, 0);
+      if (t === CI.CONDOMINIO && dentro && c.m2 > 150) { const o = lungo > 34 ? lungo * .25 : 0; for (const k of o ? [-1, 1] : [0]) { const x = mx + cs * o * k, y = my + sn * o * k; if (CI.dentro(R, x, y)) scatola(x, y, 3, 2.2, cs, sn, 0, 3.6); } }   // vano scale e ascensore
+    }
     R.forEach((q, k) => {
       let u = 0;
       q.forEach(([ax, ay], i) => {
         const [bx, by] = q[(i + 1) % q.length], [px, py] = q[(i + q.length - 1) % q.length], l = Math.hypot(bx - ax, by - ay);
         if (!k) { sx += ax; sy += ay; bordi.push(ax, ay); for (let s = 12; s < l - 4; s += 12) bordi.push(ax + (bx - ax) * s / l, ay + (by - ay) * s / l); }
         if (l < .05) return;
+        const cl = Math.hypot(ax - px, ay - py) || 1, gira = ((ax - px) * (bx - ax) + (ay - py) * (by - ay)) / cl / l < .9; if (gira) u = 0;   // le finestre ripartono da ogni spigolo
         const nx = -(by - ay) / l, ny = (bx - ax) / l, b = V.length / 8;   // verso l'esterno (i contorni girano in senso orario)
-        V.push(ax, ay, 0, c.h, nx, ny, u, id, bx, by, 0, c.h, nx, ny, u + l, id, ax, ay, 1, c.h, nx, ny, u, id, bx, by, 1, c.h, nx, ny, u + l, id); u += l;
-        I.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); S.push(b + 2, b + 3);
-        const cl = Math.hypot(ax - px, ay - py) || 1; if (((ax - px) * (bx - ax) + (ay - py) * (by - ay)) / cl / l < .9) S.push(b, b + 2);   // spigolo verticale solo dove il muro gira davvero
+        v(ax, ay, 0, nx, ny, u); v(bx, by, 0, nx, ny, u + l); v(ax, ay, 1, nx, ny, u); v(bx, by, 1, nx, ny, u + l); u += l;
+        I.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); if (!falde) S.push(b + 2, b + 3);
+        if (gira) S.push(b, b + 2);   // spigolo verticale solo dove il muro gira davvero
       });
     });
     const n = R[0].length, x = sx / n, y = sy / n; let raggio = 0;
     for (let i = q0; i < bordi.length; i += 2) raggio = Math.max(raggio, Math.hypot(bordi[i] - x, bordi[i + 1] - y));
-    info.push(x, y, c.h, raggio, i0, I.length - i0, q0, bordi.length);
+    info.push(x, y, h, raggio, i0, I.length - i0, q0, bordi.length);
   });
   delete luoghi.via;
-  return {luoghi, nascosti, solchi: new Float32Array(solchi), nVisti: nVisti < 0 ? cI.length : nVisti, campiV: new Float32Array(cV), campiI: new Uint32Array(cI), cx, cy, K, RAGGIO, PX, LATO, MAXD, oltre, dist, alberi: new Float32Array(alberi), V: new Float32Array(V), I: new Uint32Array(I), S: new Uint32Array(S), bordi: new Float32Array(bordi), info: new Float32Array(info)};
+  return {aspetto, luoghi, nascosti, solchi: new Float32Array(solchi), nVisti: nVisti < 0 ? cI.length : nVisti, campiV: new Float32Array(cV), campiI: new Uint32Array(cI), cx, cy, K, RAGGIO, PX, LATO, MAXD, oltre, dist, alberi: new Float32Array(alberi), V: Int16Array.from(V, Math.round), I: new Uint32Array(I), S: new Uint32Array(S), bordi: new Float32Array(bordi), info: new Float32Array(info)};
 }
 
 let ultimo = 0;
@@ -231,6 +268,6 @@ self.onmessage = async e => {
     while (riquadri.size > 16) riquadri.delete(riquadri.keys().next().value);
     if (n !== ultimo) return;   // nel frattempo ti sei spostato: vale la richiesta nuova
     const d = prepara(cx, cy, K, TT, VV); d.n = n;
-    self.postMessage(d, [d.dist.buffer, d.alberi.buffer, d.V.buffer, d.I.buffer, d.S.buffer, d.bordi.buffer, d.info.buffer, d.campiV.buffer, d.solchi.buffer, d.campiI.buffer, d.luoghi.V.buffer, d.luoghi.I.buffer, ...d.luoghi.M.map(a => a.buffer)]);
+    self.postMessage(d, [d.aspetto.buffer, d.dist.buffer, d.alberi.buffer, d.V.buffer, d.I.buffer, d.S.buffer, d.bordi.buffer, d.info.buffer, d.campiV.buffer, d.solchi.buffer, d.campiI.buffer, d.luoghi.V.buffer, d.luoghi.I.buffer, ...d.luoghi.M.map(a => a.buffer)]);
   } catch (err) { self.postMessage({n, errore: String(err && err.message || err)}); }
 };
