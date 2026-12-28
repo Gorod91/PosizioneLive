@@ -33,6 +33,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb400;outline-offse
 .me svg{width:100%;height:100%;filter:drop-shadow(0 2px 7px rgba(0,0,0,.45))}
 .me.still .arrow{display:none}.me:not(.still) .dot{display:none}
 .me.auto{width:320px;height:320px;display:grid;place-items:center}.me.auto svg{display:none}.me canvas{display:none;width:100%;height:100%}.me.auto canvas{display:block}
+#strisce{position:absolute;inset:0;pointer-events:none}
 #fiamme{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none}
 
 /* ---- pannelli: verticale ---- */
@@ -6181,7 +6182,7 @@ const auto3d = (() => {
   let k = 1, PXM = 22;          // grandezza di adesso e pixel per metro dell'auto
   let tipo = store.get('auto', 'golf') === 'juke' ? 'juke' : 'golf';      // l'auto scelta nelle Impostazioni
   let car = null, mod = null, prove = 0, hist = [], acc = 0, accT = 0, frena = false, spinge = false, sens = false, cambio = 0, freccia = 0;
-  let cv = null, cx = null, fuoco = [], resto = 0;
+  let cv = null, cx = null, fuoco = [], resto = 0, strisce = null;
   function monta() {
     const el = marker.getElement();
     car = mod.creaAuto(tipo); el.append(car.canvas);
@@ -6236,7 +6237,7 @@ const auto3d = (() => {
   function fiamme(dt) {
     if (spinge) for (resto += dt * 60; resto > 1; resto--) {
       const [x, y] = schermo(-2.2 - Math.random() * .3, (Math.random() < .5 ? -1 : 1) * .6 + (Math.random() - .5) * .2), q = rilievi.aTerra(x, y);
-      const t = Math.random() < .3 ? 1.6 + Math.random() * .8 : .5 + Math.random() * .5;   // qualcuna resta accesa sulla strada
+      const t = .5 + Math.random() * .5;      // sulla strada restano accese le strisciate (strisce.js)
       fuoco.push({q, t, max: t, r: (7 + Math.random() * 7) * k});
     }
     if (!fuoco.length) { if (cv && cv.style.display !== 'none') cv.style.display = 'none'; return; }
@@ -6254,13 +6255,22 @@ const auto3d = (() => {
     }
     cx.globalAlpha = 1; fuoco = fuoco.filter(f => f.t > 0);
   }
+  // strisciate dei pneumatici incendiate: partono con le fiamme, restano sull'asfalto e si spengono
+  function strisciate(dt) {
+    if (strisce) strisce.passo({map, attiva: spinge, centro: [shown[1], shown[0]], su: autoSu, dir: shownHdg, pxm: PXM, notte: isDark(), dt, aTerra: rilievi.aTerra});
+  }
   return {
     get on() { return !!car; },
-    get stato() { return {pronta: !!car, k, frena, spinge, acc, sens, freccia}; },
+    get stato() { return {pronta: !!car, k, strisce: strisce ? strisce.punti : -1, frena, spinge, acc, sens, freccia}; },
     get tipo() { return tipo; },
     scegli(t) { if (t === tipo) return; tipo = t; store.set('auto', t); if (car) smonta(); if (mod) riprova(); },
     // se il file non arriva (rete assente all'apertura) si riprova: prima di allora c'è la freccia
     avvia() {
+      if (!strisce) import('./strisce.js').then(m => {
+        if (strisce) return;
+        const sotto = document.createElement('div'); sotto.id = 'strisce'; marker.getElement().before(sotto); strisce = m.creaStrisce(sotto);
+        if (cv) cv.before(sotto);         // sotto le fiamme degli scarichi
+      }).catch(e => console.warn('strisciate non disponibili', e));
       import('./auto3d.js' + (prove ? '?r=' + prove : '')).then(m => { mod = m; riprova(); })
         .catch(e => { console.warn('auto 3D non disponibile, per ora resta la freccia', e); if (++prove < 20) setTimeout(auto3d.avvia, Math.min(60000, 3000 * prove)); });
     },
@@ -6287,7 +6297,7 @@ const auto3d = (() => {
       const inclina = Math.max(0, map.getPitch() - rilievi.pendenza(shown, shownHdg, dt) * Math.cos(giro * D2R));
       k = autoGrande(map.getZoom()); PXM = 22 * k; car.misura(k);
       car.disegna({giro, inclina, notte: isDark(), frena, spinge, freccia: freccia = frecciaOra(now), v: fix.speed || 0, dt});
-      fiamme(dt);
+      strisciate(dt); fiamme(dt);
     },
   };
 })();
