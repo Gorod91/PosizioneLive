@@ -211,7 +211,7 @@ function creaPonti3D(app) {
       const hd = Math.atan2((b[1] - a[1]) * Math.cos(a[0] * D2R), b[0] - a[0]) / D2R, n = Math.max(1, Math.ceil(L / 6));
       for (let j = 0; j < n; j++) {
         const t = j / n, s = P.cum[i] + L * t, q = sopra(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, hd, h);
-        h = q == null ? 0 : q; campioni.push({s, h, hx: Math.sin(hd * D2R), hy: -Math.cos(hd * D2R), la: a[0] + (b[0] - a[0]) * t, lo: a[1] + (b[1] - a[1]) * t, c: P.cls[i] === 'h' ? 2 : P.cls[i] === 's' ? 1 : 0});
+        h = q == null ? 0 : q; campioni.push({s, h, hx: Math.sin(hd * D2R), hy: -Math.cos(hd * D2R), la: a[0] + (b[0] - a[0]) * t, lo: a[1] + (b[1] - a[1]) * t, c: app.livello(P.cls[i])});
         if (h > .8) { if (!on) alti.push(on = [s, s]); on[1] = s; } else if (on) { on[1] = s; on = null; }
       }
     }
@@ -236,11 +236,12 @@ function creaPonti3D(app) {
       vec4 u=M*vec4(xy,zm+(d.z<.5?3.:d.z<4.5?0.:d.z<5.5?5.5:7.)*UM,1.); if(u.w>0.&&gl_Position.w>0.) gl_Position.z=u.z/u.w*gl_Position.w;
       v=vec4(d.y,d.z,d.w,rc); w=vec2(hw,wc.y); q=n.xy; cl=d.x; }`;
   const FS = `precision highp float;varying vec4 v;varying vec2 w;varying vec2 q;varying float cl;
-    varying vec3 co;uniform vec3 CB,CM,J1,J2;uniform vec3 RW;uniform float SN,NAV;
+    varying vec3 co;uniform vec3 CB,CM,JC[5],VC[5];uniform vec3 RW;uniform float SN,NAV;
+    vec3 liv(vec3 t[5]){ vec3 c=t[0]; for(int i=1;i<5;i++) if(v.w>float(i)+.5) c=t[i]; return c; }   // livello di traffico 1…5 → colore
     void main(){ vec3 c; float a=abs(v.x)*w.x;
       if(v.y<.5) c=cl>6.5&&cl<7.5?co*.62:CB;
-      else if(v.y>6.5) c=v.w>1.5?J2:J1;
-      else if(v.y>5.5){ if(NAV<.5||v.z<SN) discard; c=a<RW.z&&v.w>.5?(v.w>1.5?vec3(.90,.15,.12):vec3(1.,.584,0.)):a<RW.y?vec3(.184,.49,1.):vec3(.024,.25,.72); }
+      else if(v.y>6.5) c=liv(JC);
+      else if(v.y>5.5){ if(NAV<.5||v.z<SN) discard; c=a<RW.z&&v.w>.5?liv(VC):a<RW.y?vec3(.184,.49,1.):vec3(.024,.25,.72); }
       else if(v.y>4.5) c=co;
       else { float l=.82+.18*abs(q.x*.8+q.y*.6); c=CM*l; if(v.y<1.7) c*=1.06; }
       gl_FragColor=vec4(c,1.); }`;
@@ -253,7 +254,7 @@ function creaPonti3D(app) {
     const P = gl.createProgram(); gl.attachShader(P, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(P, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(P);
     const r = {P, a: {}, u: {}, buf: gl.createBuffer()}; for (const x of at) r.a[x] = gl.getAttribLocation(P, x); for (const x of un) r.u[x] = gl.getUniformLocation(P, x); return r;
   }
-  let code = {dati: null, seg: []};       // tratti in coda [lon, lat, lon, lat, 1 rallentata | 2 ferma]
+  let code = {dati: null, seg: []};       // tratti in coda [lon, lat, lon, lat, livello da 1, dal più leggero]
   let maglia = null, magliaVer = 0, attivi = false, coperti = false;    // maglia: vertici pronti, origine
   const kZoom = () => smooth((map.getZoom() - Z_ON) / (Z_PIENO - Z_ON));
   function costruisciMaglia(P) {
@@ -328,7 +329,7 @@ function creaPonti3D(app) {
   const prepara2 = gl => { pr2 = programma(gl, VS2, FS2, ['p', 'n'], ['M', 'WD', 'UM', 'SU', 'CO']); };
   let pr = null, bufVer = -1, ultima = null, frec = null;
   const ponti3d = {id: 'ponti3d', type: 'custom', renderingMode: '3d',
-    onAdd(m, gl) { pr = programma(gl, VS, FS, ['p', 'n', 'd', 'rc'], ['M', 'W', 'K', 'EX', 'UM', 'EC', 'RW', 'JW', 'C', 'CB', 'CM', 'J1', 'J2', 'SN', 'NAV']); bufVer = -1; if (!pr2) prepara2(gl); },
+    onAdd(m, gl) { pr = programma(gl, VS, FS, ['p', 'n', 'd', 'rc'], ['M', 'W', 'K', 'EX', 'UM', 'EC', 'RW', 'JW', 'C', 'CB', 'CM', 'JC', 'VC', 'SN', 'NAV']); bufVer = -1; if (!pr2) prepara2(gl); },
     render(gl, matrix) {
       ultima = {m: Array.from(matrix)};
       if (!attivi || !maglia || !maglia.n) return;
@@ -338,7 +339,7 @@ function creaPonti3D(app) {
       for (const [k, n, off] of [['p', 4, 0], ['n', 4, 16], ['d', 4, 32], ['rc', 1, 48]]) { gl.enableVertexAttribArray(pr.a[k]); gl.vertexAttribPointer(pr.a[k], n, gl.FLOAT, false, 52, off); }
       gl.uniformMatrix4fv(pr.u.M, false, spostata(matrix, o)); gl.uniform4fv(pr.u.W, new Float32Array(st.flatMap(s => [s.bordo / 2 * px, s.dentro / 2 * px, 0, 0]))); gl.uniform3fv(pr.u.C, new Float32Array(st.flatMap(s => s.colore)));
       gl.uniform1f(pr.u.K, kZoom()); gl.uniform1f(pr.u.EX, esag()); gl.uniform1f(pr.u.UM, um); gl.uniform1f(pr.u.EC, map.terrain ? map.transform.elevation : 0);
-      gl.uniform3f(pr.u.RW, ...app.larghezzaPercorso().map(w => w / 2 * px)); const J = app.stileCode(z); gl.uniform2f(pr.u.JW, J.w / 2 * px, 0); gl.uniform3f(pr.u.J1, ...hex(J.colori[0])); gl.uniform3f(pr.u.J2, ...hex(J.colori[1])); gl.uniform1f(pr.u.SN, app.sAdesso()); gl.uniform1f(pr.u.NAV, altiDi && app.percorso() && app.percorso().pts === altiDi ? 1 : 0);
+      gl.uniform3f(pr.u.RW, ...app.larghezzaPercorso().map(w => w / 2 * px)); const J = app.stileCode(z); gl.uniform2f(pr.u.JW, J.w / 2 * px, 0); const cinque = l => new Float32Array([0, 1, 2, 3, 4].flatMap(i => [...hex(l[Math.min(i, l.length - 1)])])); gl.uniform3fv(pr.u.JC, cinque(J.colori)); gl.uniform3fv(pr.u.VC, cinque(app.coloriPercorso())); gl.uniform1f(pr.u.SN, app.sAdesso()); gl.uniform1f(pr.u.NAV, altiDi && app.percorso() && app.percorso().pts === altiDi ? 1 : 0);
       const d = app.scuro(); gl.uniform3fv(pr.u.CB, d ? [.08, .09, .11] : [.1, .12, .14]); gl.uniform3fv(pr.u.CM, d ? [.33, .36, .41] : [.60, .59, .57]);
       gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
       // senza rilievi le case sono in 3D: non devono coprire il ponte e il percorso che ci passa, come non coprono quello a terra
