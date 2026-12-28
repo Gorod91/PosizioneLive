@@ -6,7 +6,7 @@
 function creaPonti3D(app) {
   const HP = 13, RAMPA = 120, Z_ON = 14.8, Z_PIENO = 15.4;   // altezza di un cavalcavia (m, più del vero perché si veda), lunghezza rampe (m), zoom in cui compaiono
   const D2R = Math.PI / 180, EXT = 4096, N14 = 16384 * EXT;
-  let map = null, pontiOn = true, demVer = 0;
+  let map = null, pontiOn = true, sospesi = false, demVer = 0;
 
   const esag = () => map && map.terrain ? map.terrain.exaggeration : 0;
   function quotaVera(lon, lat) {    // metri sul mare, non esagerati (0 senza terreno)
@@ -402,7 +402,7 @@ function creaPonti3D(app) {
   }
   let firma = null, firmaRete = '';
   function aggiornaPonti() {
-    const vuole = pontiOn && app.inclinata() && map.getZoom() > Z_ON && !!map.getSource('openmaptiles');
+    const vuole = pontiOn && !sospesi && app.inclinata() && map.getZoom() > Z_ON && !!map.getSource('openmaptiles');
     let pronti = false;
     if (vuole) {
       const c = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter()), x = Math.floor(c.x * 16384), y = Math.floor(c.y * 16384), ks = [];
@@ -439,6 +439,7 @@ function creaPonti3D(app) {
       api.tic();
     },
     tic() { if (!map || !map.getLayer('ponti3d')) return; try { aggiornaPonti(); nascondiFreccia(); } catch (e) { console.warn('ponti 3D', e); } },
+    sospendi(v) { sospesi = v; if (map) api.tic(); },   // la guida con le corsie disegna le strade tutte a terra
     get on() { return pontiOn; }, set on(v) { pontiOn = v; api.tic(); }, get accesi() { return attivi; },
     // metri sopra il terreno disegnato, se il punto è su un ponte percorso in quella direzione (0 altrove)
     su(lon, lat, hdg) { return attivi ? (sopra(lat, lon, hdg) || 0) * kZoom() : 0; },
