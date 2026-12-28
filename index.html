@@ -907,6 +907,8 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
       <div class="grp">
         <h3>Aspetto</h3>
         <div class="card">
+          <div class="row tit"><span class="t"><b>Stile</b><small>In 3D case alte, alberi e ombre</small></span></div>
+          <div id="stileseg" class="seg"><button data-s="3d">3D</button><button data-s="classico">Classico</button></div>
           <div class="row tit"><span class="t"><b>Tema</b></span></div>
           <div id="themeseg"><button data-theme="auto">Automatico</button><button data-theme="light">Chiaro</button><button data-theme="dark">Scuro</button></div>
           <div class="row tit"><span class="t"><b>La tua auto</b><small>In 3D sulla mappa, al posto della freccia</small></span></div>
@@ -999,6 +1001,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="suoni.js"></script>
 <script src="ponti3d.js"></script>
+<script src="citta3d.js"></script>
 <script src="voce.js"></script>
 <script>
 {
@@ -1429,6 +1432,9 @@ function trafficTiles(kind = 'relative') { return [`https://api.tomtom.com/traff
 // verde riempiva la mappa e il percorso rallentato, arancione, si confondeva con le strade vicine). Arancione e rosso
 // restano solo per il traffico: riga sottile e spenta sulle altre strade, viva e bordata di blu sul percorso.
 const ROAD_GRAY = {light: ['#ffffff', '#f3f0ea', '#d9d4ca'], dark: ['#e3e8ee', '#98a1ad', '#4d5560']};   // veloce, principale, locale
+// stile della mappa: '3d' (città in 3D, citta3d.js) o 'classico'
+let stileMappa = store.get('stile', '3d') === 'classico' ? 'classico' : '3d';
+const roadGray = () => (stileMappa === '3d' ? citta3d.GRIGI : ROAD_GRAY)[styleNow === 'dark' ? 'dark' : 'light'];
 const FAST_KMH = 62, MAIN_KMH = 43;   // velocità stimate (wayKmh) da cui una strada è veloce o principale
 const JAM_COL = {light: ['#d98f45', '#c2483f'], dark: ['#c07a3a', '#b8483f']};   // rallentata, in coda
 const JAM_SLOW = .7, JAM_STOP = .35;   // velocità attuale / stima, stesse soglie del percorso
@@ -1628,6 +1634,7 @@ function initMap() {
         else if (sl === 'transportation' && L.type === 'line' && /minor|service|street|track|path/.test(L.id) && !/casing|rail|path|track/.test(L.id)) set(L.id, 'line-color', '#ffffff');
       }
     } catch (_) {}
+    if (stileMappa === '3d') try { citta3d.colori(map, dark); } catch (e) { console.warn('stile 3D', e); }
     try { privateRoads(); } catch (_) {}
     try { streetNames(); } catch (_) {}
     map.addSource('acc', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
@@ -1715,6 +1722,7 @@ function initMap() {
     if (stops.length) drawStops();
     if (fix) map.getSource('acc').setData(circle(fix.p, fix.acc));
     ponti3d.stile(map);
+    citta3d.stile(map, stileMappa === '3d');
   });
   map.on('error', e => {
     if (e?.error?.status === 403 || e?.error?.status === 401) toast('Chiave TomTom non valida');
@@ -2516,7 +2524,7 @@ const baseRoadColor = new Map();   // colori originali delle strade dello stile,
 const HW_CLS = h => /_link$/.test(h) ? 'link' : /^(motorway|trunk|primary|secondary|tertiary|service)$/.test(h) ? h : 'minor';
 // strade dello stile (riempimento, non bordi): colore per classe se i colori per velocità sono accesi
 function applySpeedBase() {
-  const [fast, main, local] = ROAD_GRAY[styleNow === 'dark' ? 'dark' : 'light'];
+  const [fast, main, local] = roadGray();
   const col = ['case', ['==', ['get', 'ramp'], 1], main, ['match', ['get', 'class'], ['motorway', 'trunk'], fast, ['primary', 'secondary'], main, local]];
   for (const L of map.getStyle().layers) {
     if (!ROAD_FILL(L)) continue;
@@ -2530,7 +2538,7 @@ function addSpeedLayer() {
   // di scritte in assoluto: nello stile scuro è il nome dei laghi, sotto le strade, e il traffico restava coperto.
   const ls = map.getStyle().layers, after = f => { const i = ls.findLastIndex(f); return (ls.slice(i + 1).find(L => L.type === 'symbol') || {}).id || 'route-casing'; };
   speedBefore = after(L => ROAD_FILL(L) && !/^bridge/.test(L.id));
-  const mode = styleNow === 'dark' ? 'dark' : 'light', [fast, main, local] = ROAD_GRAY[mode], jam = JAM_COL[mode];
+  const mode = styleNow === 'dark' ? 'dark' : 'light', [fast, main, local] = roadGray(), jam = JAM_COL[mode];
   baseRoadColor.clear(); applySpeedBase();
   map.addSource('speed', {type: 'geojson', data: speedGeo(), tolerance: .5});
   map.addLayer({id: 'speed', type: 'line', source: 'speed', layout: {'line-join': 'round', 'line-cap': 'round'},
@@ -6266,7 +6274,7 @@ const ponti3d = creaPonti3D({
     if (c === 'rail') return {bordo: Math.max(2.5, 6 * 2 ** (z - 17)), dentro: Math.max(1.5, 4.5 * 2 ** (z - 17)), colore: dk ? [.24, .25, .28] : [.62, .61, .60]};
     const [wc, g] = PONTE_CLS[c], id = ROAD_W_LAYERS[wc].find(i => map.getLayer(i)), w = id && evalZoomW(map.getPaintProperty(id, 'line-width'), z) || 6;
     const cid = id && [id + '_casing', id.replace('_inner', '_casing')].find(i => i !== id && map.getLayer(i)), b = cid && evalZoomW(map.getPaintProperty(cid, 'line-width'), z);
-    const col = c === 'privata' ? PRIV_COL[dk ? 'dark' : 'light'].road : speedOn ? ROAD_GRAY[dk ? 'dark' : 'light'][g] : coloreBase(id);
+    const col = c === 'privata' ? PRIV_COL[dk ? 'dark' : 'light'].road : speedOn ? roadGray()[g] : coloreBase(id);
     return {dentro: w, bordo: Math.max(w + 1.5, b || w + 2), colore: rgb3(col)};
   }),
   percorso: () => {
@@ -6299,6 +6307,19 @@ function rgb3(v) {
   return rgbCache.get(v);
 }
 ponti3d.on = store.get('ponti', true);
+
+// ================= città in 3D (citta3d.js): lo stile "3D" della mappa =================
+const citta3d = creaCitta3D({
+  mvtDecode, scuro: () => styleNow === 'dark',
+  io: () => fix && shown, direzione: () => shownHdg, inMarcia: () => !!(fix && fix.speed > 1.2),
+  percorso: () => nav && nav.pts ? nav : null, sAdesso: () => nav ? nav.s : 0,
+  quota: (lon, lat) => (rilievi.alto(lon, lat) + map.transform.elevation) / (map.terrain.exaggeration || 1),   // metri veri sul mare
+});
+function scegliStile(s) {
+  if (s === stileMappa) return;
+  stileMappa = s; store.set('stile', s); styleNow = ''; applyTheme();   // ricarica lo stile: i colori di partenza cambiano
+}
+const showStile = () => { for (const b of document.querySelectorAll('#stileseg button')) b.classList.toggle('on', b.dataset.s === stileMappa); };
 
 // ================= animazione =================
 // zoom in guida come Waze: sui rettilinei si allontana quanto basta per vedere fino alla prossima svolta,
@@ -6687,7 +6708,7 @@ function openAllFavs() { renderAllFavs(); $('allfavs').classList.add('open'); }
 function closeAllFavs() { favSorting = false; $('allfavs').classList.remove('open'); }
 const showRilievi = () => { for (const b of document.querySelectorAll('#rilseg button')) b.classList.toggle('on', +b.dataset.x === rilievi.altezza); };
 function renderPrefs() {
-  $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn; showRilievi(); $('swpon').checked = ponti3d.on; showAuto();
+  $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn; showRilievi(); $('swpon').checked = ponti3d.on; showAuto(); showStile();
   $('veloxsw').checked = veloxOn; showAvvisi();
   $('wxmap').checked = wxMapOn; $('wxmapleg').style.display = wxMapOn ? '' : 'none'; $('wxroute').checked = wxRouteOn; $('wxleg').style.display = wxRouteOn ? '' : 'none';
   for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
@@ -6757,7 +6778,7 @@ function showSommari() {
   const evita = [avoidTolls && 'pedaggi', avoidZtl && 'ZTL'].filter(Boolean).join(' e '), n = favKeys().filter(k => places[k]).length;
   S('percorso', liste([evita ? 'Evita ' + evita : 'Nessuna strada da evitare', shortcutsOn && 'scorciatoie']));
   S('avvisi', liste([{voce: 'Voce', suoni: 'Suoni', muto: 'Muto'}[avvisi], veloxOn && 'autovelox', wxRouteOn && 'meteo']));
-  S('mappa', liste(['Tema ' + {auto: 'automatico', light: 'chiaro', dark: 'scuro'}[theme], auto3d.tipo === 'juke' ? 'Juke' : 'Golf']));
+  S('mappa', liste([stileMappa === '3d' ? 'Stile 3D' : 'Stile classico', 'tema ' + {auto: 'automatico', light: 'chiaro', dark: 'scuro'}[theme], auto3d.tipo === 'juke' ? 'Juke' : 'Golf']));
   S('preferiti', !places.home || !places.work ? `${[!places.home && 'Casa', !places.work && 'Lavoro'].filter(Boolean).join(' e ')} da impostare` : `${n} luoghi`);
   S('dati', liste([trips.length ? `${trips.length} ${trips.length === 1 ? 'viaggio' : 'viaggi'}` : 'Nessun viaggio', 'statistiche ' + ($('statson').checked ? 'attive' : 'spente')]));
   S('servizi', ttKey ? 'Traffico attivo' : 'Manca la chiave del traffico');
@@ -7056,6 +7077,7 @@ $('chips').addEventListener('click', e => { const b = e.target.closest('button')
 const showAuto = () => { for (const b of document.querySelectorAll('#autoseg button')) b.classList.toggle('on', b.dataset.auto === auto3d.tipo); };
 $('autoseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { auto3d.scegli(b.dataset.auto); showAuto(); } });
 $('rilseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { rilievi.scegli(+b.dataset.x); showRilievi(); } });
+$('stileseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { scegliStile(b.dataset.s); showStile(); } });
 $('swpon').addEventListener('change', e => { ponti3d.on = e.target.checked; store.set('ponti', ponti3d.on); });
 $('spdmap').addEventListener('change', e => { speedOn = e.target.checked; store.set('speedMap', speedOn); speedKeys = null; updateSpeed(); setTrafficLayer(); applySpeedBase(); });
 $('shortcuts').addEventListener('change', e => { shortcutsOn = e.target.checked; store.set('shortcuts', shortcutsOn); if (!shortcutsOn) hideShortcut(); });
@@ -7166,7 +7188,7 @@ addEventListener('resize', () => setTimeout(fixViewport, 120));
 initMap();
 boot();
 // esposto solo per i test
-window.__nav = {ponti3d, chooseDest, onPos, stats, motion, auto3d, rilievi, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get stops(){ return stops; }, addStop, get tourBest(){ return tourBest; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
+window.__nav = {ponti3d, citta3d, scegliStile, chooseDest, onPos, stats, motion, auto3d, rilievi, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get stops(){ return stops; }, addStop, get tourBest(){ return tourBest; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
 }
 </script>
 </body>
