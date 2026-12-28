@@ -4,10 +4,20 @@
 // - Alberi dove la mappa ha del verde (posizioni inventate): se coprirebbero una strada si ritirano.
 // - Ombre disegnate una volta sola in un'immagine vista dall'alto: rifarle a ogni fotogramma le faceva sfarfallare.
 // Si disegna solo quando si ridisegna la mappa: da fermi non consuma.
-/* global maplibregl */
+/* global maplibregl, creaLuoghi */
 function creaCitta3D(app) {
   const ALT = 2, OM = 2048, SMAX = 256, RIFAI = 450, VICINE = 700, MAXR = 64;   // volte l'altezza vera; lato ombre; lato immagini per casa; metri fra un aggiornamento e l'altro; raggio del vetro; metri di distanza dal percorso
   const altezza = h => ALT * (Math.min(h, 40) + Math.max(0, h - 40) * .4) + 2;   // come negli shader
+  const COMUNE = `#version 300 es
+  precision highp float; precision highp sampler2D;
+  uniform vec3 cam; uniform vec4 area; uniform vec3 terr; uniform sampler2D dist, rotta; uniform float cresce, raggio;
+  float strade(vec2 q){ return textureLod(dist, (q - area.xy) * area.zw, 0.).r * 12.; }
+  float via(vec2 q){ return textureLod(rotta, (q - area.xy) * area.zw, 0.).r * 12.; }
+  float quota0(float q){ return q * terr.x - terr.y; }
+  // dove finisce a terra lo sguardo che passa per p (b = quota del terreno lì)
+  vec2 dietro(vec3 p, float b){ float H = max(cam.z - b, 1.), h = p.z - b; return cam.xy + (p.xy - cam.xy) * H / max(H - h, 1.); }
+  float bordo(vec2 p){ return cresce * (1. - smoothstep(raggio - 220., raggio - 20., length(p))); }\n`;
+  const luoghi = creaLuoghi(COMUNE);   // luoghi.js
   let map = null, attiva = false, W = null, D = null, chiesto = null, nRich = 0, errore = 0, timer = 0;
 
   // ───────────── colori della mappa sotto le case (chiamata da style.load) ─────────────
@@ -132,15 +142,6 @@ function creaCitta3D(app) {
   }
 
   // ───────────── shader ─────────────
-  const COMUNE = `#version 300 es
-  precision highp float; precision highp sampler2D;
-  uniform vec3 cam; uniform vec4 area; uniform vec3 terr; uniform sampler2D dist, rotta; uniform float cresce, raggio;
-  float strade(vec2 q){ return textureLod(dist, (q - area.xy) * area.zw, 0.).r * 12.; }
-  float via(vec2 q){ return textureLod(rotta, (q - area.xy) * area.zw, 0.).r * 12.; }
-  float quota0(float q){ return q * terr.x - terr.y; }
-  // dove finisce a terra lo sguardo che passa per p (b = quota del terreno lì)
-  vec2 dietro(vec3 p, float b){ float H = max(cam.z - b, 1.), h = p.z - b; return cam.xy + (p.xy - cam.xy) * H / max(H - h, 1.); }
-  float bordo(vec2 p){ return cresce * (1. - smoothstep(raggio - 220., raggio - 20., length(p))); }\n`;
   const ALTEZZA = `(${ALT.toFixed(1)} * (min(a.w, 40.) + max(0., a.w - 40.) * .4) + 2.)`;
   const VS = COMUNE + `
   uniform mat4 M; uniform float passo, spigoli; uniform sampler2D stato, basi;
@@ -283,7 +284,7 @@ function creaCitta3D(app) {
   let terr = [0, 0, 0];
   function libera() {   // MapLibre non chiama onRemove quando si cambia stile: ci pensano stile() e onAdd
     if (!G) return; const g = G; G = null; caricato = null;
-    for (const k of ['bv', 'bi', 'bs', 'bt', 'ba']) gl.deleteBuffer(g[k]); for (const k of ['vc', 'vs', 'va', 'vq']) gl.deleteVertexArray(g[k]);
+    luoghi.libera(); for (const k of ['bv', 'bi', 'bs', 'bt', 'ba']) gl.deleteBuffer(g[k]); for (const k of ['vc', 'vs', 'va', 'vq']) gl.deleteVertexArray(g[k]);
     for (const k of ['pc', 'pa', 'po', 'pt']) gl.deleteProgram(g[k].p); g.tex.forEach(t => t && gl.deleteTexture(t));
   }
   const livello = {id: 'citta3d', type: 'custom', renderingMode: '3d',
@@ -291,6 +292,7 @@ function creaCitta3D(app) {
       libera(); gl = g; if (!cittaPossibile()) return;
       G = {pc: programma(VS, FS), pa: programma(VA, FA), po: programma(VO, FO), pt: programma(VT, FT), tex: []};
       for (const k of ['bv', 'bi', 'bs', 'bt', 'ba']) G[k] = gl.createBuffer(); for (const k of ['vc', 'vs', 'va', 'vq']) G[k] = gl.createVertexArray();
+      luoghi.prepara(gl, programma);
       gl.bindVertexArray(G.va); gl.bindBuffer(gl.ARRAY_BUFFER, G.bt); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(AV), gl.STATIC_DRAW); attr(0, 3, 28, 0); attr(1, 4, 28, 12);
       gl.bindBuffer(gl.ARRAY_BUFFER, G.ba); gl.bufferData(gl.ARRAY_BUFFER, vicini.byteLength, gl.DYNAMIC_DRAW); attr(2, 4, 20, 0, true); attr(3, 1, 20, 16, true); gl.bindVertexArray(null);
     },
@@ -321,11 +323,13 @@ function creaCitta3D(app) {
     if (!T && !G.tex[4]) ombre(usa);
     gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     let U; gl.depthMask(false);
+    luoghi.terra(D, usa, sc, z, !!T);
     if (!T) { U = usa(G.pt, G.vq); gl.uniform1f(U.forza, (sc ? .30 : .20) * cresce); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
     alberi(vista); U = usa(G.pa, G.va);
     if (sc) { gl.uniform3f(U.foglia, .20, .36, .30); gl.uniform3f(U.tronco, .22, .20, .21); } else { gl.uniform3f(U.foglia, .42, .66, .46); gl.uniform3f(U.tronco, .52, .44, .40); }
     if (quanti) { if (!T) gl.drawArraysInstanced(gl.TRIANGLES, 0, nOmbra, quanti); gl.depthMask(true); gl.drawArraysInstanced(gl.TRIANGLES, nOmbra, AV.length / 7 - nOmbra, quanti); }
-    gl.depthMask(true); U = usa(G.pc, G.vc);
+    gl.depthMask(true); luoghi.solidi(D, usa, sc, io, conRilievo ? (x, y) => app.quota(...lngLat(x, y)) : null);
+    U = usa(G.pc, G.vc);
     gl.uniform1f(U.notte, +sc); gl.uniform1f(U.spigoli, 0); gl.uniform1f(U.forza, sc ? 1.15 : 1);
     const col = sc ? [[.29, .295, .37], [.46, .46, .56], [.72, .73, .86], [.55, .70, .95]] : [[.70, .695, .75], [.84, .83, .88], [1, 1, 1], [.80, .90, 1]];
     ['basso', 'alto', 'filo', 'lucido'].forEach((k, i) => gl.uniform3f(U[k], ...col[i]));
