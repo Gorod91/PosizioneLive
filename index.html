@@ -1450,6 +1450,12 @@ function shrinkAttrib() {
   watch();
   map.on('mousedown', close); map.on('touchstart', close);
 }
+// chiama fn subito, poi al massimo una volta ogni ms millisecondi (l'ultima richiesta non si perde)
+function diRado(fn, ms) {
+  let ultima = -1e9, t = 0;
+  const via = () => { t = 0; ultima = performance.now(); fn(); };
+  return () => { if (t) return; const manca = ultima + ms - performance.now(); if (manca <= 0) via(); else t = setTimeout(via, manca); };
+}
 function initMap() {
   styleNow = isDark() ? 'dark' : 'light';
   document.documentElement.classList.toggle('mapdark', styleNow === 'dark');
@@ -1464,10 +1470,11 @@ function initMap() {
     <g class="dot"><circle cx="23" cy="23" r="12" fill="#fff"/><circle cx="23" cy="23" r="8" fill="#0a5cff"/></g></svg>`;
   marker = new maplibregl.Marker({element:el, rotationAlignment:'map', pitchAlignment:'map'}).setLngLat([10.2118, 45.5416]).addTo(map);
   auto3d.avvia();
-  map.on('moveend', updateSigns);
+  // mentre la mappa ti segue 'moveend' arriva a ogni fotogramma: due controlli al secondo bastano
+  map.on('moveend', diRado(updateSigns, 500));
   setInterval(updateSigns, 2000);   // inizio/fine guida e nuovi percorsi anche a mappa ferma
-  map.on('moveend', updateSpeed);
-  map.on('moveend', rilievi.guarda); setInterval(rilievi.guarda, 1000);
+  map.on('moveend', diRado(updateSpeed, 500));
+  map.on('moveend', diRado(rilievi.guarda, 500)); setInterval(rilievi.guarda, 1000);
   map.on('sourcedata', e => { if (e.sourceId === 'trafspeed' && e.tile) trafDirty = true; });
   setInterval(() => { if (trafDirty && speedOn) { trafDirty = false; speedRedraw(); } }, 1500);
   setInterval(updateSpeed, 2000);   // colori per velocità: spenti all'inizio della guida, riaccesi alla fine
@@ -5105,6 +5112,12 @@ function updateRouteHead() {
     if (s1 - s0 <= .5) { if (src._headOn) { src.setData({type:'FeatureCollection', features:[]}); src._headOn = false; } return; }
     coords = [[A[1], A[0]], [B[1], B[0]]];
   }
+  // ogni setData costa un giro nel worker: finché l'inizio si sposta meno di 2 pixel resta nascosto sotto l'auto e non serve
+  const u = src._head, fine = coords[coords.length - 1], chiave = JSON.stringify([fine, hp, corsia, su]);
+  const px = 40075016 * Math.cos(shown[0] * D2R) / (512 * 2 ** map.getZoom());
+  if (src._headOn && u && u.chiave === chiave && u.pts === pts && u.corsia === nav.laneShift && u.frecce === nav.arrowZ
+      && dist([coords[0][1], coords[0][0]], u.da) < 2 * px) return;
+  src._head = {chiave, pts, corsia: nav.laneShift, frecce: nav.arrowZ, da: [coords[0][1], coords[0][0]]};
   src.setData({type:'Feature', properties: hp, geometry:{type:'LineString', coordinates: coords}});
   src._headOn = true;
 }
@@ -6201,6 +6214,12 @@ function navZoomTarget(v, c) {
   }
   return z + NAV_ZOOM_OFS[navZoom];
 }
+// la vista voluta è diversa da quella disegnata di almeno una frazione di pixel?
+function camMossa(center) {
+  const c = map.getCenter(), z = map.getZoom(), P = map.getPadding(), px = 40075016 * Math.cos(c.lat * D2R) / (512 * 2 ** z);
+  return dist(center, [c.lat, c.lng]) > .15 * px || Math.abs(camZoom - z) > .001 || Math.abs(angDiff(map.getBearing(), camBearing)) > .03
+    || Math.abs(camPitch - map.getPitch()) > .03 || ['top', 'bottom', 'left', 'right'].some(k => Math.abs(camPad[k] - (P[k] || 0)) > .25);
+}
 function frame(now) {
   const dt = Math.min((now - lastFrame)/1000, .1); lastFrame = now;
   if (fix && shown) {
@@ -6255,7 +6274,8 @@ function frame(now) {
         const e = blend < .5 ? 2*blend*blend : 1 - (-2*blend + 2)**2/2;
         center = [blendFrom[0] + (shown[0] - blendFrom[0])*e, blendFrom[1] + (shown[1] - blendFrom[1])*e];
       }
-      map.jumpTo({center:[center[1], center[0]], bearing:camBearing, pitch:camPitch, zoom:camZoom, padding:camPad});
+      // ogni jumpTo ridisegna tutta la mappa: da fermi, quando non cambierebbe nulla di visibile, si salta (batteria)
+      if (camMossa(center)) map.jumpTo({center:[center[1], center[0]], bearing:camBearing, pitch:camPitch, zoom:camZoom, padding:camPad});
     }
   }
   rilievi.frame(dt);
