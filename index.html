@@ -24,7 +24,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:18px/1.4 Figtree,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
 #map{position:fixed;inset:0}
-#viz{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;display:none;z-index:1;transition:opacity .6s}
+#viz{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;display:none;z-index:1;transition:opacity .3s}
 button{font:700 17px Figtree,system-ui,sans-serif;color:#fff;background:var(--btn);border:0;border-radius:16px;min-height:55px;padding:0 14px;cursor:pointer}
 button.on{background:var(--blue)}
 button.stop{background:var(--red)}
@@ -3268,14 +3268,10 @@ async function astarAsync(g, starts, t, mode) {
 // ================= animazione di A* =================
 // Disegna su un canvas sopra la mappa (ferma) le strade esplorate e il miglior percorso del momento.
 function astarAnimated(g, starts, t, total) {
-  // durata: quella di prima (crescita del 7% a fotogramma) più un secondo; la crescita resta esponenziale,
-  // quindi l'inizio è lento e si vede bene come parte la ricerca
-  const sumF = (r, F) => 12 * (r**F - 1) / (r - 1);
-  let F0 = 1; while (sumF(1.07, F0) < total) F0++;
-  const F = F0 + 180;   // tre secondi in più della versione iniziale
-  let lo = 1.0001, hi = 1.07;
-  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (sumF(m, F) < total) lo = m; else hi = m; }
-  const growth = hi;
+  // durata a tempo, non a fotogrammi: sui percorsi lunghi, dove i fotogrammi rallentano, non si allunga.
+  // Le ricerche piccole finiscono prima. La crescita è esponenziale: l'inizio è lento e si vede bene come parte la ricerca
+  const DUR = Math.min(2200, total / .72), K = 5;
+  const upTo = ms => ms >= DUR ? Infinity : total * Math.expm1(K * ms / DUR) / Math.expm1(K);
   return new Promise(resolve => {
     const S = astarSearch(g, starts, t), cv = $('viz'), ctx = cv.getContext('2d'), dpr = devicePixelRatio || 1;
     cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; cv.style.opacity = 1; cv.style.display = 'block';
@@ -3286,14 +3282,15 @@ function astarAnimated(g, starts, t, total) {
     bx.lineCap = 'round'; bx.strokeStyle = 'rgba(0,200,255,.75)'; bx.lineWidth = 2 * dpr;
     const T = normTarget(g, t), pp = map.project([T.p[1], T.p[0]]);
     const ps = xy(g.efrom[starts[0].e]), pt = [(pp.x + off.left) * dpr, (pp.y + off.top) * dpr];
-    let batch = 12, skip = false, holdT = 0, ended = false;
+    let t0 = 0, skip = false, holdT = 0, ended = false;
     // un tocco sull'animazione la salta
     const finish = () => { if (ended) return; ended = true; cv.removeEventListener('pointerdown', onTap); cv.style.pointerEvents = 'none';
-      cv.style.opacity = 0; setTimeout(() => { cv.style.display = 'none'; resolve(S.result()); }, 450); };
+      cv.style.opacity = 0; setTimeout(() => { cv.style.display = 'none'; resolve(S.result()); }, 300); };
     const onTap = e => { e.preventDefault(); skip = true; if (S.done) { clearTimeout(holdT); finish(); } };
     cv.style.pointerEvents = 'auto'; cv.addEventListener('pointerdown', onTap);
     const tick = () => {
-      S.step(skip ? Infinity : Math.ceil(batch)); batch *= growth;
+      const now = performance.now(), goal = skip ? Infinity : upTo(now - (t0 ||= now));
+      while (!S.done && S.visited < goal) S.step(Math.ceil(goal - S.visited));
       // strade appena esplorate, sul livello che resta
       bx.beginPath();
       for (const e of S.fresh) { const a = xy(g.efrom[e]), b = xy(g.eto[e]); bx.moveTo(a[0], a[1]); bx.lineTo(b[0], b[1]); }
@@ -3315,7 +3312,7 @@ function astarAnimated(g, starts, t, total) {
       if (!S.done) { requestAnimationFrame(tick); return; }
       // il percorso finale resta in vista sopra le strade esplorate, poi l'animazione sfuma e parte la navigazione
       toast(`Trovato! ${S.visited.toLocaleString('it')} strade esplorate`, 0);
-      if (skip) finish(); else holdT = setTimeout(finish, 2500);
+      if (skip) finish(); else holdT = setTimeout(finish, 1200);
     };
     requestAnimationFrame(tick);
   });
@@ -3620,7 +3617,7 @@ async function planRoute(dest, reroute = false, mode = 'normal', preview = false
       const land = innerWidth > innerHeight, side = $('side').getBoundingClientRect();
       map.setPadding({top: 0, bottom: 0, left: 0, right: 0});
       const b = new maplibregl.LngLatBounds(res.bbox[0], res.bbox[1]).extend([from[1], from[0]]).extend([dest.p[1], dest.p[0]]);
-      map.fitBounds(b, {padding: {top: 70, bottom: land ? 50 : $('hud').offsetHeight + 50, left: (land ? side.width : 0) + 50, right: 80}, bearing: 0, pitch: 0, duration: 700, maxZoom: 16});
+      map.fitBounds(b, {padding: {top: 70, bottom: land ? 50 : $('hud').offsetHeight + 50, left: (land ? side.width : 0) + 50, right: 80}, bearing: 0, pitch: 0, duration: 500, maxZoom: 16});
       await new Promise(r => map.once('moveend', r));
       await astarAnimated(graph, starts, t, res.visited);
     }
