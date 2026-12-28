@@ -1366,9 +1366,8 @@ const rilievi = (() => {
     if (!si) case3d = piante = [];
   }
 
-  // --- strade in piano di lato (strade-piane-dati.js): PROTOTIPO, solo aprendo l'app con ?prova=strade-piane
-  const PROVA = new URLSearchParams(location.search).get('prova') === 'strade-piane';
-  let piane = PROVA, W = null, nId = 0; const attese = new Map(), tempi = [];
+  // --- strade in piano di lato (strade-piane-dati.js): salgono e scendono, ma non pendono col versante (chiesto da Francesco, 28/12/2026)
+  let W = null, nId = 0; const attese = new Map();
   // metà larghezza in metri delle strade come le disegna la mappa, per zoom delle quote (servono allo zoom dopo)
   function larghezze() {
     const out = {}, cl = ['motorway', 'mlink', 'trunk', 'primary', 'secondary', 'tertiary', 'link', 'minor', 'service'];
@@ -1378,7 +1377,7 @@ const rilievi = (() => {
   function preparaPiane() {
     if (!W) {
       W = new Worker('strade-piane-dati.js'); W.postMessage({codice: mvtDecode.toString()});
-      W.onmessage = e => { const a = attese.get(e.data.id); attese.delete(e.data.id); if (e.data.ms) tempi.push(e.data.ms); if (a) e.data.im ? a[0]({data: e.data.im}) : a[1](new Error(e.data.errore)); };
+      W.onmessage = e => { const a = attese.get(e.data.id); attese.delete(e.data.id); if (a) e.data.im ? a[0]({data: e.data.im}) : a[1](new Error(e.data.errore)); };
       maplibregl.addProtocol('piane', async (p, ctl) => {
         const [z, x, y] = p.url.slice(8).split('/').map(Number);
         if (z <= 12) { const r = await fetch(URL_QUOTE.replace('{z}', z).replace('{x}', x).replace('{y}', y), {signal: ctl.signal}); if (!r.ok) throw new Error('quote ' + r.status); return {data: await r.arrayBuffer()}; }
@@ -1389,7 +1388,7 @@ const rilievi = (() => {
   }
 
   function accendi() {
-    const usa = piane && map.getSource('openmaptiles')?.tiles; if (usa) preparaPiane();
+    const usa = typeof OffscreenCanvas !== 'undefined'; if (usa) preparaPiane();
     if (!map.getSource('quote3d')) map.addSource('quote3d', usa ? {...SORG, tiles: ['piane://{z}/{x}/{y}'], maxzoom: 15} : SORG);
     ordina(); caseStese(true); k = .001;
     map.setTerrain({source: 'quote3d', exaggeration: k});
@@ -1438,13 +1437,10 @@ const rilievi = (() => {
     scegli(x) { on = x > 0; store.set('rilievi', on); if (on) { meta = x; store.set('rilieviX', x); } guarda(); },
     get altezza() { return on ? meta : 0; },
     guarda, via,
-    prova: PROVA, tempi,
-    get piane() { return piane; },
-    set piane(v) { piane = v; via(); if (map.getSource('quote3d')) map.removeSource('quote3d'); },
     // a ogni fotogramma: il rilievo cresce e si abbassa piano, mai di scatto
     frame(dt) {
       const vuole = on && vicini && !corsie.vuole && map.getPitch() > (map.terrain ? 5 : 10);
-      if (!map.terrain) { if (vuole && map.getSource('route') && !map.isEasing()) accendi(); return; }
+      if (!map.terrain) { if (vuole && map.getSource('route') && map.getSource('openmaptiles')?.tiles && !map.isEasing()) accendi(); return; }   // le strade da spianare vengono dai riquadri della mappa
       if (k < .01 && vuole && !map.isSourceLoaded('quote3d')) return;   // si alza quando le quote sono arrivate
       const a = vuole ? meta : 0;
       if (k !== a) {
@@ -1467,15 +1463,6 @@ const rilievi = (() => {
     },
   };
 })();
-// PROTOTIPO strade in piano: due tasti, solo con ?prova=strade-piane, per confrontare e per andare a vedere un posto adatto
-if (rilievi.prova) addEventListener('load', () => {
-  const box = document.createElement('div'), luoghi = [[10.1051, 45.7446, 10], [10.1104, 45.7493, 25], [10.0998, 45.7412, 15]]; let n = 0;
-  box.style.cssText = 'position:fixed;z-index:30;top:calc(8px + env(safe-area-inset-top));right:calc(84px + env(safe-area-inset-right));display:flex;gap:6px';
-  const tasto = (testo, fa) => { const b = document.createElement('button'); b.textContent = testo; b.style.cssText = 'font-size:15px;min-height:44px;padding:8px 14px;border-radius:12px;background:#0a5cff;color:#fff;box-shadow:0 2px 8px #0006'; b.onclick = () => fa(b); box.append(b); return b; };
-  tasto('Strade in piano', b => { rilievi.piane = !rilievi.piane; b.textContent = rilievi.piane ? 'Strade in piano' : 'Com’erano'; b.style.background = rilievi.piane ? '#0a5cff' : '#5b6472'; });
-  tasto('Tornanti', () => { const [lon, lat, giro] = luoghi[n++ % luoghi.length]; map.fire('dragstart', {originalEvent: {}}); lastInteract = performance.now(); map.jumpTo({center: [lon, lat], zoom: 16.6, pitch: 60, bearing: giro}); rilievi.guarda(); });
-  document.body.append(box);
-});
 // i segnaposto restano pieni anche dietro una montagna; di serie MapLibre li sbiadisce leggendo la scheda grafica per ognuno
 maplibregl.Marker.prototype._updateOpacity = function () { this._element.style.opacity = this._opacity; };
 

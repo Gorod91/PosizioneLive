@@ -109,6 +109,5 @@ self.onmessage = async e => {
   if (url) URLV = url;
   if (larghezze) LARGHEZZE = larghezze;
   if (id == null) return;
-  const t = performance.now();
-  try { const im = await fai(z, x, y); self.postMessage({id, im, ms: performance.now() - t}, [im]); } catch (err) { self.postMessage({id, errore: String(err)}); }
+  try { const im = await fai(z, x, y); self.postMessage({id, im}, [im]); } catch (err) { self.postMessage({id, errore: String(err)}); }
 };
