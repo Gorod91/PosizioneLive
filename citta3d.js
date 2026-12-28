@@ -1,6 +1,6 @@
 // Città in 3D: lo stile "3D" della mappa. Usato da index.html con creaCitta3D(app); i dati li prepara citta3d-dati.js in un worker.
 // - Case alte il doppio del vero, sempre intere. Chi copre te o il percorso diventa di vetro, tutta insieme.
-// - Le altre strade nascoste si vedono in trasparenza attraverso le case.
+// - Dove dietro una casa passa una strada, la casa è trasparente e si vede la strada vera della mappa.
 // - Alberi dove la mappa ha del verde (posizioni inventate): se coprirebbero una strada si ritirano.
 // - Ombre disegnate una volta sola in un'immagine vista dall'alto: rifarle a ogni fotogramma le faceva sfarfallare.
 // Si disegna solo quando si ridisegna la mappa: da fermi non consuma.
@@ -148,7 +148,8 @@ function creaCitta3D(app) {
   out vec3 P; out vec3 N; out vec2 muro; out float quota, vetro; flat out float chi, base;
   void main(){
     int k = int(n.w + .5); ivec2 t = ivec2(k & ${SMAX - 1}, k / ${SMAX}); vetro = texelFetch(stato, t, 0).r; base = quota0(texelFetch(basi, t, 0).r);
-    float h = ${ALTEZZA} * bordo(a.xy); quota = h; chi = n.w;
+    // qualche decimetro diverso per ogni casa: dove due si sovrappongono alla stessa altezza i tetti facevano righe tremolanti
+    float h = (${ALTEZZA} + fract(n.w * .618) * .6) * bordo(a.xy); quota = h; chi = n.w;
     N = vec3(n.xy, n.x == 0. && n.y == 0. ? 1. : 0.);
     P = vec3(a.xy, base + (a.z > .5 ? h : -8. * min(terr.x, 1.)));   // sui pendii i muri scendono un po' sotto terra
     muro = vec2(n.z, P.z - base); gl_Position = M * vec4(P, 1.);
@@ -156,32 +157,29 @@ function creaCitta3D(app) {
     if (h < .3 || (spigoli < .5 && ((passo < .5) != (vetro > .985) || (N.z < .5 && dot(N, cam - P) < 0.)))) gl_Position = vec4(2., 2., 2., 1.);
   }`;
   const FS = COMUNE + `
-  uniform vec3 basso, alto, strada, filo, lucido; uniform vec2 io; uniform float forza, notte, spigoli;
+  uniform vec3 basso, alto, filo, lucido; uniform vec2 io; uniform float forza, notte, spigoli;
   in vec3 P; in vec3 N; in vec2 muro; in float quota, vetro; flat in float chi, base; out vec4 col;
   float caso(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   void main(){
     float pieno = smoothstep(.12, 1., vetro), z = muro.y;
-    if (spigoli > .5) { float a = mix(.62, spigoli, pieno) * (1. - smoothstep(350., 900., distance(P.xy, io))); col = vec4(mix(lucido, filo, pieno) * a, a); return; }
+    // dietro c'è una strada o il percorso? Lì la casa si fa trasparente e si vede la mappa vera, già disegnata sotto: niente copie
+    // della strada ridisegnate sui muri, che non combaciavano e sembravano deformate
+    vec2 g = dietro(P, base); float L = distance(g, P.xy), davanti = (1. - smoothstep(1., 6., min(strade(g), via(g)))) * smoothstep(0., 2., L) * (1. - smoothstep(90., 190., L));
+    if (spigoli > .5) { float a = mix(.30, spigoli * (1. - .8 * davanti), pieno) * (1. - smoothstep(350., 900., distance(P.xy, io))); col = vec4(mix(lucido, filo, pieno) * a, a); return; }
     float tinta = caso(vec2(floor(quota * 13.), 3.));
     vec3 c = mix(basso, alto, clamp(quota / 70., 0., 1.)) * (.965 + .07 * tinta);
     c *= N.z > .5 ? 1. : (.60 + .24 * max(0., dot(N.xy, vec2(-.57, -.82)))) * mix(.78, 1., smoothstep(0., 16., z));
     if (N.z < .5 && pieno > .02) {   // finestre: scure di giorno, alcune accese di notte; da lontano si fondono
-      vec2 g = vec2(muro.x / 4.2, (z - 1.5) / 5.2), f = fract(g), w = fwidth(g);
+      vec2 q = vec2(muro.x / 4.2, (z - 1.5) / 5.2), f = fract(q), w = fwidth(q);
       float nitido = 1. - smoothstep(.18, .55, max(w.x, w.y)), v = smoothstep(.24, .24 + w.x + .02, f.x) * (1. - smoothstep(.76 - w.x - .02, .76, f.x)) * smoothstep(.26, .26 + w.y + .02, f.y) * (1. - smoothstep(.78 - w.y - .02, .78, f.y));
-      v *= step(1.5, z) * step(z, quota - 1.5) * pieno;
+      v *= step(1.5, z) * step(z, quota - 1.5) * pieno * (1. - davanti);   // via le finestre davanti a una strada: si legge meglio
       // accese o spente secondo la forma della casa, non il suo numero: restano uguali quando si ricaricano i dati
-      float accesa = step(.68, caso(floor(g) + floor(quota * 7.)));
+      float accesa = step(.68, caso(floor(q) + floor(quota * 7.)));
       if (notte > .5) c = mix(c, mix(c * .72, vec3(1., .80, .47), accesa), v * nitido * .9) + vec3(.09, .065, .03) * (1. - nitido) * .6;
       else c = mix(c, c * .80 + vec3(.0, .012, .03), v * nitido);
     }
-    // strade e percorso nascosti si leggono attraverso la casa
-    vec2 g = dietro(P, base); float L = distance(g, P.xy), dentro = smoothstep(.5, 4., L);
-    c = mix(c, strada, (1. - smoothstep(0., 2.5, strade(g))) * (notte > .5 ? .42 : .55) * dentro * (1. - smoothstep(70., 170., L)));
-    c = mix(c, vec3(.18, .49, 1.), (1. - smoothstep(0., 2., via(g))) * .85 * dentro);
-    // vetro: tetto quasi invisibile, pareti azzurrine più piene in basso, così si capisce che la casa c'è
-    float lastra = N.z > .5 ? .07 : mix(.30, .08, smoothstep(0., quota, z));
-    c = mix(lucido * (N.z > .5 ? 1. : .72 + .28 * max(0., dot(N.xy, vec2(-.57, -.82)))), c, pieno);
-    float a = mix(lastra * forza, 1., pieno); col = vec4(c * a, a);
+    // vetro: una tinta leggera uguale su tutta la casa, niente riflessi né pareti più scure che spezzino quello che c'è dietro
+    float a = mix(.13 * forza, mix(1., notte > .5 ? .42 : .38, davanti), pieno); col = vec4(mix(lucido, c, pieno) * a, a);
   }`;
   const VA = COMUNE + `
   uniform mat4 M; uniform vec2 io; uniform vec3 foglia, tronco;
@@ -329,12 +327,12 @@ function creaCitta3D(app) {
     if (quanti) { if (!T) gl.drawArraysInstanced(gl.TRIANGLES, 0, nOmbra, quanti); gl.depthMask(true); gl.drawArraysInstanced(gl.TRIANGLES, nOmbra, AV.length / 7 - nOmbra, quanti); }
     gl.depthMask(true); U = usa(G.pc, G.vc);
     gl.uniform1f(U.notte, +sc); gl.uniform1f(U.spigoli, 0); gl.uniform1f(U.forza, sc ? 1.15 : 1);
-    const col = sc ? [[.29, .295, .37], [.46, .46, .56], [.66, .65, .63], [.72, .73, .86], [.55, .70, .95]] : [[.70, .695, .75], [.84, .83, .88], [.96, .95, .92], [1, 1, 1], [.80, .90, 1]];
-    ['basso', 'alto', 'strada', 'filo', 'lucido'].forEach((k, i) => gl.uniform3f(U[k], ...col[i]));
-    gl.uniform1f(U.passo, 0); gl.drawElements(gl.TRIANGLES, D.I.length, gl.UNSIGNED_INT, 0);   // case piene
+    const col = sc ? [[.29, .295, .37], [.46, .46, .56], [.72, .73, .86], [.55, .70, .95]] : [[.70, .695, .75], [.84, .83, .88], [1, 1, 1], [.80, .90, 1]];
+    ['basso', 'alto', 'filo', 'lucido'].forEach((k, i) => gl.uniform3f(U[k], ...col[i]));
+    const dueGiri = f => { gl.colorMask(false, false, false, false); f(); gl.colorMask(true, true, true, true); f(); };   // prima solo la profondità: poi si colora solo la faccia più vicina, e sotto resta la mappa
+    gl.uniform1f(U.passo, 0); dueGiri(() => gl.drawElements(gl.TRIANGLES, D.I.length, gl.UNSIGNED_INT, 0));   // case piene
     if (vetri.length) {                                                                         // di vetro: di ognuna solo la faccia più vicina
-      const solo = () => { for (const c of vetri) gl.drawElements(gl.TRIANGLES, c.n, gl.UNSIGNED_INT, c.i0 * 4); };
-      gl.uniform1f(U.passo, 1); gl.colorMask(false, false, false, false); solo(); gl.colorMask(true, true, true, true); solo();
+      gl.uniform1f(U.passo, 1); dueGiri(() => { for (const c of vetri) gl.drawElements(gl.TRIANGLES, c.n, gl.UNSIGNED_INT, c.i0 * 4); });
     }
     gl.bindVertexArray(G.vs); gl.uniform1f(U.spigoli, sc ? .28 : .5); gl.drawElements(gl.LINES, D.S.length, gl.UNSIGNED_INT, 0);
     gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0);
