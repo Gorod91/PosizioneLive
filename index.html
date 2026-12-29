@@ -24,7 +24,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:18px/1.4 Figtree,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
 #map{position:fixed;inset:0}
-#viz{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;display:none;z-index:1;transition:opacity .3s}
+#viz{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:none;z-index:1;transition:opacity .3s}
 button{font:700 17px Figtree,system-ui,sans-serif;color:#fff;background:var(--btn);border:0;border-radius:16px;min-height:55px;padding:0 14px;cursor:pointer}
 button.on{background:var(--blue)}
 button.stop{background:var(--red)}
@@ -7341,9 +7341,30 @@ setInterval(() => { if (document.visibilityState === 'visible') checkForUpdate()
 registerServiceWorker();
 
 // dopo una rotazione iOS a volte non ricalcola l'altezza della pagina: si forza il ricalcolo
-function fixViewport() { try { window.scrollTo(0, 0); document.documentElement.style.height = innerHeight + 'px'; map && map.resize(); } catch (_) {} }
-addEventListener('orientationchange', () => { setTimeout(fixViewport, 120); setTimeout(fixViewport, 600); });
+// App da Home su iOS: a volte la pagina parte (o torna in primo piano) più corta dello schermo, dell'altezza della barra
+// di stato, e sotto resta una fascia nera (bug WebKit 313800 e 336512). Se la radice è alta quanto la pagina corta, iOS
+// la lascia così; se è alta quanto lo schermo, iOS può allargarla. Tutto il resto è position:fixed e non si sposta.
+function altezzaIntera() {
+  if (navigator.standalone !== true) return 0;
+  const land = innerWidth > innerHeight, alto = Math[land ? 'min' : 'max'](screen.width, screen.height), manca = alto - innerHeight;
+  // in verticale, senza margine in alto, la barra di stato sta fuori dalla pagina: quella è l'altezza giusta
+  return manca >= 40 && manca <= 90 && (land || $('satprobe').offsetHeight > 20) ? alto : 0;
+}
+function fixViewport() {
+  try {
+    const st = document.documentElement.style, alto = altezzaIntera();
+    window.scrollTo(0, 0);
+    if (alto && st.height === alto + 'px') { st.height = alto + 1 + 'px'; void document.documentElement.offsetHeight; }   // già provato: serve un cambio vero
+    st.height = (alto || innerHeight) + 'px';
+    if (map) { const b = map.getContainer(), c = map.getCanvas(); if (b.clientWidth !== c.clientWidth || b.clientHeight !== c.clientHeight) map.resize(); }
+  } catch (_) {}
+}
+// iOS ci mette fino a un secondo: qualche tentativo, solo finché la pagina è corta
+function allungaPagina() { for (const t of [0, 400, 1200, 2500]) setTimeout(() => { if (altezzaIntera()) fixViewport(); }, t); }
+addEventListener('orientationchange', () => { setTimeout(fixViewport, 120); setTimeout(fixViewport, 600); allungaPagina(); });
 addEventListener('resize', () => setTimeout(fixViewport, 120));
+addEventListener('pageshow', allungaPagina);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') allungaPagina(); });
 initMap();
 boot();
 // esposto solo per i test
