@@ -1,7 +1,7 @@
 // Lavora in un worker, così la mappa resta fluida: prende i riquadri della mappa attorno a un punto e prepara la città in 3D
 // (muri e tetti, spigoli, alberi, distanze dalle strade). Il disegno è in citta3d.js.
-/* global earcut, importScripts, luoghiDati, caseItaliane */
-importScripts('lib/earcut-2.2.4.min.js', 'campi-riquadri.js', 'luoghi-dati.js', 'case-italiane.js');
+/* global earcut, importScripts, luoghiDati, treniDati, caseItaliane */
+importScripts('lib/earcut-2.2.4.min.js', 'campi-riquadri.js', 'luoghi-dati.js', 'treni-dati.js', 'case-italiane.js');
 const RAGGIO = 1500, PX = 2.5, LATO = 2 * RAGGIO / PX, MAXD = 12, MAXPUNTI = 110000, ALB = 2 ** 21.5;   // metri, metri per punto, punti, metri, vertici di pianta, celle degli alberi per giro del mondo
 const N14 = 16384, riquadri = new Map(), versi = new Map(), doppioni = new Set();   // versi: direzione dei solchi, per numero del campo
 let mvtDecode = null;
@@ -33,12 +33,12 @@ async function leggiVisti(k) {
 async function leggi(k, url) {
   const r = await fetch(url.replace('{z}', 14).replace('{x}', k.split('/')[0]).replace('{y}', k.split('/')[1]));
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  const [tx, ty] = k.split('/').map(Number), T = {case: [], strade: [], verde: [], senza: [], campi: [], pieno: [], acqua: [], industria: [], luoghi: luoghiDati.nuovo()};
+  const [tx, ty] = k.split('/').map(Number), T = {case: [], strade: [], verde: [], senza: [], campi: [], pieno: [], acqua: [], industria: [], binari: [], luoghi: luoghiDati.nuovo()};
   for (const L of mvtDecode(await r.arrayBuffer())) {
     if (!/^(building|transportation|landcover|landuse|park|water|poi|aeroway)$/.test(L.name)) continue;
     const m = l => l.map(p => [(tx + p[0] / L.extent) / N14, (ty + p[1] / L.extent) / N14]);
     for (const f of L.feats) {
-      const c = f.props.class; luoghiDati.leggi(T.luoghi, L, f, m);
+      const c = f.props.class; luoghiDati.leggi(T.luoghi, L, f, m); treniDati.leggi(T.binari, L, f, tx, ty, N14);
       if (L.name === 'aeroway' && c === 'aerodrome' && f.type === 3) T.senza.push(f.lines.map(m));   // niente alberi attorno alle piste
       if (L.name === 'poi' || L.name === 'aeroway') continue;
       if (L.name === 'transportation') {
@@ -249,7 +249,7 @@ function prepara(cx, cy, K, TT, VV) {
     info.push(x, y, h, raggio, i0, I.length - i0, q0, bordi.length);
   });
   delete luoghi.via;
-  return {aspetto, luoghi, nascosti, solchi: new Float32Array(solchi), nVisti: nVisti < 0 ? cI.length : nVisti, campiV: new Float32Array(cV), campiI: new Uint32Array(cI), cx, cy, K, RAGGIO, PX, LATO, MAXD, oltre, dist, alberi: new Float32Array(alberi), V: Int16Array.from(V, Math.round), I: new Uint32Array(I), S: new Uint32Array(S), bordi: new Float32Array(bordi), info: new Float32Array(info)};
+  return {aspetto, binari: treniDati.prepara(TT.flatMap(T => T.binari), {X, Y}), luoghi, nascosti, solchi: new Float32Array(solchi), nVisti: nVisti < 0 ? cI.length : nVisti, campiV: new Float32Array(cV), campiI: new Uint32Array(cI), cx, cy, K, RAGGIO, PX, LATO, MAXD, oltre, dist, alberi: new Float32Array(alberi), V: Int16Array.from(V, Math.round), I: new Uint32Array(I), S: new Uint32Array(S), bordi: new Float32Array(bordi), info: new Float32Array(info)};
 }
 
 let ultimo = 0;

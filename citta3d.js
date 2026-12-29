@@ -4,7 +4,7 @@
 // - Alberi dove la mappa ha del verde (posizioni inventate): se coprirebbero una strada si ritirano.
 // - Ombre disegnate una volta sola in un'immagine vista dall'alto: rifarle a ogni fotogramma le faceva sfarfallare.
 // Si disegna solo quando si ridisegna la mappa: da fermi non consuma.
-/* global maplibregl, creaLuoghi */
+/* global maplibregl, creaLuoghi, creaTreni */
 function creaCitta3D(app) {
   const ALT = 2, OM = 2048, SMAX = 256, RIFAI = 450, VICINE = 700, MAXR = 64;   // volte l'altezza vera; lato ombre; lato immagini per casa; metri fra un aggiornamento e l'altro; raggio del vetro; metri di distanza dal percorso
   const altezza = h => ALT * (Math.min(h, 40) + Math.max(0, h - 40) * .4) + 2;   // come negli shader
@@ -17,7 +17,7 @@ function creaCitta3D(app) {
   // dove finisce a terra lo sguardo che passa per p (b = quota del terreno lì)
   vec2 dietro(vec3 p, float b){ float H = max(cam.z - b, 1.), h = p.z - b; return cam.xy + (p.xy - cam.xy) * H / max(H - h, 1.); }
   float bordo(vec2 p){ return cresce * (1. - smoothstep(raggio - 220., raggio - 20., length(p))); }\n`;
-  const luoghi = creaLuoghi(COMUNE, app);   // luoghi.js
+  const luoghi = creaLuoghi(COMUNE, app), treni = creaTreni(COMUNE, app);   // luoghi.js, treni.js
   let map = null, attiva = false, W = null, D = null, chiesto = null, nRich = 0, errore = 0, timer = 0, ondeT = 0;
 
   // ───────────── colori della mappa sotto le case (chiamata da style.load) ─────────────
@@ -72,7 +72,7 @@ function creaCitta3D(app) {
       const [x, y, h, raggio, i0, n, b0, b1] = d.info.subarray(i, i + 8), v = prima.get(chiave(d, i));
       const c = {x, y, h: altezza(h), raggio, i0, n, b0, b1, a: v ? v.a : 1, verso: v ? v.verso : 1, visto: v ? v.visto : -9, vetro: v ? v.vetro : .12}; d.case.push(c); d.stato[i / 8] = Math.round(c.a * 255);
     }
-    d.perc = null; D = d; caricato = null; quoteVecchie = true; map.triggerRepaint();
+    d.perc = null; D = d; treni.dati(d); caricato = null; quoteVecchie = true; map.triggerRepaint();
   }
 
   // distanza dal percorso: solo il tratto da qui in avanti, rifatta ogni 80 m o quando cambia
@@ -328,7 +328,7 @@ function creaCitta3D(app) {
   let terr = [0, 0, 0];
   function libera() {   // MapLibre non chiama onRemove quando si cambia stile: ci pensano stile() e onAdd
     if (!G) return; const g = G; G = null; caricato = null;
-    luoghi.libera(); for (const k of ['bv', 'bi', 'bs', 'bt', 'ba']) gl.deleteBuffer(g[k]); for (const k of ['vc', 'vs', 'va', 'vq']) gl.deleteVertexArray(g[k]);
+    luoghi.libera(); treni.libera(); for (const k of ['bv', 'bi', 'bs', 'bt', 'ba']) gl.deleteBuffer(g[k]); for (const k of ['vc', 'vs', 'va', 'vq']) gl.deleteVertexArray(g[k]);
     for (const k of ['pc', 'pa', 'po', 'pt']) gl.deleteProgram(g[k].p); g.tex.forEach(t => t && gl.deleteTexture(t));
   }
   const livello = {id: 'citta3d', type: 'custom', renderingMode: '3d',
@@ -336,7 +336,7 @@ function creaCitta3D(app) {
       libera(); gl = g; if (!cittaPossibile()) return;
       G = {pc: programma(VS, FS), pa: programma(VA, FA), po: programma(VO, FO), pt: programma(VT, FT), tex: []};
       for (const k of ['bv', 'bi', 'bs', 'bt', 'ba']) G[k] = gl.createBuffer(); for (const k of ['vc', 'vs', 'va', 'vq']) G[k] = gl.createVertexArray();
-      luoghi.prepara(gl, programma);
+      luoghi.prepara(gl, programma); treni.prepara(gl, programma, () => map.triggerRepaint());
       gl.bindVertexArray(G.va); gl.bindBuffer(gl.ARRAY_BUFFER, G.bt); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(AV), gl.STATIC_DRAW); attr(0, 3, 28, 0); attr(1, 4, 28, 12);
       gl.bindBuffer(gl.ARRAY_BUFFER, G.ba); gl.bufferData(gl.ARRAY_BUFFER, vicini.byteLength, gl.DYNAMIC_DRAW); attr(2, 4, 20, 0, true); attr(3, 1, 20, 16, true); gl.bindVertexArray(null);
     },
@@ -344,6 +344,13 @@ function creaCitta3D(app) {
     render(_, m) {
       const z = map.getZoom(); if (!G || !D || z < 14.05) return;
       try { disegna(m, z); } catch (e) { console.warn('città 3D', e); G = null; }
+    }};
+  // i treni che passano su un ponte: dopo l'impalcato, con la stessa profondità che usa ponti3d.js
+  let suiPonti = null;
+  const livelloPonti = {id: 'treni3d', type: 'custom', renderingMode: '3d',
+    render() {
+      const f = suiPonti; suiPonti = null; if (!G || !f) return;
+      try { f(); } catch (e) { console.warn('treni 3D', e); }
     }};
   function disegna(m, z) {
     const s = 1 / D.K, M = new Float32Array(16), sc = app.scuro(), T = map.terrain;
@@ -374,6 +381,12 @@ function creaCitta3D(app) {
     if (sc) { gl.uniform3f(U.foglia, .20, .36, .30); gl.uniform3f(U.tronco, .22, .20, .21); } else { gl.uniform3f(U.foglia, .42, .66, .46); gl.uniform3f(U.tronco, .52, .44, .40); }
     if (quanti) { if (!T) gl.drawArraysInstanced(gl.TRIANGLES, 0, nOmbra, quanti); gl.depthMask(true); gl.drawArraysInstanced(gl.TRIANGLES, nOmbra, AV.length / 7 - nOmbra, quanti); }
     gl.depthMask(true); luoghi.solidi(usa, sc, io, z);
+    treni.muovi(M, z, [D.cx, D.cy, ...M.subarray(12)].join(), nQuote, conRilievo ? (x, y) => app.quota(...lngLat(x, y)) : null); treni.disegna(usa, sc, z, false, !!T);
+    suiPonti = () => {
+      const dr = map.painter.depthRangeFor3D; disimballa(); G.tex.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
+      gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      if (!T) gl.depthRange(0, dr[1] * .5); treni.disegna(usa, sc, z, true, !!T); gl.depthRange(...dr); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0);
+    };
     U = usa(G.pc, G.vc);
     gl.uniform1f(U.notte, +sc); gl.uniform1f(U.spigoli, 0); gl.uniform1f(U.forza, sc ? 1.15 : 1);
     const col = sc ? [[.72, .73, .86], [.55, .70, .95]] : [[1, 1, 1], [.80, .90, 1]];
@@ -398,14 +411,15 @@ function creaCitta3D(app) {
         });
       }
       attiva = on; if (!map.getLayer('citta3d')) libera();
-      if (!on) { D = chiesto = null; nRich++; if (W) { W.terminate(); W = null; } return; }   // stile classico: si libera la memoria
+      if (!on) { D = chiesto = null; treni.dati(null); nRich++; if (W) { W.terminate(); W = null; } return; }   // stile classico: si libera la memoria
       if (!map.getLayer('citta3d')) {   // sopra strade e traffico, sotto scritte e percorso
         const L = map.getStyle().layers, i = L.findLastIndex(l => (l['source-layer'] === 'transportation' && l.type === 'line') || /^speed/.test(l.id));
         map.addLayer(livello, (L.slice(i + 1).find(l => l.type === 'symbol' || /^(next|route)-/.test(l.id)) || {}).id);
       }
+      if (map.getLayer('ponti3d') && !map.getLayer('treni3d')) { const L = map.getLayersOrder(); map.addLayer(livelloPonti, L[L.indexOf('ponti3d') + 1]); }   // getStyle() non elenca i livelli WebGL
       chiedi();
     },
     get dati() { return attiva ? D : null; },   // servono anche a campi.js
-    get _dbg() { return {D, vetri, quanti, conRilievo, G, chiesto, W}; },
+    get _dbg() { return {D, vetri, quanti, conRilievo, G, chiesto, W, treni: treni._dbg}; },
   };
 }
