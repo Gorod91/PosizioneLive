@@ -158,7 +158,7 @@ function creaPonti3D(app) {
       return H * smooth(p / H) * (e.f.br ? 1 : smooth(z / 50));
     };
     // stazioni ogni ≤ 8 m lungo le strade alzate
-    const strisce = [], gst = new Map(), edgeOf = new Map(); E.forEach(e => edgeOf.set(e.a + '_' + e.b, e));
+    const strisce = [], gst = new Map(), gsr = new Map(), edgeOf = new Map(); E.forEach(e => edgeOf.set(e.a + '_' + e.b, e));
     for (const {f, vs} of linee) {
       let cur = null; if (!f.br && !vs.some((v, i) => phi[v] > 0)) continue;
       for (let i = 1; i < vs.length; i++) {
@@ -178,14 +178,13 @@ function creaPonti3D(app) {
     }
     const C2 = 30 / 40075016.7;          // griglia per cercare il ponte sotto un punto
     for (const s of strisce) for (let i = 1; i < s.st.length; i++) { const a = s.st[i - 1], b = s.st[i];
-      if (s.c === 7) continue;
-      const k = Math.floor((a.x + b.x) / 2 / C2) * 4e6 + Math.floor((a.y + b.y) / 2 / C2); if (!gst.has(k)) gst.set(k, []); gst.get(k).push([a, b]); }
-    return {strisce, gst, C2, lat0};
+      const g = s.c === 7 ? gsr : gst, k = Math.floor((a.x + b.x) / 2 / C2) * 4e6 + Math.floor((a.y + b.y) / 2 / C2); if (!g.has(k)) g.set(k, []); g.get(k).push([a, b]); }   // gsr: ferrovie, per i treni
+    return {strisce, gst, gsr, C2, lat0};
   }
   // altezza (m, sopra il terreno disegnato) del ponte o rampa sotto il punto, se corre nella stessa direzione; null se non c'è
-  function sopra(lat, lon, hdg, vicino = null) {
-    if (!rete || !rete.gst) return null;
-    const m = maplibregl.MercatorCoordinate.fromLngLat([lon, lat]), {gst, C2} = rete, i0 = Math.floor(m.x / C2), j0 = Math.floor(m.y / C2), M = 40075016.7 * Math.cos(lat * D2R);
+  function sopra(lat, lon, hdg, vicino = null, treno = false) {
+    if (!rete || !rete.gst) return null; const C2 = rete.C2, gst = treno ? rete.gsr : rete.gst; if (!gst.size) return null;
+    const m = maplibregl.MercatorCoordinate.fromLngLat([lon, lat]), i0 = Math.floor(m.x / C2), j0 = Math.floor(m.y / C2), M = 40075016.7 * Math.cos(lat * D2R);
     const ux = Math.sin(hdg * D2R), uy = -Math.cos(hdg * D2R); let best = null;
     for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) for (const [a, b] of gst.get(i * 4e6 + j) || []) {
       const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy; if (!l2) continue;
@@ -443,6 +442,7 @@ function creaPonti3D(app) {
     get on() { return pontiOn; }, set on(v) { pontiOn = v; api.tic(); }, get accesi() { return attivi; },
     // metri sopra il terreno disegnato, se il punto è su un ponte percorso in quella direzione (0 altrove)
     su(lon, lat, hdg) { return attivi ? (sopra(lat, lon, hdg) || 0) * kZoom() : 0; },
+    suFerrovia(lon, lat, hdg) { return attivi ? (sopra(lat, lon, hdg, null, true) || 0) * kZoom() : 0; },
     // tratti di percorso già disegnati sui ponti: a terra non vanno ripetuti
     tratti() { return attivi && altiDi && app.percorso() && app.percorso().pts === altiDi ? alti : []; },
     // di quanti pixel alzare l'auto (è un elemento HTML): altezza del ponte su cui si trova
