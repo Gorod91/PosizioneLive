@@ -1,5 +1,5 @@
 // Città in 3D: lo stile "3D" della mappa. Usato da index.html con creaCitta3D(app); i dati li prepara citta3d-dati.js in un worker.
-// - Case alte il doppio del vero, sempre intere. Chi copre te o il percorso diventa di vetro, tutta insieme.
+// - Case più alte del vero (condomini circa una volta e mezza, vedi case-italiane.js), sempre intere. Chi copre te o il percorso diventa di vetro, tutta insieme.
 // - Dove dietro una casa passa una strada, la casa è trasparente e si vede la strada vera della mappa.
 // - Alberi dove la mappa ha del verde (posizioni inventate): se coprirebbero una strada si ritirano.
 // - Ombre disegnate una volta sola in un'immagine vista dall'alto: rifarle a ogni fotogramma le faceva sfarfallare.

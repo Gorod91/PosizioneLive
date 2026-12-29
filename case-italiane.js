@@ -26,11 +26,11 @@ const caseItaliane = (() => {
         : den > .33 && (vicini.size || a > 300) && h < 24 ? CENTRO
         : noto && h >= 10 ? CONDOMINIO
         : a < 340 || h < 5 ? VILLA : CONDOMINIO;
-      // altezza disegnata, in metri: le casette restano basse e i condomini svettano
+      // altezza disegnata, in metri: a metà fra quella vera e quella esagerata del primo stile 3D (scelta di Francesco), con i piani veri
       const piani = noto ? Math.max(1, Math.round(h / 3.1)) : t === BOX ? 1 : t === VILLA ? (z < .18 && a > 140 ? 1 : 2) : t === CENTRO ? (a < 90 ? 2 : z < .45 ? 3 : 4) : t === CONDOMINIO ? 3 + Math.floor(z * (a > 480 ? 3.6 : 2)) : 2;
-      const m = noto ? h : piani * 3.1, alta = t === BOX ? 3.4 : t === VILLA ? 1.3 * m + .6 : t === CAPANNONE ? 1.2 * Math.max(m, 7) + 1 : t === CENTRO ? (noto ? 1.8 : 1.6) * m + 1 : noto ? 2 * (Math.min(m, 40) + Math.max(0, m - 40) * .4) + 2 : 1.85 * m + 1;
-      c.tipo = t; c.alta = alta; c.piani = Math.max(1, t === BOX || t === CAPANNONE ? 1 : t === VILLA ? Math.min(piani, 3) : Math.round(alta / 5));
-      c.tetto = t === CAPANNONE ? LAMIERA : t === BOX ? (z < .6 ? COPPI : PIANO) : t === CONDOMINIO ? (alta > 32 || z * 7 % 1 < .5 ? PIANO : COPPI) : COPPI;
+      const m = noto ? h : piani * 3.1, esagerata = t === BOX ? 3.4 : t === VILLA ? 1.3 * m + .6 : t === CAPANNONE ? 1.2 * Math.max(m, 7) + 1 : t === CENTRO ? (noto ? 1.8 : 1.6) * m + 1 : noto ? 2 * (Math.min(m, 40) + Math.max(0, m - 40) * .4) + 2 : 1.85 * m + 1, alta = (m + esagerata) / 2;
+      c.tipo = t; c.alta = alta; c.piani = Math.max(1, t === BOX || t === CAPANNONE ? 1 : t === VILLA ? Math.min(piani, 3) : piani);
+      c.tetto = t === CAPANNONE ? LAMIERA : t === BOX ? (z < .6 ? COPPI : PIANO) : t === CONDOMINIO ? (esagerata > 32 || z * 7 % 1 < .5 ? PIANO : COPPI) : COPPI;
       c.tinta = Math.floor(caso(P, 2) * 255); c.persiane = Math.floor(caso(P, 3) * 255);
     });
   }
