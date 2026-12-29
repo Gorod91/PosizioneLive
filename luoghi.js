@@ -8,14 +8,14 @@ function creaLuoghi(COMUNE, app) {
     light: ['#7d9c7c', '#b5705c', '#cfae7c', '#85858f', '#c9b78f', '#5f9a6a', '#6ba675', '#bd6f51', '#5f86ad', '#777883', '#8b857f', '#5c4a40', '#ffffff', '#f2c94c', '#e9d8a6', '#8fcf7c', '#7fb56a'],
     dark: ['#2f4a42', '#6b413a', '#6a5940', '#454650', '#6a6150', '#27523f', '#2c5b46', '#70402f', '#33506f', '#33343d', '#45434a', '#24211f', '#c9ccd6', '#b8963a', '#9d8d66', '#4b8a55', '#356b47'],
   };
-  const SOLIDI = {  // marmo, intonaco, tetto, buio, blu, bianco, pietra, rosso, giallo, metallo, verde, rete, legno, ghiaia, nero, arancio
-    light: ['#f7f5f0', '#ead9bd', '#b9654a', '#4a4550', '#2f6fd0', '#ffffff', '#b5aa99', '#d8453c', '#f0b93a', '#8d929c', '#3f9a6b', '#ffffff', '#8a6242', '#c3b494', '#22242c', '#f08a35'],
-    dark: ['#c3c5cf', '#8f8474', '#7a4538', '#ffcf7a', '#2c62bd', '#e8ecf5', '#77705f', '#b23d38', '#c79a35', '#6a6f7b', '#2f7d58', '#c8ccd8', '#5f4530', '#80765f', '#15161c', '#c06f2c'],
+  const SOLIDI = {  // marmo, intonaco, tetto, buio, blu, bianco, pietra, rosso, giallo, metallo, verde, rete, legno, ghiaia, nero, arancio, viola
+    light: ['#f7f5f0', '#ead9bd', '#b9654a', '#4a4550', '#2f6fd0', '#ffffff', '#b5aa99', '#d8453c', '#f0b93a', '#8d929c', '#3f9a6b', '#ffffff', '#8a6242', '#c3b494', '#22242c', '#f08a35', '#a45fd0'],
+    dark: ['#c3c5cf', '#8f8474', '#7a4538', '#ffcf7a', '#2c62bd', '#e8ecf5', '#77705f', '#b23d38', '#c79a35', '#6a6f7b', '#2f7d58', '#c8ccd8', '#5f4530', '#80765f', '#15161c', '#c06f2c', '#8450ab'],
   };
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255), lista = (o, sc) => o[sc ? 'dark' : 'light'].flatMap(rgb);
 
   // ───────────── modelli: x, y, z, normale, colore. Misure in metri, o da 0 a 1 dove si allungano ─────────────
-  const [MARMO, INTONACO, TETTO, BUIO, BLU, BIANCO, PIETRA, ROSSO, GIALLO, METALLO, VERDE, RETE, LEGNO, GHIAIA, NERO, ARANCIO] = Array.from({length: 16}, (_, i) => i);
+  const [MARMO, INTONACO, TETTO, BUIO, BLU, BIANCO, PIETRA, ROSSO, GIALLO, METALLO, VERDE, RETE, LEGNO, GHIAIA, NERO, ARANCIO, VIOLA] = Array.from({length: 17}, (_, i) => i);
   function modelli() {
     let A = [];
     const tri = (a, b, c, k) => { const u = b.map((v, i) => v - a[i]), w = c.map((v, i) => v - a[i]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1; for (const p of [a, b, c]) A.push(...p, n[0] / l, n[1] / l, n[2] / l, k); };
@@ -26,7 +26,14 @@ function creaLuoghi(COMUNE, app) {
     const cubo = (x, y, a, b, z0, z1, k, su) => tronco(q4(x, y, a, b, z0), q4(x, y, a, b, z1), k, su);
     const trave = (p, q, r, k) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = -(q[1] - p[1]) / d * r, ny = (q[0] - p[0]) / d * r, s = (a, z) => [[a[0] - nx, a[1] - ny, z - r], [a[0] + nx, a[1] + ny, z - r], [a[0] + nx, a[1] + ny, z + r], [a[0] - nx, a[1] - ny, z + r]], P = s(p, p[2]), Q = s(q, q[2]); for (let i = 0; i < 4; i++) quad(P[i], P[(i + 1) % 4], Q[(i + 1) % 4], Q[i], k); };
     const rete = (a, b, c, d) => quad(a, b, c, d, RETE);   // semitrasparente
+    const fiore = (petali, cuore) => {   // cinque petali aperti verso l'alto, gambo e due foglie
+      const v = (g, r, z) => [Math.cos(g) * r, Math.sin(g) * r, z]; tronco(giro(3, .16, 0), giro(3, .16, 3.4), VERDE);
+      for (const g of [.5, 3.6]) { tri([0, 0, .5], v(g - .5, 1.1, 1.5), v(g, 1.9, 1.9), VERDE); tri([0, 0, .5], v(g, 1.9, 1.9), v(g + .5, 1.1, 1.5), VERDE); }
+      for (let i = 0; i < 5; i++) { const g = i * 1.2566, a = v(g - .5, 1.35, 3.9), b = v(g - .22, 2, 4.15), c = v(g + .22, 2, 4.15), d = v(g + .5, 1.35, 3.9), o = [0, 0, 3.4]; tri(o, a, b, petali); tri(o, b, c, petali); tri(o, c, d, petali); }
+      const C = giro(5, .75, 3.7), D = giro(5, .5, 4.2); tronco(C, D, cuore);
+    };
     const F = {
+      fiorerosso() { fiore(ROSSO, GIALLO); }, fiorebianco() { fiore(BIANCO, GIALLO); }, fioreviola() { fiore(VIOLA, ARANCIO); },
       croce() { cubo(0, 0, 3.4, 1.9, 0, 1.3, MARMO); cubo(0, 0, 1.35, 1, 1.3, 13, MARMO); cubo(-3, 0, 1.7, 1, 7.4, 10, MARMO); cubo(3, 0, 1.7, 1, 7.4, 10, MARMO); },
       ospedale() {   // targa blu con la croce bianca, stesa sul tetto; larghezza 1 (mezzo lato)
         cubo(0, 0, 1, 1, 0, .8, BIANCO); cubo(0, 0, .9, .9, .8, 1, BLU); cubo(0, 0, .22, .66, 1, 1.7, BIANCO); cubo(-.44, 0, .22, .22, 1, 1.7, BIANCO); cubo(.44, 0, .22, .22, 1, 1.7, BIANCO);
@@ -74,7 +81,7 @@ function creaLuoghi(COMUNE, app) {
       },
       bandierina() { cubo(0, 0, .09, .09, 0, 4.6, BIANCO); for (const y of [.03, -.03]) tri([0, y, 4.6], [0, y, 3.1], [2.1, y, 3.85], ROSSO); },
     };
-    return ['croce', 'ospedale', 'scivolo', 'altalena', 'pompa', 'porta', 'retetennis', 'retevolley', 'canestro', 'rugby', 'aereo', 'barca', 'tenda', 'casello', 'ghiaia', 'bandierina', 'escavatore', 'camion', 'nastro'].map(k => { A = []; F[k](); return A; });
+    return ['croce', 'ospedale', 'scivolo', 'altalena', 'pompa', 'porta', 'retetennis', 'retevolley', 'canestro', 'rugby', 'aereo', 'barca', 'tenda', 'casello', 'ghiaia', 'bandierina', 'escavatore', 'camion', 'nastro', 'fiorerosso', 'fiorebianco', 'fioreviola'].map(k => { A = []; F[k](); return A; });
   }
 
   // ───────────── shader ─────────────
@@ -144,11 +151,15 @@ function creaLuoghi(COMUNE, app) {
     } else if (tipo == 16) {   // buca di sabbia: ciglio d'erba in ombra, sabbia rastrellata
       float n = macchia(u, h, float(k)), l = macchia(u - vec2(.5, .7), h, float(k)); a = clamp(n / px + .5, 0., 1.); c = tinte[14] * (1. + .03 * sin(length(u) * 5.) * (1. - smoothstep(.2, .7, px))); c = mix(c, tinte[14] * .72, 1. - smoothstep(.7, 1.3 + px, l)); c = mix(tinte[16] * .78, c, smoothstep(.45 - px * .5, .45 + px * .5, n));
     } else if (tipo == 17) { float n = macchia(u, h, float(k)); a = clamp(n / px + .5, 0., 1.); c = acqua(u, n, 2.2);
+    } else if (tipo == 18) {   // aiuola: terra e foglie, macchie di fiorellini in due colori; da lontano si fondono
+      vec3 c1 = k == 0 ? vec3(.86, .27, .25) : k == 1 ? vec3(.96, .93, .88) : vec3(.66, .38, .82), c2 = k == 0 ? vec3(.97, .77, .28) : k == 1 ? vec3(.95, .52, .63) : vec3(.95, .80, .36); c = mix(vec3(.36, .52, .30), vec3(.45, .36, .27), .35);
+      vec2 g = u / .9, i = floor(g), s = fract(sin(vec2(dot(i, vec2(12.9898, 78.233)), dot(i, vec2(39.35, 11.13)))) * 43758.5453), f = fract(g) - .5 - (s - .5) * .62; float macchie = sin(u.x * .55 + sin(u.y * .4)) + sin(u.y * .6 + 1.7), w = px / .9, rag = .19 + .12 * fract(s.x * 7. + s.y * 3.);
+      vec3 fior = mix(c1, c2, smoothstep(-.15, .15, macchie)); c = mix(c, fior, mix(1. - smoothstep(rag - w * .5, rag + w * .5, length(f)), .42, smoothstep(.5, 1.2, w))); if (notte > .5) c *= vec3(.56, .56, .64);
     } else { c = tinte[9] * 1.08; r = 0.; c = mix(c, tinte[13], riga(u.y, .7)); }
     float v = vicino * (1. - smoothstep(1150., 1420., length(q))); col = vec4(mix(c, bianco, clamp(r, 0., 1.)), 1.) * a * v;
   }`;
   const VS = COMUNE + `
-  uniform mat4 M; uniform vec2 io; uniform vec3 tinte[16]; uniform float notte, ritira, scala;
+  uniform mat4 M; uniform vec2 io; uniform vec3 tinte[17]; uniform float notte, ritira, scala;
   layout(location=0) in vec3 p; layout(location=1) in vec4 n; layout(location=2) in vec4 q; layout(location=3) in vec4 w;   // q: x, y, z, larghezza; w: profondità, altezza, giro, quota
   out vec4 C;
   void main(){
@@ -173,7 +184,7 @@ function creaLuoghi(COMUNE, app) {
       gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, G.onde); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, app.acqua().onde()); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.activeTexture(gl.TEXTURE0);
       gl.bindVertexArray(G.v); gl.bindBuffer(gl.ARRAY_BUFFER, G.bv); attr(0, 2, 28, 0); attr(1, 4, 28, 8); attr(2, 1, 28, 24); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, G.bi); gl.bindBuffer(gl.ARRAY_BUFFER, G.bq); attr(3, 1, 4, 0);
-      for (const m of modelli()) { const o = {v: A(), n: m.length / 7, q: 0, b: null, alto: m.reduce((a, v, i) => i % 7 === 2 ? Math.max(a, v) : a, 0)}; gl.bindVertexArray(o.v); gl.bindBuffer(gl.ARRAY_BUFFER, B()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m), gl.STATIC_DRAW); attr(0, 3, 28, 0); attr(1, 4, 28, 12); o.b = B(); gl.bindBuffer(gl.ARRAY_BUFFER, o.b); attr(2, 4, 32, 0, true); attr(3, 4, 32, 16, true); G.M.push(o); }
+      for (const m of modelli()) { const o = {v: A(), n: m.length / 7, q: 0, b: null, alto: m.reduce((a, v, i) => i % 7 === 2 ? Math.max(a, v) : a, 0)}; gl.bindVertexArray(o.v); gl.bindBuffer(gl.ARRAY_BUFFER, B()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m), gl.STATIC_DRAW); attr(0, 3, 28, 0); attr(1, 4, 28, 12); o.b = B(); gl.bindBuffer(gl.ARRAY_BUFFER, o.b); attr(2, 4, 32, 0, true); attr(3, 4, 32, 16, true); o.cresce = [0, 19, 20, 21].includes(G.M.length); G.M.push(o); }
       gl.bindVertexArray(null);
     },
     // carica i dati nuovi e, coi rilievi accesi, la quota del terreno sotto ogni punto. n cambia quando le quote cambiano
@@ -195,9 +206,9 @@ function creaLuoghi(COMUNE, app) {
       const A = D.luoghi.acque; for (let i = 0; i < A.length; i += 2) { const x = A[i], y = A[i + 1], c = M[3] * x + M[7] * y + M[15]; if (c > 0 && Math.abs(M[0] * x + M[4] * y + M[12]) < c * 1.1 && Math.abs(M[1] * x + M[5] * y + M[13]) < c * 1.1) return true; }
       return false;
     },
-    solidi(usa, scuro, io, z) {   // le croci crescono quando la mappa si allontana, così si riconoscono sempre
+    solidi(usa, scuro, io, z) {   // croci e fiori crescono quando la mappa si allontana, così si riconoscono sempre
       if (!G) return;
-      for (const o of G.M) { if (!o.q) continue; const U = usa(G.ps, o.v); gl.uniform3fv(U['tinte[0]'], lista(SOLIDI, scuro)); gl.uniform1f(U.notte, +scuro); gl.uniform2f(U.io, ...io); gl.uniform1f(U.ritira, o.alto); gl.uniform1f(U.scala, o === G.M[0] ? Math.min(1.75, Math.max(.8, 2 ** ((17 - z) * .8))) : 1); gl.drawArraysInstanced(gl.TRIANGLES, 0, o.n, o.q); }
+      for (const o of G.M) { if (!o.q) continue; const U = usa(G.ps, o.v); gl.uniform3fv(U['tinte[0]'], lista(SOLIDI, scuro)); gl.uniform1f(U.notte, +scuro); gl.uniform2f(U.io, ...io); gl.uniform1f(U.ritira, o.alto); gl.uniform1f(U.scala, o.cresce ? Math.min(1.75, Math.max(.8, 2 ** ((17 - z) * .8))) : 1); gl.drawArraysInstanced(gl.TRIANGLES, 0, o.n, o.q); }
     },
   };
 }
