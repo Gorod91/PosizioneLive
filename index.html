@@ -1617,6 +1617,21 @@ function applyTheme() {
   rilievi.via(); styleNow = want; map.setStyle(STYLE[want], {diff: false});   // senza "diff" riparte style.load e i livelli dell'app vengono rimessi
 }
 darkQ.addEventListener?.('change', applyTheme);
+// iOS può togliere la scheda grafica (WebGL) alla pagina in secondo piano e ridargliela al ritorno. MapLibre 4.7.1 riparte, ma
+// riquadri, rilievi e livelli 3D già caricati puntano a memoria che non c'è più: pezzi di mappa neri e case sparite (Francesco,
+// 29/12/2026). Si rimonta tutto come per un cambio di tema. Lo stile viene dalla copia in memoria: al ritorno la rete può mancare.
+const stileCopia = {};
+function copiaStile() {
+  const k = styleNow; if (stileCopia[k]) return;
+  fetch(STYLE[k]).then(r => r.ok ? r.json() : null).then(j => { if (j) stileCopia[k] = j; }).catch(() => {});
+}
+let rimontaT = 0;
+function rimontaMappa() {
+  clearTimeout(rimontaT);
+  rilievi.via(); map.setStyle(stileCopia[styleNow] ? structuredClone(stileCopia[styleNow]) : STYLE[styleNow], {diff: false});
+  // senza rete l'elenco dei riquadri non arriva e MapLibre non lo richiede: si riprova finché c'è
+  rimontaT = setTimeout(() => { if (!map.getSource('openmaptiles')?.tiles) rimontaMappa(); }, 10000);
+}
 // Fonti della mappa (© OpenStreetMap…): MapLibre le richiude solo trascinando la mappa col dito, quindi in guida restavano
 // aperte. Qui si riducono alla "i" dopo 5 secondi (il minimo chiesto da OpenStreetMap) o al primo tocco sulla mappa.
 const ATTRIB_MS = 5000;
@@ -1653,6 +1668,14 @@ function initMap() {
     <g class="dot"><circle cx="23" cy="23" r="12" fill="#fff"/><circle cx="23" cy="23" r="8" fill="#0a5cff"/></g></svg>`;
   marker = new maplibregl.Marker({element:el, rotationAlignment:'map', pitchAlignment:'map'}).setLngLat([10.2118, 45.5416]).addTo(map);
   auto3d.avvia();
+  // Senza scheda grafica niente disegno (andrebbe in errore) e niente cambi di misura: girando il telefono MapLibre leggerebbe
+  // 0 pixel come limite della mappa e la terrebbe così piccola per sempre. Quando la scheda torna, la misura la rifà da solo.
+  for (const k of ['_render', 'resize']) {
+    const f = map[k];
+    map[k] = function (...a) { return this.painter.context.gl.isContextLost() ? this : f.apply(this, a); };
+  }
+  // tolto lo stile vecchio, MapLibre tiene da parte le sue immagini per riusarle: sono morte anche quelle, si buttano
+  map.on('webglcontextrestored', () => { rimontaMappa(); map.painter._tileTextures = {}; });
   // mentre la mappa ti segue 'moveend' arriva a ogni fotogramma: due controlli al secondo bastano
   map.on('moveend', diRado(updateSigns, 500));
   setInterval(updateSigns, 2000);   // inizio/fine guida e nuovi percorsi anche a mappa ferma
@@ -1676,6 +1699,7 @@ function initMap() {
     return undefined;
   };
   map.on('style.load', () => {
+    copiaStile();
     corsie.stile(map);
     // strade più contrastate: bordi marcati su tutte le strade, edifici più tenui
     const dark = styleNow === 'dark';
