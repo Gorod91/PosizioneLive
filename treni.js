@@ -1,10 +1,12 @@
 // Treni nello stile 3D: convogli inventati che corrono sui binari veri. Usato da citta3d.js con creaTreni(COMUNE, app).
 // - I binari li prepara treni-dati.js. Quanti treni, di che tipo e quando passano è a caso; dove c'è il doppio binario tengono la sinistra.
+// - Mai un treno sui binari che incrociano la strada di chi guida (percorso, o strada davanti all'auto): confonderebbe le idee.
 // - Davanti al percorso il treno diventa trasparente, come le case. In galleria sparisce all'imbocco; sui ponti di ponti3d.js sta sopra.
 // - Da fermi la mappa si ridisegna 15 volte al secondo solo se si vede un treno; dopo due minuti senza muoverla si fermano, per la batteria.
+/* global maplibregl */
 /* exported creaTreni */
 function creaTreni(COMUNE, app) {
-  const OGNI = 66, PAUSA = 120, MASSIMO = 6, Z0 = 14.5, POSTI = 18;   // ms fra i disegni da fermi; secondi; treni insieme; zoom da cui si vedono; numeri per vagone
+  const OGNI = 66, PAUSA = 120, MASSIMO = 6, Z0 = 14.5, POSTI = 19, DIETRO = 300;   // ms fra i disegni da fermi; secondi; treni insieme; zoom da cui si vedono; numeri per vagone; metri di percorso già fatto che contano ancora
 
   // ───────────── modelli: x in avanti, y a sinistra, z in su, metri veri ─────────────
   const [LIVREA, FASCIA, VETRO, TETTO, NERO, FARO, METALLO, OMBRA] = Array.from({length: 8}, (_, i) => i);
@@ -61,28 +63,55 @@ function creaTreni(COMUNE, app) {
   const libero = (b, s, lungo, verso) => treni.every(t => !divide(t.b, b) || (t.b === b && t.verso === verso && Math.abs(t.s - s) > Math.max(t.lungo, lungo) + 500));
   const siVede = (x, y, m = 1.25) => { const M = ultimaM; if (!M) return false; const c = M[3] * x + M[7] * y + M[15]; return c > 0 && Math.abs(M[0] * x + M[4] * y + M[12]) < c * m && Math.abs(M[1] * x + M[5] * y + M[13]) < c * m; };
   const O = new Float64Array(6), Q = new Float64Array(6);
+  // ---- binari vietati: quelli che da qualche parte incrociano il percorso ancora da fare, anche su un ponte o in un sottopasso
+  let visto = null;   // percorso con cui sono stati cercati gli incroci
+  const metri = (lng, lat) => { const m = maplibregl.MercatorCoordinate.fromLngLat([lng, lat]); return [(m.x - D.cx) * D.K, (D.cy - m.y) * D.K]; };
+  function incroci(b, ax, ay, bx, by, f) {   // f(quanto manca, da 0 a 1 lungo a-b) per ogni punto in cui il binario taglia il segmento
+    const p = b.p, dx = bx - ax, dy = by - ay; if (Math.max(ax, bx) < b.x0 || Math.min(ax, bx) > b.x1 || Math.max(ay, by) < b.y0 || Math.min(ay, by) > b.y1) return;
+    for (let i = 3; i < p.length; i += 3) { const ex = p[i] - p[i - 3], ey = p[i + 1] - p[i - 2], den = dx * ey - dy * ex; if (!den) continue; const t = ((p[i - 3] - ax) * ey - (p[i - 2] - ay) * ex) / den, u = ((p[i - 3] - ax) * dy - (p[i - 2] - ay) * dx) / den; if (t >= 0 && t <= 1 && u >= 0 && u <= 1) f(t); }
+  }
+  function vieta(ora) {
+    if (!D) return; const R = app.percorso(), pts = R && R.pts;
+    if (!visto || visto.D !== D || visto.pts !== pts) {
+      visto = {D, pts}; const P = pts ? pts.map(q => metri(q[1], q[0])) : [];
+      for (const b of D.binari) {
+        if (b.x0 == null) { b.x0 = b.y0 = 1e9; b.x1 = b.y1 = -1e9; for (let i = 0; i < b.p.length; i += 3) { b.x0 = Math.min(b.x0, b.p[i]); b.x1 = Math.max(b.x1, b.p[i]); b.y0 = Math.min(b.y0, b.p[i + 1]); b.y1 = Math.max(b.y1, b.p[i + 1]); } }
+        b.ultimo = -1e9; for (let i = 1; i < P.length; i++) incroci(b, ...P[i - 1], ...P[i], t => { b.ultimo = Math.max(b.ultimo, R.cum[i - 1] + (R.cum[i] - R.cum[i - 1]) * t); });   // metri di percorso dell'ultimo incrocio
+      }
+    }
+    const s = app.sAdesso(), io = app.io(), marcia = app.inMarcia(), q = io && metri(io[1], io[0]), h = app.direzione() * Math.PI / 180, sx = Math.sin(h), sy = Math.cos(h);
+    for (const b of D.binari) {
+      if (q && marcia) { incroci(b, q[0] - sx * 150, q[1] - sy * 150, q[0] + sx * 800, q[1] + sy * 800, () => { b.fino = ora + 20; }); }
+      else if (b.fino && b.vietato) b.fino = ora + 20;   // fermo al passaggio a livello: resta vietato
+      b.vietato = b.ultimo > s - DIETRO || b.fino > ora;
+    }
+    for (const t of treni) if (t.b.vietato) t.via = true;
+  }
   function nuovoTreno(subito) {   // subito: i binari sono appena arrivati, il treno può essere già a metà strada
-    if (!D || !D.binari.length) return; const tot = D.binari.reduce((a, b) => a + b.L, 0); let r = Math.random() * tot, b = D.binari[0]; for (const q of D.binari) { b = q; r -= q.L; if (r < 0) break; }
+    if (!D || !D.binari.length) return; const B = D.binari.filter(b => !b.vietato); if (!B.length) return; let r = Math.random() * B.reduce((a, b) => a + b.L, 0), b = B[0]; for (const q of B) { b = q; r -= q.L; if (r < 0) break; }
     const tipo = b.lato ? uno(['regionale', 'regionale', 'intercity', 'veloce', 'merci']) : uno(['regionale', 'regionale', 'regionale', 'merci']), vagoni = componi(tipo), lungo = vagoni.reduce((a, v) => a + v.L + .5, 0);
     const verso = b.lato ? -b.lato : Math.random() < .5 ? 1 : -1, dentro = subito ? caso(0, b.L) : 0, s = verso > 0 ? dentro : b.L - dentro; if (!libero(b, s, lungo, verso)) return;
     if (subito === 'nascosto') for (let d = 0; d <= lungo; d += 40) { punto(b, s - verso * d, O); if (siVede(O[0], O[1])) return; }   // non deve comparire dal nulla sotto gli occhi
-    treni.push({b, s, verso, v: caso(...VELOCE[tipo]), tipo, vagoni, lungo});
+    treni.push({b, s, verso, v: caso(...VELOCE[tipo]), tipo, vagoni, lungo, a: 1});
   }
-  const quanti = () => D ? Math.min(MASSIMO, Math.ceil(D.binari.reduce((a, b) => a + b.L, 0) / 2600)) : 0;
+  const quanti = () => D ? Math.min(MASSIMO, Math.ceil(D.binari.reduce((a, b) => a + (b.vietato ? 0 : b.L), 0) / 2600)) : 0;
   function dati(N) {   // dati nuovi: il centro è cambiato, ogni treno si riaggancia al binario su cui era
-    const V = D; D = N; nQ = -1; if (!N) { treni = []; ultimaM = null; clearTimeout(timer); return; }
+    const V = D; D = N; nQ = -1; if (!N) { visto = null; treni = []; ultimaM = null; clearTimeout(timer); return; }
     if (V) treni = treni.filter(t => {
       const su = d => { punto(t.b, t.s - t.verso * d, O); return [(V.cx + O[0] / V.K - N.cx) * N.K, (N.cy - V.cy + O[1] / V.K) * N.K, O[2] * t.verso, O[3] * t.verso]; }, a = su(0), z = su(t.lungo * .5); let meglio = null;
       for (const b of N.binari) { const q = aggancia(b, a); if (!q || q.d > 3) continue; const c = aggancia(b, z), voto = q.d + (c ? Math.min(20, c.d) : 20); if (!meglio || voto < meglio.voto) meglio = {b, voto, ...q}; }
       if (!meglio) return false; t.b = meglio.b; t.s = meglio.s; t.verso = meglio.verso; return true;
     });
+    if (V) for (const b of N.binari) for (const o of V.binari) if (o.fino) { const m = o.p.length / 6 | 0, q = aggancia(b, [(V.cx + o.p[m * 3] / V.K - N.cx) * N.K, (N.cy - V.cy + o.p[m * 3 + 1] / V.K) * N.K, 0, 0]); if (q && q.d < 3) { b.fino = Math.max(b.fino || 0, o.fino); b.vietato = o.vietato; } }
+    vieta(performance.now() / 1000);
     const primo = !V || !treni.length; for (let i = 0; i < 12 && treni.length < quanti(); i++) nuovoTreno(primo && !ultimaM ? 'primo' : 'nascosto');
   }
   function aggancia(b, [x, y, dx, dy]) {
-    let r = null; const p = b.p; for (let i = 3; i < p.length; i += 3) { const ex = p[i] - p[i - 3], ey = p[i + 1] - p[i - 2], L = p[i + 2] - p[i - 1]; if (!L) continue; const w = (ex * dx + ey * dy) / L; if (Math.abs(w) < .8) continue; const t = Math.max(0, Math.min(1, ((x - p[i - 3]) * ex + (y - p[i - 2]) * ey) / L / L)), d = Math.hypot(p[i - 3] + ex * t - x, p[i - 2] + ey * t - y); if (!r || d < r.d) r = {d, s: p[i - 1] + L * t, verso: Math.sign(w)}; } return r;
+    let r = null; const p = b.p; for (let i = 3; i < p.length; i += 3) { const ex = p[i] - p[i - 3], ey = p[i + 1] - p[i - 2], L = p[i + 2] - p[i - 1]; if (!L) continue; const w = (ex * dx + ey * dy) / L; if ((dx || dy) && Math.abs(w) < .8) continue; const t = Math.max(0, Math.min(1, ((x - p[i - 3]) * ex + (y - p[i - 2]) * ey) / L / L)), d = Math.hypot(p[i - 3] + ex * t - x, p[i - 2] + ey * t - y); if (!r || d < r.d) r = {d, s: p[i - 1] + L * t, verso: Math.sign(w)}; } return r;
   }
   function avanza() {
     const ora = performance.now() / 1000, dt = Math.min(.7, ora - prima); prima = ora; passo += ((ora - mossa < PAUSA ? 1 : 0) - passo) * (1 - Math.exp(-dt / .8)); if (passo < .02) passo = 0;
+    vieta(ora); for (const t of treni) if (t.via) t.a -= dt / .8; treni = treni.filter(t => t.a > 0);   // chi si trova su un binario appena vietato svanisce
     for (const t of treni) {   // chi ne raggiunge un altro sullo stesso binario rallenta e lo segue
       let v = t.v; for (const o of treni) if (o !== t && o.b === t.b && o.verso === t.verso) { const spazio = (o.s - t.s) * t.verso - o.lungo; if (spazio > -o.lungo && spazio < 250) v = Math.min(v, o.v * Math.max(0, Math.min(1, spazio / 120))); }
       t.s += t.verso * v * dt * passo;
@@ -99,25 +128,25 @@ function creaTreni(COMUNE, app) {
   // ───────────── WebGL ─────────────
   const VS = COMUNE + `
   uniform mat4 M; uniform vec3 tinte[8]; uniform float notte, largo, alto, davanti;
-  layout(location=0) in vec3 p; layout(location=1) in vec4 n; layout(location=2) in vec4 q; layout(location=3) in vec4 w; layout(location=4) in vec4 e; layout(location=5) in vec3 c1; layout(location=6) in vec3 c2;
+  layout(location=0) in vec3 p; layout(location=1) in vec4 n; layout(location=2) in vec4 q; layout(location=3) in vec4 w; layout(location=4) in vec4 e; layout(location=5) in vec3 c1; layout(location=6) in vec4 c2;
   // q: x, y, quota dietro e davanti; w: verso, inizio e fine del pezzo che si vede; e: alzata dietro e davanti, luce, mezzo passo fra i carrelli
-  out vec3 C, P; out vec2 x; flat out vec3 taglio; flat out float base;
+  out vec3 C, P; flat out float pieno; out vec2 x; flat out vec3 taglio; flat out float base;
   void main(){
-    int k = int(n.w + .5); mat2 R = mat2(w.x, w.y, -w.y, w.x); float t = clamp(p.x / e.w * .5 + .5, -.4, 1.4), b = mix(quota0(q.z) + e.x, quota0(q.w) + e.y, t), g = bordo(q.xy);
+    int k = int(n.w + .5); pieno = c2.w; mat2 R = mat2(w.x, w.y, -w.y, w.x); float t = clamp(p.x / e.w * .5 + .5, -.4, 1.4), b = mix(quota0(q.z) + e.x, quota0(q.w) + e.y, t), g = bordo(q.xy);
     P = vec3(q.xy + R * (p.xy * vec2(1., largo)), b + p.z * alto * g); base = b; x = vec2(p.x, p.z); taglio = vec3(w.zw, float(k));
-    vec3 N = vec3(R * n.xy, n.z); vec3 c = k == 0 ? c1 : k == 1 ? c2 : tinte[k]; if (notte > .5 && k < 2) c *= vec3(.52, .53, .62);
+    vec3 N = vec3(R * n.xy, n.z); vec3 c = k == 0 ? c1 : k == 1 ? c2.rgb : tinte[k]; if (notte > .5 && k < 2) c *= vec3(.52, .53, .62);
     float luce = .70 + .2 * max(0., dot(N.xy, vec2(-.57, -.82))) + .28 * max(0., N.z); if (k == ${FARO}) { c = e.z > .5 ? vec3(1., .97, .86) : e.z < -.5 ? vec3(.95, .16, .12) : tinte[${NERO}]; luce = 1.; } if (k == ${VETRO} && notte > .5) luce = 1.;
     C = c * luce; gl_Position = g < .05 ? vec4(2., 2., 2., 1.) : M * vec4(P, 1.);
     if (davanti > 0.) { vec4 v = M * vec4(P.xy + normalize(cam.xy - P.xy) * davanti * .5, P.z + davanti, 1.); gl_Position.z = v.z / v.w * gl_Position.w; }   // sul ponte: un po' davanti all'impalcato, che fa lo stesso
   }`;
   const FS = COMUNE + `
-  uniform float notte, sopra, forza; in vec3 C, P; in vec2 x; flat in vec3 taglio; flat in float base; out vec4 col;
+  uniform float notte, sopra, forza; in vec3 C, P; flat in float pieno; in vec2 x; flat in vec3 taglio; flat in float base; out vec4 col;
   void main(){
     if (x.x < taglio.x || x.x > taglio.y) discard;
-    if (taglio.z > 6.5) { col = vec4(.04, .05, .09, 1.) * .30 * forza; return; }
+    if (taglio.z > 6.5) { col = vec4(.04, .05, .09, 1.) * .30 * forza * pieno; return; }
     vec3 c = C; if (taglio.z > 1.5 && taglio.z < 2.5) { float w = fwidth(x.x) / 2.4, f = abs(fract(x.x / 2.4) - .5); c *= mix(1. - .45 * smoothstep(.40 - w, .40 + w, f), .92, smoothstep(.3, .8, w)); }   // montanti fra i finestrini
     float a = 1.; if (sopra < .5) { vec2 g = dietro(P, base); a = 1. - .62 * (1. - smoothstep(1., 6., via(g))); }
-    a *= forza; col = vec4(c * a, a);
+    a *= forza * pieno; col = vec4(c * a, a);
   }`;
   let gl = null, G = null;
   const TINTE = {light: ['#ffffff', '#ffffff', '#39424f', '#aeb3bd', '#33343c', '#ffffff', '#8d929c', '#000000'], dark: ['#ffffff', '#ffffff', '#ffcf7a', '#565b69', '#16171d', '#ffffff', '#5b606c', '#000000']};
@@ -138,7 +167,7 @@ function creaTreni(COMUNE, app) {
         const x = (O[0] + Q[0]) / 2 - dy * fuori, y = (O[1] + Q[1]) / 2 + dx * fuori; if (Math.max(Math.abs(x), Math.abs(y)) > D.RAGGIO) continue;
         const alt = o => quota ? b.q[o[4] - 1] + (b.q[o[4]] - b.q[o[4] - 1]) * mu(o[5]) : 0, h = Math.atan2(dx, dy) * 180 / Math.PI, su = o => app.ponte ? app.ponte((D.cx + o[0] / K) * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (D.cy - o[1] / K)))) * 180 / Math.PI, h) : 0;
         let q1 = alt(Q), q2 = alt(O), s1 = su(Q), s2 = su(O), t0 = da, t1 = a; const suPonte = s1 > .25 || s2 > .25; if (v.giro < 0) { [q1, q2, s1, s2] = [q2, q1, s2, s1]; [t0, t1] = [-a, -da]; dx = -dx; dy = -dy; }
-        (suPonte ? G.M[v.m].ponte : G.M[v.m].terra).push(x, y, q1, q2, dx, dy, t0, t1, s1, s2, v.luce, pa, ...v.a, ...v.b);
+        (suPonte ? G.M[v.m].ponte : G.M[v.m].terra).push(x, y, q1, q2, dx, dy, t0, t1, s1, s2, v.luce, pa, ...v.a, ...v.b, t.a);
       }
     }
   }
@@ -148,7 +177,7 @@ function creaTreni(COMUNE, app) {
       libera(); gl = g; disegna_ = ridisegna; G = {p: programma(VS, FS), M: []};
       for (const k of NOMI) { A = []; const l = LUNGO[k] / 2; quad([-l, -1.7, .05], [l + .5, -1.7, .05], [l + .5, 2.3, .05], [-l, 2.3, .05], OMBRA); F[k]();
         const m = {v: gl.createVertexArray(), bf: gl.createBuffer(), bi: gl.createBuffer(), n: A.length / 7 - 6, terra: [], ponte: []}; gl.bindVertexArray(m.v); gl.bindBuffer(gl.ARRAY_BUFFER, m.bf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(A), gl.STATIC_DRAW); attr(0, 3, 28, 0); attr(1, 4, 28, 12);
-        gl.bindBuffer(gl.ARRAY_BUFFER, m.bi); let da = 0; [4, 4, 4, 3, 3].forEach((n, i) => { attr(i + 2, n, POSTI * 4, da, true); da += n * 4; }); G.M.push(m); }
+        gl.bindBuffer(gl.ARRAY_BUFFER, m.bi); let da = 0; [4, 4, 4, 3, 4].forEach((n, i) => { attr(i + 2, n, POSTI * 4, da, true); da += n * 4; }); G.M.push(m); }
       gl.bindVertexArray(null);
     },
     // M: da metri a schermo; quota(x, y): terreno coi rilievi accesi, n cambia quando cambia
