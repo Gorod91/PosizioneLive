@@ -1441,6 +1441,9 @@ const rilievi = (() => {
     frame(dt) {
       const vuole = on && vicini && !corsie.vuole && map.getPitch() > (map.terrain ? 5 : 10);
       if (!map.terrain) { if (vuole && map.getSource('route') && map.getSource('openmaptiles')?.tiles && !map.isEasing()) accendi(); return; }   // le strade da spianare vengono dai riquadri della mappa
+      // MapLibre 4.7.1: dopo un'animazione (panoramica del percorso) la quota della telecamera resta bloccata. Se poi il rilievo si alza,
+      // il terreno le sale sopra e la mappa diventa nera: finita l'animazione, o alzato il dito, la quota torna a seguire il terreno
+      if (map._elevationFreeze && !map.isMoving()) { map._elevationFreeze = false; map.triggerRepaint(); }
       if (k < .01 && vuole && !map.isSourceLoaded('quote3d')) return;   // si alza quando le quote sono arrivate
       const a = vuole ? meta : 0;
       if (k !== a) {
