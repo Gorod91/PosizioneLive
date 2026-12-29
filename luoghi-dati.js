@@ -4,9 +4,9 @@
 /* exported luoghiDati */
 const luoghiDati = (() => {
   // tipi dei disegni a terra e dei modelli: gli stessi numeri sono in luoghi.js
-  const T = {TINTA: 0, CALCIO: 1, TENNIS: 2, BASKET: 3, PALLAVOLO: 4, POSTO: 5, BINARIO: 6, PISTA: 7, RULLAGGIO: 8, CAMPO: 9, TESTATA: 10, PISCINA: 11, CIMITERO: 12, CAVA: 13, FAIRWAY: 14, GREEN: 15, SABBIA: 16, LAGHETTO: 17};
+  const T = {TINTA: 0, CALCIO: 1, TENNIS: 2, BASKET: 3, PALLAVOLO: 4, POSTO: 5, BINARIO: 6, PISTA: 7, RULLAGGIO: 8, CAMPO: 9, TESTATA: 10, PISCINA: 11, CIMITERO: 12, CAVA: 13, FAIRWAY: 14, GREEN: 15, SABBIA: 16, LAGHETTO: 17, AIUOLA: 18};
   const COLORI = {atletica: 1, giochi: 2};
-  const MODELLI = ['croce', 'ospedale', 'scivolo', 'altalena', 'pompa', 'porta', 'retetennis', 'retevolley', 'canestro', 'rugby', 'aereo', 'barca', 'tenda', 'casello', 'ghiaia', 'bandierina', 'escavatore', 'camion', 'nastro'];
+  const MODELLI = ['croce', 'ospedale', 'scivolo', 'altalena', 'pompa', 'porta', 'retetennis', 'retevolley', 'canestro', 'rugby', 'aereo', 'barca', 'tenda', 'casello', 'ghiaia', 'bandierina', 'escavatore', 'camion', 'nastro', 'fiorerosso', 'fiorebianco', 'fioreviola'];
   const nuovo = () => ({sport: new Map(), zone: [], corsie: [], binari: [], piste: [], moli: [], punti: []});
 
   // un oggetto del riquadro, se riguarda i luoghi (chiamata per ogni oggetto letto)
@@ -17,6 +17,7 @@ const luoghiDati = (() => {
       const t = c === 'hospital' && s === 'hospital' ? 'ospedale' : c === 'fuel' && s === 'fuel' ? 'benzina' : c === 'playground' ? 'giochi' : s === 'camp_site' ? 'campeggio' : '';   // i caselli ('casello') restano fuori finché il numero di porte non è quello vero
       if (t && f.lines[0]) R.punti.push({t, id: f.id, p: m(f.lines[0])[0]});
     } else if (L.name === 'landuse' && f.type === 3 && /^(cemetery|pitch|track|playground|hospital|quarry)$/.test(c)) R.zone.push({t: c, id: f.id, r: f.lines.map(m)});
+    else if (L.name === 'landcover' && f.type === 3 && s === 'flowerbed') R.zone.push({t: 'aiuola', id: f.id, r: f.lines.map(m)});
     else if (f.type === 3 && ((L.name === 'water' && c === 'swimming_pool') || s === 'golf_course')) R.zone.push({t: s || c, id: f.id, r: f.lines.map(m)});
     else if (L.name === 'transportation' && f.type === 2 && c === 'pier') for (const l of f.lines) R.moli.push(m(l));
     else if (L.name === 'aeroway' && f.type === 2 && /^(runway|taxiway)$/.test(c)) for (const l of f.lines) R.piste.push({t: c, ref: p.ref || f.id, l: m(l)});
@@ -45,7 +46,7 @@ const luoghiDati = (() => {
   function prepara(RR, case_, E) {
     const {X, Y, RAGGIO, strada, earcut} = E, V = [], I = [], M = MODELLI.map(() => []), via = new Set();
     const metri = l => l.map(p => [X(p), Y(p)]), qui = (x, y, m = 0) => Math.abs(x) < RAGGIO - m && Math.abs(y) < RAGGIO - m;
-    const LIBERI = {bandierina: 11, pompa: 9, tenda: 6, casello: 8};   // metri senza alberi attorno
+    const LIBERI = {bandierina: 11, pompa: 9, tenda: 6, casello: 8, fiorerosso: 5, fiorebianco: 5, fioreviola: 5};   // metri senza alberi attorno
     const modello = (k, x, y, z, sx, h, rot, sy = sx) => { M[MODELLI.indexOf(k)].push(x, y, z, sx, sy, h, rot); if (LIBERI[k]) E.sgombra(x, y, LIBERI[k]); };
     // rettangolo a terra: u lungo c,s e v di traverso, in metri dal centro
     const acque = [];   // centri di piscine e laghetti
@@ -156,6 +157,21 @@ const luoghiDati = (() => {
     const casa = (x, y, m) => { let best = null, d0 = m; for (const c of C) { if (Math.hypot(c.P[0][0][0] - x, c.P[0][0][1] - y) > 200) continue; if (dentro(x, y, c.P)) return c; for (const [a, b] of c.P[0]) { const d = Math.hypot(a - x, b - y); if (d < d0) { d0 = d; best = c; } } } return best; };
     const nelle = z => C.filter(c => { const p = rettangolo(c.P[0]); return inZona(z, p.x, p.y); });
     const posto = (x, y) => qui(x, y, 5) && E.libero(x, y) && !E.acqua(x, y) && strada(x, y) > 3, caso = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+
+    // ---- aiuole segnalate in mappa: terra coi fiorellini e qualche fiore grande, che si riconosca anche da lontano
+    const aiuole = [];
+    for (const z of Z) if (z.t === 'aiuola') {
+      const {x, y, a, b, c, s} = z.R, k = Math.floor(caso(Math.round(4 * a), Math.round(4 * b)) * 3), i0 = V.length / 7;   // il colore viene dalla forma: resta uguale quando si ricaricano i dati
+      z.pezzi.forEach(r => tinta(r, T.AIUOLA * 16 + k)); for (let i = i0; i < V.length / 7; i++) { V[i * 7 + 2] = V[i * 7] - x; V[i * 7 + 3] = V[i * 7 + 1] - y; }
+      const S = Math.max(9, Math.sqrt(4 * a * b / 14)), nu = Math.max(1, Math.round(2 * a / S)), nv = Math.max(1, Math.round(2 * b / S)), F = []; let meglio = null;
+      for (let i = 0; i < nu * 3; i++) for (let j = 0; j < nv * 3; j++) {   // tre prove per lato: in un'aiuola stretta o curva il centro può cadere fuori
+        const u = ((i + .5) / nu / 3 * 2 - 1) * a, v = ((j + .5) / nv / 3 * 2 - 1) * b, px = x + u * c - v * s, py = y + u * s + v * c; if (!qui(px, py, 5) || !inZona(z, px, py) || casa(px, py, 0)) continue;
+        const d = Math.min(3, strada(px, py)); if (!meglio || d > meglio[2]) meglio = [px, py, d]; if (d > 1.5 && F.every(q => Math.hypot(q[0] - px, q[1] - py) > S * .8)) F.push([px, py]);
+      }
+      if (!F.length && meglio) F.push(meglio); F.forEach(([px, py], i) => aiuole.push([px, py, (k + i) % 3]));
+    }
+    aiuole.sort((p, q) => Math.hypot(p[0], p[1]) - Math.hypot(q[0], q[1])).slice(0, 500).forEach(([x, y, k]) => { const g = .85 + .3 * caso(Math.round(x), Math.round(y)); modello(['fiorerosso', 'fiorebianco', 'fioreviola'][k], x, y, 0, g, g, caso(Math.round(y), 3) * 6.28); });
+
     for (const p of punti.values()) {
       if (p.t === 'ospedale' && !Z.some(z => z.t === 'hospital' && inZona(z, p.x, p.y))) { const e = casa(p.x, p.y, 15); if (e) tetto(e); }
       else if (p.t === 'benzina') distributore(p);
