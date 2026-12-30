@@ -158,6 +158,19 @@ function forma(R, nodi, archi) {
   P.lungo = P.cum.at(-1); P.tempo = P.tempi.at(-1); P.passi = indicazioni(R, P); P.strisce = P.passi.filter(p => p.tipo === 'strisce').length;
   return P;
 }
+// più tratti di fila (uno per tappa) diventano un percorso solo; fermate = metri a cui sta ogni tappa, l'ultima è la meta
+function unisci(R, tratti, nomi) {
+  const P = {R, KX: R.KX, nodi: tratti[0].nodi.slice(0, 1), archi: [], pts: tratti[0].pts.slice(0, 1), alt: tratti[0].alt.slice(0, 1), cum: [0], tempi: [0], scale: 0, strisce: 0, sale: 0, scende: 0, passi: [], fermate: [], visti: tratti[0].visti, modo: tratti[0].modo};
+  tratti.forEach((q, k) => {
+    const s = P.cum.at(-1), t = P.tempi.at(-1);
+    for (let i = 1; i < q.nodi.length; i++) { P.nodi.push(q.nodi[i]); P.archi.push(q.archi[i - 1]); P.pts.push(q.pts[i]); P.alt.push(q.alt[i]); P.cum.push(s + q.cum[i]); P.tempi.push(t + q.tempi[i]); }
+    for (const v of ['scale', 'strisce', 'sale', 'scende']) P[v] += q[v];
+    const fine = P.cum.at(-1); P.fermate.push(fine);
+    for (const o of q.passi) if (o.tipo !== 'arrivo') P.passi.push({...o, s: o.s + s, fine: o.fine + s});
+    const o = k < tratti.length - 1 ? {tipo: 'tappa', s: fine, fine, k, nome: nomi[k]} : {tipo: 'arrivo', s: fine, fine}; o.testo = testo(o); P.passi.push(o);
+  });
+  P.lungo = P.cum.at(-1); P.tempo = P.tempi.at(-1); return P;
+}
 // punto del percorso a s metri, e direzione guardando un po' prima e un po' dopo (le spezzate dei marciapiedi non contano)
 function punto(P, s) {
   s = Math.max(0, Math.min(P.lungo, s)); let a = 1, b = P.cum.length - 1; while (a < b) { const m = (a + b) >> 1; if (P.cum[m] < s) a = m + 1; else b = m; }
@@ -206,7 +219,7 @@ function indicazioni(R, P) {
 function punto2alt(P, s) { const q = punto(P, s); return P.alt[q.i] + (P.alt[q.i + 1] - P.alt[q.i]) * q.t; }
 const inVia = n => n ? ' in ' + n : '';
 function testo(o) {
-  if (o.tipo === 'arrivo') return 'Sei arrivato';
+  if (o.tipo === 'arrivo') return 'Sei arrivato'; if (o.tipo === 'tappa') return 'Tappa: ' + o.nome;
   if (o.tipo === 'scale') { const v = o.su ? 'ali le scale' : 'cendi le scale'; return Math.abs(o.ang || 0) > 45 ? `A ${o.ang > 0 ? 'destra' : 'sinistra'}, s${v}` : 'S' + v; }
   const lato = o.ang > 0 ? 'destra' : 'sinistra', a = Math.abs(o.ang || 0);
   if (o.tipo === 'strisce') return (a > 45 ? `A ${lato}, attraversa` : 'Attraversa') + (o.nome ? ' ' + o.nome : '') + (o.sem ? ' al semaforo' : '');
@@ -222,7 +235,7 @@ function dove(R, P, s) {
 function posizione(P, p, s0, s1, atteso) {
   let best = null;
   for (let i = 1; i < P.cum.length; i++) {
-    if (P.cum[i] < s0) continue; if (P.cum[i - 1] > s1) break;
+    if (P.cum[i] < s0) continue; if (i > 1 && P.cum[i - 1] >= s1) break;
     const a = P.pts[i - 1], b = P.pts[i], ax = (a[0] - p[1]) * P.KX, ay = (a[1] - p[0]) * KY, dx = (b[0] - a[0]) * P.KX, dy = (b[1] - a[1]) * KY;
     const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1))), s = P.cum[i - 1] + (P.cum[i] - P.cum[i - 1]) * t, d = Math.hypot(ax + t * dx, ay + t * dy), c = d + Math.abs(s - atteso) * .08;
     if (!best || c < best.c) best = {s, d, c};
@@ -230,6 +243,6 @@ function posizione(P, p, s0, s1, atteso) {
   return best;
 }
 const tempoA = (P, s) => { const q = punto(P, s); return P.tempi[q.i] + (P.tempi[q.i + 1] - P.tempi[q.i]) * q.t; };
-return {PASSO, leggi, creaRete, aggancia, cerca, punto, verso, posizione, dove, tempoA, testo};
+return {PASSO, leggi, creaRete, aggancia, cerca, unisci, punto, verso, posizione, dove, tempoA, testo};
 })();
 if (typeof module !== 'undefined') module.exports = Piedi;
