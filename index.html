@@ -763,6 +763,21 @@ body:is(.prev,.nav,.wpre,.wnav) #askgo{background:var(--btn)}
   body.nav:not(.tedit) #tnext{background:var(--panel)}body.nav:not(.tedit) #tnext .sn{box-shadow:0 0 0 4px var(--panel)}
   body.nav:not(.tedit) #spdrow{left:calc(var(--side) + env(safe-area-inset-left));bottom:max(14px,var(--sab))}
 }
+/* ---- stazioni di servizio in autostrada: la prossima e quella dopo. In un angolo della mappa, lontano dalle indicazioni;
+   si nascondono con i tasti tondi, la panoramica, la strada più veloce e gli avvisi che stanno lì ---- */
+#serv{position:fixed;right:calc(12px + env(safe-area-inset-right));top:calc(32px + env(safe-area-inset-top));z-index:1;display:none;width:min(calc(100vw - var(--turnr,232px) - 20px),200px);box-sizing:border-box;padding:5px 11px 5px 7px;border-radius:17px;background:var(--panel);box-shadow:0 5px 16px rgba(0,0,0,.35);pointer-events:none}
+body.nav:not(.ctl,.tedit,.srch) #serv.show{display:block}
+#recenter.show~#serv,body:has(#short.show,#sheet.open,#prefs.open,#reach.show) #serv{display:none!important}
+#serv>div{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:4px 0;font-size:16px;line-height:1.15}
+#serv>div+div{border-top:1px solid #ffffff24;font-size:14px;opacity:.75}
+#serv svg{width:27px;height:27px}#serv>div+div svg{width:20px;height:20px;margin:0 3.5px}
+#serv rect{fill:#0b4fb3}#serv path{fill:#fff;fill-rule:evenodd;transform:translate(3px,2.6px) scale(.74)}
+#serv b{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#serv span{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+#serv .ora span{color:#ffd23f}
+/* in verticale sta accanto alla svolta, mai sul percorso: nome sopra e distanza sotto; se la svolta è larga (corsie) non c'è posto */
+@media (orientation:portrait){#serv{right:9px}#serv>div{grid-template-columns:auto minmax(0,1fr);row-gap:1px;font-size:14px}#serv svg{grid-row:1/3}#serv b{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}#serv span{font-size:17px}#serv>div+div{font-size:13px}#serv>div+div span{font-size:15px}#serv.stretto{display:none!important}}
+@media (orientation:landscape){#serv{right:calc(9px + env(safe-area-inset-right));width:252px}}
 /* ---- a piedi: tasto accanto alla ricerca, riquadri della scelta e del cammino, segnalino ---- */
 #dpiedi{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;width:56px;height:56px;min-height:56px;padding:0;border-radius:28px;background:#1d232d}
 #dpiedi svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}#dpiedi:not(.on) svg{opacity:.8}
@@ -908,6 +923,7 @@ body.wnav #reach{bottom:calc(var(--dockh,150px) + 14px)}@media (orientation:land
 <div id="arrive"><svg viewBox="0 0 48 48"><path d="M14 6v36" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M16 8h20l-5 7 5 7H16z" fill="currentColor"/></svg>
   <div><b>Sei arrivato</b><span id="arrname"></span></div><button id="arrok">OK</button></div>
 <div id="reach" role="status"><div><b id="reachname"></b><small id="reachsub"></small></div><button id="reachok" class="on">Ok</button></div>
+<div id="serv" aria-label="Prossime stazioni di servizio"><div><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5"/><path d=""/></svg><b></b><span></span></div><div><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5"/><path d=""/></svg><b></b><span></span></div></div>
 <div id="toast"></div>
 <div id="ver"></div>
 <div id="strip" aria-label="Traffico lungo il percorso"><div id="striplabel"></div><div id="stripbar"><i id="stripme"></i></div><div id="stripscale"><span>tu</span><span id="stripend"></span></div></div>
@@ -992,6 +1008,7 @@ body.wnav #reach{bottom:calc(var(--dockh,150px) + 14px)}@media (orientation:land
         <h3>Cosa segnalarti</h3>
         <div class="card">
           <label class="row"><span class="t"><b>Autovelox e Tutor</b><small>Anche sulla mappa. Solo quelli fissi in Italia: qualcuno può mancare</small></span><input id="veloxsw" class="sw" type="checkbox"></label>
+          <label class="row"><span class="t"><b>Stazioni di servizio</b><small>In autostrada, la prossima e quella dopo. Solo in Italia</small></span><input id="servsw" class="sw" type="checkbox"></label>
           <label class="row"><span class="t"><b>Meteo sul percorso</b><small>Avviso grandine, neve e nebbia</small></span><input id="wxroute" class="sw" type="checkbox"></label>
           <div id="wxleg"><span><i style="background:#e03ad8"></i>grandine</span><span><i style="background:#a6f0ff"></i>gelicidio</span><span><i style="background:#ffffff"></i>neve</span><span><i style="background:#ffe100"></i>temporale</span><span><i style="background:#9aa4b0"></i>nebbia</span><span><i style="background:#00b7ff"></i>pioggia</span></div>
         </div>
@@ -1111,6 +1128,7 @@ body.wnav #reach{bottom:calc(var(--dockh,150px) + 14px)}@media (orientation:land
 <script src="corsie.js"></script>
 <script src="voce.js"></script>
 <script src="piedi.js"></script>
+<script src="servizi.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -1902,6 +1920,7 @@ function initMap() {
     addIncLayers();
     addSignLayers();
     addVeloxLayer();
+    map.addLayer(servizi.strato(), 'arrow-casing');   // sotto la freccia della svolta
     addHistLayers();
     addWxLayers();
     if (map.getSource('wxmap')) map.removeSource('wxmap');
@@ -2705,6 +2724,11 @@ function veloxOnFix(v, turnSoon) {
   }
   return false;
 }
+// ---- stazioni di servizio in autostrada (servizi.js) ----
+let servOn = store.get('servizi', true);
+const servizi = creaServizi({fmtDist, nav: () => nav, acceso: () => servOn, pointAt: s => pointAt(s),
+  quota: (lon, lat, x) => rilievi.alto(lon, lat) + ponti3d.su(x.p[1], x.p[0], x.h)});
+for (const p of document.querySelectorAll('#serv path')) p.setAttribute('d', servizi.POMPA);
 // ---- caselli autostradali ----
 // Annunciati come una svolta (richiesta di Francesco, 28/12/2026): nel riquadro con la distanza, a voce e nella riga
 // "dopo". Elenco da OpenStreetMap, solo Italia (strumenti/caselli.py → caselli.json): [lat, lon, verso o -1, nome].
@@ -4037,6 +4061,7 @@ function startNav(dest, res) {
          delay: res.path.map(e => edgeTime(g, e) - g.elen[e] / g.espd[e])};
   if (isTour()) Object.assign(nav.man[nav.man.length - 1], {text: `Tappa: ${dest.name}`, said: true});   // l'arrivo lo dice stopReached
   nav.velox = veloxOnPath(pts, cum);
+  nav.hw = res.path.map(e => g.ways[g.eway[e]].hw); nav.serv = servizi.sulPercorso(pts, cum, nav.hw);
   tripBegin(dest, res);
   drawRoute(true); drawVelox();
   if (destMarker) destMarker.remove();
@@ -4053,10 +4078,11 @@ function startNav(dest, res) {
 function placeStrip() {
   const st = document.documentElement.style, land = innerWidth > innerHeight;
   st.setProperty('--hudh', land ? '' : $('hud').offsetHeight + 'px');
+  const tr = $('turn').getBoundingClientRect().right; st.setProperty('--turnr', land || !tr ? '' : tr + 'px'); $('serv').classList.toggle('stretto', !land && innerWidth - tr < 135);
   const r = $('spdrow').getBoundingClientRect();
   st.setProperty('--spdr', land && r.width ? r.right + 'px' : '');
 }
-if (window.ResizeObserver) { const ro = new ResizeObserver(placeStrip); ro.observe(document.getElementById('hud')); ro.observe(document.getElementById('spdrow')); }
+if (window.ResizeObserver) { const ro = new ResizeObserver(placeStrip); ro.observe(document.getElementById('hud')); ro.observe(document.getElementById('spdrow')); ro.observe(document.getElementById('turn')); }
 addEventListener('resize', placeStrip);
 // in orizzontale la colonna può non bastare (meteo, tappe, corsie, comandi): si stringe un passo alla volta finché ci sta tutto,
 // e l'indicazione resta della sua misura (k1 meteo compatto, k2 senza tempo e km, k3 icona un po' più piccola)
@@ -4087,7 +4113,7 @@ function endNav(msg) {
   tripClose(false);
   hideShortcut(); closeTourEdit();
   nav = null; clearTour(); document.body.classList.remove('nav', 'ctl'); clearTimeout(ctlT); overview = false; streetNames(); applyView();
-  hideHail(); drawWx(); wxMapVis(); drawVelox(); veloxChip(); avvisoChip();
+  hideHail(); drawWx(); wxMapVis(); drawVelox(); veloxChip(); avvisoChip(); servizi.riquadro(null);
   map.getSource('route')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('route-head')?.setData({type:'FeatureCollection', features:[]});
   map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]});
@@ -5704,7 +5730,7 @@ function pointAt(s) {
 }
 function updateTurn() {
   if (!nav) return;
-  veloxChip(); avvisoChip();
+  veloxChip(); avvisoChip(); servizi.riquadro(nav, servOn);
   if (nav.rerouting) {
     if (nav.arrowK !== -2) { nav.arrowK = -2; map.getSource('man-arrow')?.setData({type:'FeatureCollection', features:[]}); map.getSource('lanes')?.setData({type:'FeatureCollection', features:[]}); }
     $('lanes').classList.remove('show');
@@ -7351,7 +7377,7 @@ const showRilievi = () => { for (const b of document.querySelectorAll('#rilseg b
 const showCorsie = () => { $('corsw').checked = corsie.on; $('corg').value = corsie.gradi; $('corgv').textContent = corsie.gradi + '°'; $('corgrow').style.display = corsie.on ? '' : 'none'; };
 function renderPrefs() {
   $('tolls').checked = avoidTolls; $('ztlavoid').checked = avoidZtl; $('showsearch').checked = showSearch; $('shortcuts').checked = shortcutsOn; $('spdmap').checked = speedOn; showRilievi(); $('swpon').checked = ponti3d.on; showCorsie(); showAuto(); showStile();
-  $('veloxsw').checked = veloxOn; showAvvisi();
+  $('veloxsw').checked = veloxOn; $('servsw').checked = servOn; showAvvisi();
   $('wxmap').checked = wxMapOn; $('wxmapleg').style.display = wxMapOn ? '' : 'none'; $('wxroute').checked = wxRouteOn; $('wxleg').style.display = wxRouteOn ? '' : 'none';
   for (const b of document.querySelectorAll('#themeseg button')) b.classList.toggle('on', b.dataset.theme === theme);
   if (document.activeElement !== $('key')) $('key').value = ttKey;
@@ -7419,7 +7445,7 @@ function showSommari() {
   const S = (k, t) => { $('som-' + k).textContent = t; }, liste = L => L.filter(Boolean).join(' · ');
   const evita = [avoidTolls && 'pedaggi', avoidZtl && 'ZTL'].filter(Boolean).join(' e '), n = favKeys().filter(k => places[k]).length;
   S('percorso', liste([evita ? 'Evita ' + evita : 'Nessuna strada da evitare', shortcutsOn && 'scorciatoie']));
-  S('avvisi', liste([{voce: 'Voce', suoni: 'Suoni', muto: 'Muto'}[avvisi], veloxOn && 'autovelox', wxRouteOn && 'meteo']));
+  S('avvisi', liste([{voce: 'Voce', suoni: 'Suoni', muto: 'Muto'}[avvisi], veloxOn && 'autovelox', servOn && 'stazioni di servizio', wxRouteOn && 'meteo']));
   S('mappa', liste([stileMappa === '3d' ? 'Stile 3D' : 'Stile classico', 'tema ' + {auto: 'automatico', light: 'chiaro', dark: 'scuro'}[theme], auto3d.tipo === 'juke' ? 'Juke' : 'Golf', corsie.on && 'corsie']));
   S('preferiti', !places.home || !places.work ? `${[!places.home && 'Casa', !places.work && 'Lavoro'].filter(Boolean).join(' e ')} da impostare` : `${n} luoghi`);
   S('dati', liste([trips.length ? `${trips.length} ${trips.length === 1 ? 'viaggio' : 'viaggi'}` : 'Nessun viaggio', 'statistiche ' + ($('statson').checked ? 'attive' : 'spente')]));
@@ -7601,6 +7627,7 @@ function boot() {
   stradeIndice();                                                    // elenco dei riquadri pronti, in anticipo
   loadCaselli();
   loadVelox();                                                       // autovelox fissi
+  servizi.carica().then(ok => { if (ok && nav) { nav.serv = servizi.sulPercorso(nav.pts, nav.cum, nav.hw); updateTurn(); } });   // stazioni di servizio in autostrada
   loadZtlGeo().then(drawZtl);                                        // perimetri delle ZTL per la mappa
   requestAnimationFrame(t => { lastFrame = t; frame(t); });
 }
@@ -7741,6 +7768,7 @@ $('sbody').addEventListener('change', e => { const t = e.target, d = t.dataset;
   if (d.s) audio.accendi([d.s], t.checked); else if (d.f) audio.accendi(SUONI[d.f][1].map(x => x[0]), t.checked);
   const y = $('sbody').scrollTop; renderSuoni(); $('sbody').scrollTop = y; });
 $('veloxsw').addEventListener('change', e => { veloxOn = e.target.checked; store.set('velox', veloxOn); drawVelox(); veloxChip(); });
+$('servsw').addEventListener('change', e => { servOn = e.target.checked; store.set('servizi', servOn); servizi.riquadro(nav, servOn); map && map.triggerRepaint(); });
 $('shorttake').addEventListener('click', takeShortcut);
 $('wxmap').addEventListener('change', e => { wxMapOn = e.target.checked; store.set('wxMap', wxMapOn); $('wxmapleg').style.display = wxMapOn ? '' : 'none'; drawWxMap(); if (wxMapOn) loadWxMap(true); });
 $('wxroute').addEventListener('change', e => { wxRouteOn = e.target.checked; store.set('wxRoute', wxRouteOn); $('wxleg').style.display = wxRouteOn ? '' : 'none';
