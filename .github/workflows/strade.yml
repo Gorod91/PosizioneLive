@@ -77,6 +77,10 @@ jobs:
             italy.poly,switzerland.poly,austria.poly,slovenia.poly,monaco.poly,liechtenstein.poly,croatia.poly,corse.poly \
             provence-alpes-cote-d-azur.poly,rhone-alpes.poly,germany.poly,czech-republic.poly,slovakia.poly,hungary.poly,bosnia-herzegovina.poly,serbia.poly,montenegro.poly,albania.poly
           du -sh strade; find strade -type f | wc -l
+      - name: Vie per la navigazione a piedi
+        run: |
+          python3 strumenti/costruisci_piedi.py strade.osm.pbf strade italy.poly
+          du -sh strade strade/W
       - name: Autovelox fissi (solo Italia)
         continue-on-error: true   # se fallisce l'app tiene l'elenco che ha già
         run: python3 strumenti/autovelox.py strade.osm.pbf italy.poly strade/autovelox.json

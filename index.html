@@ -763,6 +763,56 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
   body.nav:not(.tedit) #tnext{background:var(--panel)}body.nav:not(.tedit) #tnext .sn{box-shadow:0 0 0 4px var(--panel)}
   body.nav:not(.tedit) #spdrow{left:calc(var(--side) + env(safe-area-inset-left));bottom:max(14px,var(--sab))}
 }
+/* ---- a piedi: tasto accanto alla ricerca, riquadri della scelta e del cammino, segnalino ---- */
+#dpiedi{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;width:56px;height:56px;min-height:56px;padding:0;border-radius:28px;background:#1d232d}
+#dpiedi svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}#dpiedi:not(.on) svg{opacity:.8}
+#dpiedi span{display:none;font-size:17px;white-space:nowrap}#dpiedi.on{background:var(--blue)}
+@media (orientation:landscape){#drow{flex-wrap:wrap}#dsearch{flex:1 1 100%}#dpiedi{flex:1;height:48px;min-height:48px}#dpiedi span{display:inline}}
+.me .passo{display:none}
+.me.apiedi{width:120px!important;height:120px!important}.me.apiedi canvas{display:none!important}.me.apiedi svg{display:none}.me.apiedi .passo{display:block;width:100%;height:100%;filter:none}
+body.apiedi .hastoll .rgo{background:var(--blue);color:#fff}body.apiedi .hastoll :is(.eur,.rtoll){display:none}
+body:not(.nav).wpre #side,body:not(.nav).wnav #side{display:none}
+#wturn,#wqui,#wbox{display:none}
+body.wnav #wturn{display:grid}body.wnav #wqui{display:block}body.wpre #wbox,body.wnav #wbox{display:block}
+#walto{position:fixed;left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top));display:grid;gap:8px;justify-items:start;pointer-events:none;z-index:2}
+#wturn{--ic:84px;width:100%;grid-template-columns:var(--ic) minmax(0,1fr);column-gap:8px;align-items:center;padding:10px 14px 10px 10px;border-radius:21px;background:var(--green);box-shadow:0 7px 23px #0006;overflow:hidden;transition:background .3s}
+#wturn.ora{background:#0b7a45}
+#wicon{width:var(--ic);height:var(--ic);grid-row:1/3}
+#wdist{font-weight:800;font-size:40px;line-height:1;align-self:end;font-variant-numeric:tabular-nums}#wdist small{font-size:.55em;margin-left:.18em}
+#wtext{font-size:18px;font-weight:700;line-height:1.2;align-self:start;padding-top:5px;text-wrap:balance;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#wpoi{grid-column:1/3;display:flex;align-items:center;justify-content:center;gap:8px;margin:8px -14px -10px -10px;padding:4px 12px;background:#0000006b;font-size:17px;font-weight:700}
+#wpoi svg{width:32px;height:32px;flex:none}#wpoi span:last-child{font-variant-numeric:tabular-nums}
+#wqui{background:#151a22e6;border-radius:12px;padding:7px 12px;font-weight:600;font-size:15px;max-width:100%}
+#wqui.attento{background:#ffb400;color:#1a1300}
+#wbox{position:fixed;left:0;right:0;bottom:0;z-index:3;background:var(--panel);border-radius:23px 23px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.35);
+  padding:14px calc(14px + env(safe-area-inset-right)) calc(12px + var(--sab)) calc(14px + env(safe-area-inset-left))}
+body:not(.wpre) #wpre,body:not(.wnav) #wgiro{display:none}
+#wnome{font-size:19px;line-height:1.2;font-weight:800;margin:0 0 9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#wmodi{display:grid;gap:6px}
+#wmodi button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;text-align:left;padding:8px 14px;align-items:center;min-height:54px}
+#wmodi button[aria-pressed=true]{background:var(--blue)}
+#wmodi b{font-size:22px;font-weight:800;grid-row:1/3;grid-column:2;font-variant-numeric:tabular-nums}
+#wmodi small{font-weight:400;font-size:14px;color:#d5dae4}
+#wprofilo{display:block;width:100%;height:44px;margin-top:9px}#wprofilo[hidden]{display:none}
+#wriga{display:grid;grid-template-columns:1fr 2fr;gap:9px;margin-top:10px}#wriga button{min-height:54px;font-size:19px}
+#wgiro>div{display:flex;align-items:center;gap:12px;justify-content:space-between}
+#wresta{font-size:32px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}#wresta small{font-size:.6em}
+#wmetri{font-size:16px;opacity:.75;margin-top:4px;font-variant-numeric:tabular-nums}
+#wstop{min-height:54px;font-size:18px}
+body.wnav #overview{display:grid!important}body.wnav :is(#zoomlv,#gear,#ver),body.wnav .favmk{display:none}
+body.wnav:not(.ctl) #fab{opacity:0;pointer-events:none}
+@media (orientation:portrait){
+  body.wnav #toast{top:auto;bottom:calc(var(--dockh,90px) + 72px)}
+  body.wnav #fab{--av:calc(100vh - var(--dockh,90px) - var(--walto,190px) - 80px);top:calc(var(--walto,190px) + 10px + var(--av) / 2)}
+}
+@media (orientation:landscape){
+  body.wnav,body.wpre{--side:304px}
+  #walto{right:auto;width:280px}
+  #wbox{right:auto;left:calc(12px + env(safe-area-inset-left));width:280px;bottom:max(12px,var(--sab));border-radius:21px;padding:12px;max-height:calc(100% - 24px);overflow-y:auto}
+}
+@media (max-height:480px){#wturn{--ic:68px;padding-block:7px}#wdist{font-size:34px}#wtext{font-size:16px}#wpoi{margin-bottom:-7px;padding-block:2px}#wqui{padding:5px 10px}
+  #wmodi button{min-height:46px;padding-block:4px}#wprofilo{display:none}#wriga button,#wstop{min-height:48px}body.wnav #wbox{padding:9px 12px}}
+@media (prefers-reduced-motion:reduce){#wturn{transition:none}}
 </style>
 </head>
 <body>
@@ -798,6 +848,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
   <div id="dock">
     <button id="dgrip" aria-label="Allarga o riduci il pannello"><i></i></button>
     <div id="drow"><button id="dsearch"><svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg><span>Dove andiamo?</span></button>
+    <button id="dpiedi" aria-pressed="false" title="A piedi" aria-label="Navigazione a piedi"><svg viewBox="0 0 24 24"><circle cx="13" cy="4.200" r="1.700" fill="currentColor" stroke="none"/><path d="M12.500 8.500 11 14l3 3 1 4.500M11 14l-1.500 3.500L6.500 21M12.500 8.500 8.500 10l-1 3.500M12.500 8.500l2 3.200 3 .8"/></svg><span>A piedi</span></button>
     <button id="dtrips" title="Storico navigazioni" aria-label="Storico navigazioni"><svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 1 2.5 6"/><path d="M1.5 9.5 3.5 12l2.6-2.2"/><path d="M12 7.5V12l3 2"/></svg></button></div>
     <div id="dfavs"></div>
     <div id="drec"></div>
@@ -811,6 +862,18 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
     <div id="pvfoot"><div id="pvtools"><button id="pvadd">+ Aggiungi tappa</button><button id="pvopt" style="display:none"></button></div>
     <div id="pvbtns"><button id="pvno">Chiudi</button><button id="pvgo" class="on">Parti</button></div></div>
   </div>
+</div>
+
+<!-- a piedi: indicazione in alto, scelta del percorso e tempi in basso (a sinistra in orizzontale) -->
+<div id="walto">
+  <div id="wturn"><svg id="wicon" viewBox="3 5 42 42" aria-hidden="true"></svg><div id="wdist"></div><div id="wtext"></div>
+    <div id="wpoi"><span>Poi</span><svg id="wpicon" viewBox="3 5 42 42" aria-hidden="true"></svg><span id="wpdist"></span></div></div>
+  <div id="wqui" role="status"></div>
+</div>
+<div id="wbox">
+  <div id="wpre"><h2 id="wnome"></h2><div id="wmodi"></div><svg id="wprofilo" aria-label="Salite e discese lungo il percorso"></svg>
+    <div id="wriga"><button id="wno">Chiudi</button><button id="wgo" class="on">Parti</button></div></div>
+  <div id="wgiro"><div><div><div id="wresta"></div><div id="wmetri"></div></div><button id="wstop" class="stop">Termina</button></div></div>
 </div>
 
 <div id="fab">
@@ -1035,6 +1098,7 @@ body.prev #askgo,body.nav #askgo{background:var(--btn)}
 <script src="acqua.js"></script>
 <script src="corsie.js"></script>
 <script src="voce.js"></script>
+<script src="piedi.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -1282,17 +1346,20 @@ const RECENTER_ZOOM = 16; let recZoom = null;   // zoom fuori guida quando premi
 // e una per la guida (di base 3D e ruotata); ognuna resta come l'ha lasciata l'utente, anche alla riapertura
 // inclinazione della vista 3D (gradi): 42 invece di 55, così le strade poco avanti non diventano minuscole
 const PITCH_3D = 42;
-const views = {map: store.get('viewMap', {headingUp: false, pitched: false}), nav: store.get('viewNav', {headingUp: true, pitched: true})};
+const views = {map: store.get('viewMap', {headingUp: false, pitched: false}), nav: store.get('viewNav', {headingUp: true, pitched: true}), walk: store.get('viewWalk', {headingUp: true, pitched: true})};
+const VISTE = {map: 'viewMap', nav: 'viewNav', walk: 'viewWalk'}, vistaOra = () => camm && camm.via ? 'walk' : nav ? 'nav' : 'map';
+// a piedi: aPiedi = modalità scelta col tasto, camm = percorso a piedi mostrato (via: false) o in corso (via: true)
+let aPiedi = false, camm = null;
 let follow = true, headingUp = views.map.headingUp, pitched = views.map.pitched;
 // prende l'impostazione della modalità attuale (guida o mappa) e aggiorna i due tasti
 function applyView() {
-  const v = views[nav ? 'nav' : 'map']; headingUp = v.headingUp; pitched = v.pitched;
+  const v = views[vistaOra()]; headingUp = v.headingUp; pitched = v.pitched;
   document.getElementById('mode')?.classList.toggle('on', headingUp);
   document.getElementById('tilt')?.classList.toggle('on', pitched);
 }
 function saveView() {
-  const k = nav ? 'nav' : 'map'; views[k] = {headingUp, pitched};
-  store.set(k === 'nav' ? 'viewNav' : 'viewMap', views[k]);
+  const k = vistaOra(); views[k] = {headingUp, pitched};
+  store.set(VISTE[k], views[k]);
 }
 // zoom in navigazione: 3 livelli (0 normale, 1 da vicino, -1 da lontano), spostano lo zoom automatico legato alla velocità
 let navZoom = store.get('navZoom', 0);
@@ -1678,7 +1745,9 @@ function initMap() {
   const el = document.createElement('div');
   el.className = 'me still';
   el.innerHTML = `<svg viewBox="0 0 46 46"><g class="arrow"><circle cx="23" cy="23" r="20" fill="#fff"/><path d="M23 8 L34 34 L23 28 L12 34 Z" fill="#0a5cff"/></g>
-    <g class="dot"><circle cx="23" cy="23" r="12" fill="#fff"/><circle cx="23" cy="23" r="8" fill="#0a5cff"/></g></svg>`;
+    <g class="dot"><circle cx="23" cy="23" r="12" fill="#fff"/><circle cx="23" cy="23" r="8" fill="#0a5cff"/></g></svg>` +
+    // a piedi (Francesco, 30/12/2026: neutro, niente omino): pallino blu e ventaglio verso dove guardi
+    '<svg class="passo" viewBox="-60 -60 120 120"><defs><radialGradient id="vent" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="56"><stop offset=".25" stop-color="#0a5cff" stop-opacity=".75"/><stop offset="1" stop-color="#0a5cff" stop-opacity="0"/></radialGradient></defs><path d="M0 0L-30 -47A56 56 0 0 1 30 -47Z" fill="url(#vent)"/><circle r="19" cy="2" fill="#0005"/><circle r="18" fill="#fff"/><circle r="13" fill="#0a5cff"/></svg>';
   marker = new maplibregl.Marker({element:el, rotationAlignment:'map', pitchAlignment:'map'}).setLngLat([10.2118, 45.5416]).addTo(map);
   auto3d.avvia();
   // Senza scheda grafica niente disegno (andrebbe in errore) e niente cambi di misura: girando il telefono MapLibre leggerebbe
@@ -1771,6 +1840,7 @@ function initMap() {
       ['-core', ['match',['get','c'],...JAM.flatMap(j => [j.c, j.via]),'#ff9500'], routeW([1.5,6.5], 1.1), {filter: ['!=',['get','c'],'']}],
     ]) for (const [id, src] of [['route', 'route'], ['head', 'route-head']])
       map.addLayer({id: id + k, type:'line', source: src, layout:{'line-join':'round','line-cap':'round'}, paint:{'line-color': color, 'line-width': width}, ...more});
+    piediStile();
     // scorciatoia proposta: tratteggio verde sopra il percorso, finché l'avviso è aperto
     map.addSource('shortcut', {type:'geojson', data:{type:'FeatureCollection',features:[]}});
     map.addLayer({id:'shortcut-casing', type:'line', source:'shortcut', layout:{'line-join':'round','line-cap':'round'},
@@ -1816,7 +1886,7 @@ function initMap() {
       paint:{'line-color':'#ffffff','line-width':arrW([3.5,7,12.5,25], 2.3)}});
     addSpeedLayer();
     setTrafficLayer();
-    addZtlLayers();
+    addZtlLayers(); piediZtl();
     addIncLayers();
     addSignLayers();
     addVeloxLayer();
@@ -1877,7 +1947,7 @@ function initMap() {
   map.on('touchend', lpClear); map.on('touchcancel', lpClear);
   // tocco su un posto della cronologia: chiede se andarci
   map.on('click', 'hist-hit', e => {
-    if (nav || !e.features || !e.features.length) return;
+    if (nav || camm || !e.features || !e.features.length) return;
     const x = history[e.features[0].properties.i]; if (!x) return;
     pending = x; clearPin();
     $('asktext').textContent = `Navigare fino a ${x.name || 'qui'}?`; $('askdel').style.display = 'block'; $('ask').style.display = 'flex';
@@ -2218,7 +2288,7 @@ function drawHist() {
 }
 function histVis() {
   if (!map) return;
-  const vis = nav || srchMap ? 'none' : 'visible';
+  const vis = nav || camm || srchMap ? 'none' : 'visible';
   for (const id of ['hist-hit', 'hist-dot', 'hist-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis);
 }
 // In guida niente nomi delle vie sulla mappa: piccoli e storti, in movimento non si leggono. Restano i numeri delle strade
@@ -3852,6 +3922,7 @@ function iconSvg(m) {
 let busy = false;
 // preview = true: calcola il percorso e lo mostra (tempo, km, pedaggio) senza partire
 async function planRoute(dest, reroute = false, mode = 'normal', preview = false) {
+  if (aPiedi && !nav) return piediVerso(dest);
   if (!fix) { toast('Aspetto il segnale GPS…'); return; }
   if (busy) return; busy = true;
   // pannello con le fasi del calcolo; durante la guida (ricalcolo) le informazioni vanno nel riquadro della svolta
@@ -3994,7 +4065,7 @@ if (window.ResizeObserver) { const ro = new ResizeObserver(fitSide); for (const 
 let ctlT = null, ctlSince = 0;
 function hideCtl() { clearTimeout(ctlT); document.body.classList.remove('ctl'); }
 function showCtl() {
-  if (!nav) return;
+  if (!nav && !(camm && camm.via)) return;
   if (!document.body.classList.contains('ctl')) ctlSince = performance.now();
   document.body.classList.add('ctl');
   clearTimeout(ctlT);
@@ -5554,6 +5625,7 @@ function drawManArrow() {
   src.setData({type:'FeatureCollection', features: feats});
 }
 function showOverview() {
+  if (camm && camm.via) return overview ? recenter() : piediPanoramica();
   if (!nav) return;
   if (overview) { recenter(); return; }
   overview = true; follow = false; lastInteract = performance.now();
@@ -6269,7 +6341,9 @@ function onPos(p) {
   $('info').textContent = `GPS ±${Math.round(f.acc)} m`;
   map.getSource('acc')?.setData(circle(f.p, f.acc));
   if (nav) { tripFix(f); navOnFix(f); }
-  stats.onFix(f); auto3d.onFix(f);
+  if (camm && camm.via) piediFix(f);
+  if (!aPiedi) stats.onFix(f);   // le statistiche di guida non contano le camminate
+  auto3d.onFix(f);
   if (pendingPlace) { const x = pendingPlace; pendingPlace = null; planRoute(x); }
 }
 function onErr(e) {
@@ -6418,6 +6492,7 @@ const auto3d = (() => {
     },
     // l'auto si vede sempre, anche prima di conoscere la direzione: parte da quella dell'ultima volta
     frame(now, dt) {
+      if (aPiedi) { mostra(false); frena = spinge = false; fiamme(dt); return; }
       if (!car) { if (fuoco.length) fiamme(dt); return; }
       sensori(now);
       if (now - accT > 2500) frena = spinge = false;
@@ -6431,6 +6506,257 @@ const auto3d = (() => {
     },
   };
 })();
+
+// ================= navigazione a piedi =================
+// Tasto accanto alla ricerca: da lì ogni destinazione si raggiunge a piedi. Rete, percorso e indicazioni stanno in piedi.js,
+// le vie nei riquadri W del sito (strumenti/costruisci_piedi.py). La guida in auto non viene toccata: nav resta null.
+const W_MAX = 15000, W_MODI = {veloce: 'Più veloce', calma: 'Più tranquillo', scale: 'Senza scale'};
+let wRete = null, wDir = null, wAnima = 0;
+const wm = d => d < 995 ? [d < 30 ? Math.max(0, Math.round(d)) : d < 100 ? Math.round(d / 5) * 5 : Math.round(d / 10) * 10, 'm'] : [(d / 1000).toFixed(1).replace('.', ','), 'km'];
+const wmin = s => s < 3570 ? Math.max(1, Math.round(s / 60)) + ' <small>min</small>' : `${Math.floor(Math.round(s / 60) / 60)} <small>h</small> ${Math.round(s / 60) % 60} <small>min</small>`;
+function piediModo(on, zitto) {
+  if (on === aPiedi || nav) return;
+  if (camm) piediChiudi();
+  aPiedi = on; wDir = null; document.body.classList.toggle('apiedi', on);
+  const b = $('dpiedi'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  $('dsearch').lastElementChild.textContent = on ? 'Dove a piedi?' : 'Dove andiamo?';
+  marker.getElement().classList.toggle('apiedi', on);
+  piediZtl(); if (!zitto) toast(on ? 'Ora vai a piedi' : 'Ora vai in auto');
+}
+// le ZTL riguardano solo le auto
+function piediZtl() { for (const id of ['ztl-fill', 'ztl-line', 'ztl-label']) if (map && map.getLayer(id)) map.setLayoutProperty(id, 'visibility', aPiedi ? 'none' : 'visible'); }
+// riquadri W attorno al viaggio: dal telefono se sono freschi, altrimenti dal sito
+async function piediRiquadri(box) {
+  const idx = await stradeIndice(), keys = [];
+  if (!idx.size) throw new Error('non riesco a scaricare le vie, controlla la connessione');
+  for (let i = Math.floor(box[0] / LEVELS.L.dLat); i <= Math.floor(box[2] / LEVELS.L.dLat); i++)
+    for (let j = Math.floor(box[1] / LEVELS.L.dLon); j <= Math.floor(box[3] / LEVELS.L.dLon); j++) if (idx.has(`W:${i}:${j}`)) keys.push(`${i}:${j}`);
+  if (!keys.length) throw new Error('qui non ci sono vie a piedi (solo in Italia)');
+  let fatti = 0, byte = 0; const out = [];
+  prog.set('net', 'run', `riquadro 1 di ${keys.length}`);
+  await Promise.all(keys.map(async k => {
+    const c = await idb.get('tile:W:' + k); let gz = c && c.gz;
+    if (!c || Date.now() - c.at > 7 * 864e5 || c.at < idx.creato) {
+      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 25000); prog.track(ac);
+      try {
+        const r = await fetch(`${STRADE}W/${k.replace(':', '_')}.bin`, {signal: ac.signal}); if (!r.ok) throw new Error('HTTP ' + r.status);
+        gz = new Uint8Array(await r.arrayBuffer()); byte += gz.length; idb.set('tile:W:' + k, {at: Date.now(), gz});
+      } catch (e) { if (prog.cancelled || !gz) throw prog.cancelled ? e : new Error('non riesco a scaricare le vie, controlla la connessione'); }   // senza rete: va bene la copia vecchia
+      finally { clearTimeout(to); prog.untrack(ac); }
+    }
+    out.push(Piedi.leggi(new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())));
+    prog.set('net', 'run', `riquadro ${Math.min(++fatti + 1, keys.length)} di ${keys.length}`, {frac: fatti / keys.length});
+  }));
+  prog.set('net', 'done', byte ? MB(byte) : 'già sul telefono');
+  return out;
+}
+// quote dei nodi (gli stessi riquadri dei rilievi 3D): servono a tempi e salite. Se non arrivano in fretta si fa senza
+async function piediQuote(R) {
+  const Z = 12, N = 256 * 2 ** Z, px = i => { const r = R.lat[i] * D2R; return [(R.lon[i] + 180) / 360 * N - .5, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * N - .5]; };
+  const T = new Map(), serve = k => { let p = T.get(k); if (!p) T.set(k, p = {h: null}); return p; };
+  const punti = Array.from({length: R.n}, (_, i) => { const [x, y] = px(i), X = Math.floor(x), Y = Math.floor(y); for (const a of [0, 1]) for (const b of [0, 1]) serve((X + a >> 8) + '/' + (Y + b >> 8)); return [X, Y, x - X, y - Y]; });
+  const carica = async ([k, t]) => {
+    const im = new Image(); im.crossOrigin = 'anonymous'; im.src = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${Z}/${k}.png`; await im.decode();
+    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(im, 0, 0);
+    const d = g.getImageData(0, 0, 256, 256).data; t.h = new Float32Array(65536); for (let i = 0; i < 65536; i++) t.h[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
+  };
+  await Promise.race([Promise.all([...T].map(carica)).catch(() => {}), new Promise(r => setTimeout(r, 4000))]);
+  if ([...T.values()].some(t => !t.h)) return;
+  const q = (x, y) => T.get((x >> 8) + '/' + (y >> 8)).h[(y & 255) * 256 + (x & 255)];
+  punti.forEach(([x, y, a, b], i) => { R.alt[i] = Math.max(0, (q(x, y) * (1 - a) + q(x + 1, y) * a) * (1 - b) + (q(x, y + 1) * (1 - a) + q(x + 1, y + 1) * a) * b); });
+}
+async function piediRete(a, b) {
+  const dentro = (p, m) => { const B = wRete.box, k = m / 111195, l = k / Math.cos(p[0] * D2R); return p[0] > B[0] + k && p[0] < B[2] - k && p[1] > B[1] + l && p[1] < B[3] - l; };
+  if (wRete && Date.now() - wRete.nata < 3600e3 && dentro(a, 200) && dentro(b, 200)) { prog.set('net', 'done', 'già caricate'); prog.set('build', 'done'); return wRete; }
+  const pad = Math.max(600, .3 * dist(a, b)) / 111195, l = pad / Math.cos(a[0] * D2R);
+  const box = [Math.min(a[0], b[0]) - pad, Math.min(a[1], b[1]) - l, Math.max(a[0], b[0]) + pad, Math.max(a[1], b[1]) + l], T = await piediRiquadri(box);
+  prog.check(); prog.set('build', 'run', 'marciapiedi, scale, strisce'); await new Promise(r => setTimeout(r, 30));
+  const R = Piedi.creaRete(T, box); R.nata = Date.now(); if (R.grande < 0) throw new Error('nessuna via a piedi qui vicino');
+  prog.set('build', 'run', 'salite e discese'); await piediQuote(R); prog.check(); prog.set('build', 'done');
+  return wRete = R;
+}
+async function piediVerso(dest) {
+  if (!fix) { toast('Aspetto il segnale GPS…'); return; }
+  if (busy) return;
+  const da = fix.p.slice(), D = dist(da, dest.p);
+  if (D < 20) { toast('Sei già qui'); return; }
+  if (D > W_MAX) { toast(`Troppo lontano a piedi: ${fmtDist(D)} in linea d'aria`, 5000); return; }
+  busy = true; prog.open(`A piedi verso ${dest.name || 'destinazione'}`); prog.set('traffic', 'skip', 'a piedi non serve');
+  try {
+    const R = await piediRete(da, dest.p), A = Piedi.aggancia(R, da), B = Piedi.aggancia(R, dest.p);
+    if (!A || !B || A.d > 400 || B.d > 400) throw new Error(`nessuna via a piedi vicino ${!A || A.d > 400 ? 'a te' : 'alla destinazione'}`);
+    prog.set('astar', 'run'); await new Promise(r => setTimeout(r, 30));
+    const v = Piedi.cerca(R, A.i, B.i, 'veloce'), scelte = {}; if (!v) throw new Error('percorso a piedi non trovato');
+    if (v.lungo < 5) { prog.close(); toast('Sei già qui'); return; }
+    for (const k of Object.keys(W_MODI)) {
+      const r = k === 'veloce' ? v : k === 'scale' && !v.scale ? null : Piedi.cerca(R, A.i, B.i, k);
+      if (r && (k === 'veloce' || !Object.values(scelte).some(q => Math.abs(q.lungo - r.lungo) < 5 && Math.abs(q.tempo - r.tempo) < 15))) scelte[k] = r;
+    }
+    prog.close();
+    if (camm) piediChiudi(true);
+    if (previewing) closePreview(true);
+    camm = {dest, da, scelte, modo: 'veloce', P: null, giro: null, via: false, s: 0, su: false};
+    document.body.classList.add('wpre'); dockBig(false); histVis();
+    piediScegli(dest.riparti && scelte[dest.riparti] ? dest.riparti : 'veloce'); placeDock();
+    if (destMarker) destMarker.remove();
+    destMarker = new maplibregl.Marker({color:'#e6261f'}).setLngLat([dest.p[1], dest.p[0]]).addTo(map);
+    if (dest.riparti) { piediParti(); return; }
+    follow = false; $('recenter').classList.remove('show'); piediInquadra([[da[1], da[0]], ...Object.values(scelte).flatMap(r => r.pts)], 700);
+    if (showSearch && !((fix.speed || 0) > 2)) piediCerca(R, v.visti);
+  } catch (e) {
+    prog.close(); toast(prog.cancelled ? 'Calcolo annullato' : 'A piedi: ' + e.message, prog.cancelled ? 2500 : 5000);
+  } finally { busy = false; }
+}
+// A* al lavoro, breve
+async function piediCerca(R, v) {
+  const n = ++wAnima, t0 = performance.now(), seg = [], src = () => map.getSource('piedi-cerca'); if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (let i = 0; i < v.length; i += 2) seg.push([[R.lon[v[i]], R.lat[v[i]]], [R.lon[v[i + 1]], R.lat[v[i + 1]]]]);
+  for (let k = 0; k < 1;) { await new Promise(r => setTimeout(r, 90)); if (n !== wAnima) return; k = Math.min(1, (performance.now() - t0) / 800); src()?.setData(wLinee(seg.slice(0, Math.ceil(seg.length * k)))); }
+  await new Promise(r => setTimeout(r, 300)); if (n === wAnima) src()?.setData(wLinee([]));
+}
+// disegno: puntini blu; strisce e scale del percorso si vedono come tali
+const wLinee = cc => ({type: 'Feature', properties: {}, geometry: {type: 'MultiLineString', coordinates: cc.filter(c => c.length > 1)}});
+function wPezzo(P, a, b) { const p = Piedi.punto(P, a), q = Piedi.punto(P, b), c = [p.p]; for (let i = p.i + 1; i <= q.i; i++) if (P.cum[i] > a && P.cum[i] < b) c.push(P.pts[i]); c.push(q.p); return c; }
+function piediStile() {
+  const largo = (a, b, c) => ['interpolate', ['exponential', 1.5], ['zoom'], 14, a, 17, b, 20, c];
+  const puntini = (id, src, c, w, d, o = 1) => map.addLayer({id, type: 'line', source: src, layout: {'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': c, 'line-width': w, 'line-dasharray': [0, d], 'line-opacity': o}});
+  for (const k of ['cerca', 'altri', 'strisce', 'scale', 'via']) map.addSource('piedi-' + k, {type: 'geojson', data: wLinee([])});
+  map.addLayer({id: 'route-piedi-cerca', type: 'line', source: 'piedi-cerca', layout: {'line-cap': 'round'}, paint: {'line-color': '#39c2ff', 'line-width': 2.5, 'line-opacity': .85}});
+  puntini('route-piedi-altri', 'piedi-altri', styleNow === 'dark' ? '#aab2c8' : '#56607a', largo(3.5, 6, 9), 1.7, .8);
+  map.addLayer({id: 'route-piedi-scale', type: 'line', source: 'piedi-scale', paint: {'line-color': '#ffb400', 'line-width': largo(9, 17, 40), 'line-dasharray': [.14, .14]}});
+  map.addLayer({id: 'route-piedi-strisce', type: 'line', source: 'piedi-strisce', paint: {'line-color': '#ffffff', 'line-width': largo(9, 20, 56), 'line-dasharray': [.16, .16]}});
+  puntini('route-piedi-bordo', 'piedi-via', '#ffffff', largo(7.5, 12, 18), 1.2); puntini('route-piedi-via', 'piedi-via', '#0a5cff', largo(5, 8, 12), 1.8);
+  piediDisegna();
+}
+function piediDisegna() {
+  const P = camm && camm.P, set = (k, cc) => map.getSource('piedi-' + k)?.setData(wLinee(cc)); if (!map) return;
+  // i puntini partono dalla meta: così restano fermi a terra mentre cammini
+  set('via', P ? [wPezzo(P, Math.min(camm.s, P.lungo - .1), P.lungo).reverse()] : []);
+  for (const t of ['strisce', 'scale']) set(t, P ? P.passi.filter(p => p.tipo === t && p.fine > camm.s).map(p => wPezzo(P, Math.max(camm.s, p.s), p.fine)) : []);
+  set('altri', P && !camm.via ? Object.entries(camm.scelte).filter(([k]) => k !== camm.modo).map(([, r]) => r.pts) : []);
+}
+function piediInquadra(pp, ms) {
+  const b = new maplibregl.LngLatBounds(); pp.forEach(p => b.extend(p));
+  requestAnimationFrame(() => { if (!camm) return; const land = innerWidth > innerHeight; map.setPadding({top: 0, bottom: 0, left: 0, right: 0});
+    map.fitBounds(b, {padding: land ? {left: 345, right: 85, top: 50, bottom: 40} : {left: 45, right: 80, top: camm.via ? $('walto').getBoundingClientRect().bottom + 30 : 80, bottom: $('wbox').offsetHeight + 50}, bearing: 0, pitch: 0, maxZoom: 17.5, duration: ms}); });
+}
+function piediUsa(P) { Object.assign(camm, {P, s: 0, k: '', detto: {}, giro: {pts: P.pts.map(p => [p[1], p[0]]), cum: P.cum}}); }
+function piediScegli(k) {
+  camm.modo = k; piediUsa(camm.scelte[k]); $('wnome').textContent = camm.dest.name || 'Destinazione';
+  const dett = r => { const v = [wm(r.lungo).join(' ')]; if (r.sale > 8) v.push(`salita ${Math.round(r.sale)} m`); if (r.scale) v.push(r.scale === 1 ? '1 scalinata' : `${r.scale} scalinate`); if (r.strisce && v.length < 3) v.push(r.strisce === 1 ? '1 attraversamento' : `${r.strisce} attraversamenti`); return v.join(', '); };
+  $('wmodi').innerHTML = Object.entries(camm.scelte).map(([q, r]) => `<button data-w="${q}" aria-pressed="${q === k}"><span>${W_MODI[q]}</span><b>${wmin(r.tempo)}</b><small>${dett(r)}</small></button>`).join('');
+  const P = camm.P, el = $('wprofilo'), piano = P.sale + P.scende < 15; el.toggleAttribute('hidden', piano);
+  if (!piano) { const W = 340, H = 46, a = Math.min(...P.alt), z = Math.max(...P.alt), d = P.alt.map((q, i) => (P.cum[i] / P.lungo * W).toFixed(1) + ' ' + (H - 5 - (q - a) / Math.max(25, z - a) * (H - 12)).toFixed(1)).join('L');
+    el.setAttribute('viewBox', `0 0 ${W} ${H}`); el.setAttribute('preserveAspectRatio', 'none');
+    el.innerHTML = `<path d="M0 ${H}L${d}L${W} ${H}Z" fill="#0a5cff55"/><path d="M${d}" fill="none" stroke="#6da0ff" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`; }
+  piediDisegna();
+}
+function piediParti() {
+  const c = camm; if (!c || !fix) return;
+  // la scelta è rimasta aperta mentre ti spostavi: si ricalcola da dove sei
+  if (dist(fix.p, c.da) > 40 && !c.dest.riparti) { const d = {...c.dest, riparti: c.modo}; piediVerso(d); return; }
+  delete c.dest.riparti; wAnima++; map.getSource('piedi-cerca')?.setData(wLinee([]));
+  Object.assign(c, {via: true, su: false, fuori: 0, ultimo: performance.now(), salvato: 0, ricalcolo: 0});
+  document.body.classList.remove('wpre'); document.body.classList.add('wnav'); applyView(); streetNames(); piediDisegna(); piediFix(fix); placeDock(); recenter(); piediPannello();
+  if (!camm) return;
+  const o = c.P.passi.find(p => p.fine > c.s), m = Math.max(1, Math.round(c.P.tempo / 60)), d = o.s - c.s;
+  c.detto[c.P.passi.indexOf(o)] = d < 60 ? 2 : 0;
+  avvisa(null, `${m} ${m === 1 ? 'minuto' : 'minuti'} a piedi. ` + (d > 25 ? `Vai avanti per ${sayDist(d)}, poi ${wDire(o)}` : wMaiu(o)) + '.');
+}
+const wDire = o => { const t = o.tipo === 'arrivo' ? 'sei arrivato' : o.testo; return t[0].toLowerCase() + t.slice(1); };
+const wMaiu = o => { const t = wDire(o); return t[0].toUpperCase() + t.slice(1); };
+const wSuono = o => o.tipo === 'arrivo' || Math.abs(o.ang || 0) < 35 ? null : o.ang > 0 ? 'destra' : 'sinistra';
+function piediFix(f) {
+  const c = camm, now = f.t, v = Math.min(2.5, f.speed ?? 1.4), gap = Math.min(60, Math.max(0, (now - c.ultimo) / 1000)); c.ultimo = now;
+  if (now - c.salvato > 20000 || !c.salvato) { c.salvato = now; store.set('camminata', {dest: {p: c.dest.p, name: c.dest.name, sub: c.dest.sub}, modo: c.modo, at: Date.now()}); }
+  if (c.cerco) return;
+  // il GPS fra le case sbaglia spesso di 10-20 m: si resta sul percorso con una tolleranza larga, che segue la precisione dichiarata
+  const P = c.P, tol = Math.max(25, Math.min(1.5 * f.acc, 50)), q = Piedi.posizione(P, f.p, c.s - 30, c.s + 40 + 3 * gap, c.s + v * gap);
+  let ok = q && q.d <= tol ? q : null;
+  if (!ok) { const g = Piedi.posizione(P, f.p, 0, P.lungo, c.s); if (g.d <= tol * .6) { if (++c.salto >= 2) ok = g; } else c.salto = 0; }
+  else c.salto = 0;
+  if (ok) { c.s = ok.s; c.su = true; c.fuori = 0; }
+  else if (f.acc <= 50) {
+    // lontano dalla rete (un cortile, un parcheggio) la partenza non è un errore: si aspetta di arrivare sul percorso
+    c.fuori ||= now; if (now - c.fuori > 4000) c.su = false;
+    if (now - c.fuori > 8000 && now - c.ricalcolo > 15000 && dist(f.p, c.da) > 25) { piediRicalcola(); return; }
+  }
+  if (P.lungo - c.s < 12 || (P.lungo - c.s < 40 && dist(f.p, c.dest.p) < 12)) return piediArrivo();
+  if (c.su) {
+    const i = P.passi.findIndex(p => p.tipo === 'arrivo' || c.s < Math.max(p.s + 2, p.fine - 1)), o = P.passi[i], d = o.s - c.s, t = c.detto[i] || 0, prima = i ? P.passi[i - 1].fine : 0;
+    // il GPS a volte salta avanti proprio alla svolta: se non è stata detta si dice adesso
+    const u = P.passi[i - 1]; if (u && (c.detto[i - 1] || 0) < 2) { c.detto[i - 1] = 2; if (c.s - u.fine < 15 && d > 13) avvisa(wSuono(u), wMaiu(u) + '.'); }
+    if (o.tipo !== 'arrivo') {
+      if (d < 13 && t < 2) { c.detto[i] = 2; const n = P.passi[i + 1], poi = n && n.tipo !== 'arrivo' && n.s - o.fine < 25; if (poi) c.detto[i + 1] = 1; avvisa(wSuono(o), wMaiu(o) + (poi ? ', poi ' + wDire(n) : '') + '.'); }
+      else if (d < 50 && d > 25 && t < 1 && o.s - prima > 70) { c.detto[i] = 1; avvisa(null, `Tra ${sayDist(d)}, ${wDire(o)}.`); }
+    }
+  }
+  piediPannello();
+}
+async function piediRicalcola() {
+  const c = camm; c.cerco = true; c.ricalcolo = performance.now(); piediPannello();
+  try {
+    if (!navigator.onLine && !wRete) throw 0;
+    const da = fix.p.slice(), R = await piediRete(da, c.dest.p); if (camm !== c || !c.via) return;
+    const A = Piedi.aggancia(R, da), B = Piedi.aggancia(R, c.dest.p), P = A && B && A.d < 150 && (Piedi.cerca(R, A.i, B.i, c.modo) || Piedi.cerca(R, A.i, B.i, 'veloce'));
+    if (!P) throw 0;
+    piediUsa(P); Object.assign(c, {da, su: false, fuori: 0, salto: 0}); piediDisegna();
+    const o = P.passi[0]; c.detto[0] = o.s < 60 ? 2 : 0;
+    avvisa(null, 'Percorso ricalcolato. ' + (o.s > 25 ? `Vai avanti per ${sayDist(o.s)}, poi ${wDire(o)}` : wMaiu(o)) + '.');
+  } catch (_) { if (camm === c) c.fuori = 0; }        // si riprova fra poco
+  finally { c.cerco = false; if (camm === c && c.via) piediPannello(); }
+}
+function piediArrivo() { const d = camm.dest; avvisa('arrivo', 'Sei arrivato.'); markNavigated(d); piediChiudi(); showArrived(d.name); }
+function piediChiudi(resta) {
+  const era = camm && camm.via; camm = null; wAnima++; store.set('camminata', null);
+  document.body.classList.remove('wpre', 'wnav', 'ctl'); overview = false; $('overview').classList.remove('on'); applyView(); streetNames(); piediDisegna(); map.getSource('piedi-cerca')?.setData(wLinee([]));
+  if (destMarker) { destMarker.remove(); destMarker = null; }
+  histVis(); placeDock();
+  if (!resta) { recenter(); recZoom = era ? 17 : RECENTER_ZOOM; }
+}
+// dove disegnare il segnalino e verso dove guarda: la bussola dice dove sei girato; senza, la direzione del percorso
+function piediDove(now, mh) {
+  const c = camm && camm.via && camm.su ? camm : null, s = c ? Math.min(c.P.lungo, c.s + Math.min(2, fix.speed || 0) * Math.min(1.6, (now - fix.t) / 1000)) : 0;
+  const h = compass ?? (c && c.P.lungo - s > 2 ? (Piedi.verso(c.P, Math.max(0, s - 3), Math.min(c.P.lungo, s + 9)) + 360) % 360 : mh);
+  if (h != null && (wDir == null || Math.abs(angDiff(wDir, h)) > 5)) wDir = h;     // la bussola trema sempre un po': da fermi la mappa non deve ballare
+  const el = marker.getElement().querySelector('.passo'), k = Math.max(.6, Math.min(1, 2 ** (.4 * (map.getZoom() - 18)))).toFixed(2);
+  if (el.dataset.k !== k) { el.dataset.k = k; el.style.transform = `scale(${k})`; }
+  if (!c) return {p: fix.p, h: wDir ?? shownHdg};
+  const q = Piedi.punto(c.P, s).p; c.sv = s; return {p: [q[1], q[0]], h: wDir ?? shownHdg};
+}
+// i puntini si consumano mentre cammini (solo quando ti sei mosso davvero: batteria)
+let wDisT = 0, wDisS = -9;
+function piediAvanza(now) { if (now - wDisT < 250 || Math.abs(camm.s - wDisS) < .5) return; wDisT = now; wDisS = camm.s; piediDisegna(); }
+function piediPanoramica() {
+  overview = true; follow = false; lastInteract = performance.now(); $('overview').classList.add('on'); $('recenter').classList.add('show');
+  piediInquadra([[fix.p[1], fix.p[0]], ...wPezzo(camm.P, camm.s, camm.P.lungo)], 700);
+}
+const wFreccia = (a, w = 5) => {   // la tua strada fino all'incrocio, poi il gomito con l'angolo vero, come in auto
+  a = Math.max(-150, Math.min(150, a || 0)); const st = `stroke="#fff" stroke-width="${w}" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
+  if (Math.abs(a) < 20) return `<path d="M24 44V8m-10 10 10-10 10 10" ${st}/>`;
+  const r = a * D2R, dx = Math.sin(r), dy = -Math.cos(r), sh = dy > 0, cx = 24 - (sh ? 12 : 10) * dx, cy = 25 - 12 * Math.max(0, dy), L = sh ? 21 : 17, H = sh ? 7.5 : 9, ex = cx + L * dx, ey = cy + L * dy, h = t => `${(ex + H * Math.sin(r + t)).toFixed(1)} ${(ey - H * Math.cos(r + t)).toFixed(1)}`;
+  return `<path d="M${cx.toFixed(1)} 44V${cy.toFixed(1)}L${ex.toFixed(1)} ${ey.toFixed(1)}M${h(2.356)}L${ex.toFixed(1)} ${ey.toFixed(1)}L${h(-2.356)}" ${st}/>`;
+};
+function wIcona(o) {
+  const st = 'stroke="#fff" fill="none" stroke-linecap="round" stroke-linejoin="round"';
+  if (o.tipo === 'arrivo') return '<path d="M14 6v36" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M16 8h20l-5 7 5 7H16z" fill="#fff"/>';
+  if (o.tipo === 'scale') return `<g${o.su ? '' : ' transform="matrix(-1 0 0 1 48 0)"'}><path d="M6 42h9v-8h9v-8h9v-8h9" stroke-width="5" ${st}/></g><path d="${o.su ? 'M9 24 21 12M12 11h10v10' : 'M27 11l12 12M40 13v11H29'}" stroke-width="4" ${st}/>`;
+  if (o.tipo === 'strisce') return '<path d="M8 44 12 30M19 44 21 30M29 44 27 30M40 44 36 30" stroke="#fff" stroke-width="5.5"/>' + `<g transform="translate(${24 - 24 * .56} 5) scale(.56)">${wFreccia(o.ang, 7)}</g>` + (o.sem ? '<rect x="36" y="7" width="9" height="19" rx="4" fill="#111"/><circle cx="40.5" cy="12" r="2.6" fill="#e6261f"/><circle cx="40.5" cy="20.5" r="2.6" fill="#3ddc84"/>' : '');
+  return wFreccia(o.ang);
+}
+function piediPannello() {
+  const c = camm, {P, s} = c, i = Math.max(0, P.passi.findIndex(p => p.tipo === 'arrivo' || s < Math.max(p.s + 2, p.fine - 1))), o = P.passi[i], n = P.passi[i + 1], [a, u] = wm(o.s - s), ora = o.s - s < 12 && o.tipo !== 'arrivo';
+  const w = Piedi.dove(wRete, P, s), t = P.tempo - Piedi.tempoA(P, s), qui = c.cerco ? 'Ricalcolo il percorso…' : !c.su ? 'Raggiungi il percorso' : [w.tipo, w.via].filter(Boolean).join(', ') || 'Passaggio pedonale';
+  const k = [P.lungo, i, a, u, ora, qui, wm(P.lungo - s), wmin(t), clock(t)].join('|'); if (k === c.k) return; c.k = k;
+  if (c.i !== i || c.Pi !== P) { c.i = i; c.Pi = P; $('wicon').innerHTML = wIcona(o); $('wtext').textContent = o.tipo === 'arrivo' ? c.dest.name || 'Destinazione' : o.testo; $('wpoi').style.display = n ? '' : 'none'; if (n) { $('wpicon').innerHTML = wIcona(n); $('wpdist').textContent = wm(n.s - o.s).join(' '); } }
+  $('wturn').classList.toggle('ora', ora); $('wdist').innerHTML = ora ? 'Ora' : `${a}<small>${u}</small>`;
+  $('wqui').textContent = qui; $('wqui').classList.toggle('attento', c.cerco || !c.su || w.attento);
+  $('wresta').innerHTML = wmin(t); $('wmetri').textContent = `${wm(P.lungo - s).join(' ')} · ${clock(t)}`;
+}
+$('wmodi').addEventListener('click', e => { const b = e.target.closest('button'); if (b && camm) { piediScegli(b.dataset.w); piediInquadra([[camm.da[1], camm.da[0]], ...Object.values(camm.scelte).flatMap(r => r.pts)], 400); } });
+$('wno').addEventListener('click', () => piediChiudi());
+$('wgo').addEventListener('click', piediParti);
+$('wstop').addEventListener('click', () => { if (camm && fix && dist(fix.p, camm.dest.p) < 100) markNavigated(camm.dest); piediChiudi(); zitta(); toast('Navigazione terminata'); });
 
 // ================= ponti e cavalcavia in 3D (ponti3d.js) =================
 // larghezza e colore delle strade come nello stile della mappa, così l'impalcato continua la strada: [classe per la larghezza, gradino di grigio]
@@ -6491,7 +6817,7 @@ ponti3d.on = store.get('ponti', true);
 const citta3d = creaCitta3D({
   mvtDecode, scuro: () => styleNow === 'dark',
   io: () => fix && shown, direzione: () => shownHdg, inMarcia: () => !!(fix && fix.speed > 1.2),
-  percorso: () => nav && nav.pts ? nav : null, sAdesso: () => nav ? nav.s : 0,
+  percorso: () => nav && nav.pts ? nav : camm ? camm.giro : null, sAdesso: () => nav ? nav.s : camm ? camm.s : 0,
   quota: (lon, lat) => quotaVera(lon, lat), acqua: () => acqua, ponte: (lon, lat, dir) => ponti3d.suFerrovia(lon, lat, dir),   // ponte: di quanto il treno sta sopra il terreno
 });
 const campi = creaCampi({scuro: () => styleNow === 'dark', dati: () => citta3d.dati});   // campi.js
@@ -6506,7 +6832,7 @@ const corsie = creaCorsie({
   ridisegna: () => { if (!nav || !nav.man) return; if (map.getSource('route-head')) map.getSource('route-head')._head = null; drawRoute(true); drawManArrow(); },
 });
 corsie.on = store.get('corsie', false); corsie.gradi = store.get('corsieGradi', 65);
-const pitch3d = () => corsie.on && nav ? corsie.gradi : PITCH_3D;
+const pitch3d = () => corsie.on && nav ? corsie.gradi : camm && camm.via ? 52 : PITCH_3D;
 function scegliStile(s) {
   if (s === stileMappa) return;
   stileMappa = s; store.set('stile', s); styleNow = ''; applyTheme();   // ricarica lo stile: i colori di partenza cambiano
@@ -6552,7 +6878,8 @@ function frame(now) {
     if (fix.speed > 4) droveAt = now;
     if (moving && now - dirSaved > 5000) { dirSaved = now; store.set('dir', Math.round(shownHdg)); }
     let target = fix.p, want = mh != null ? mh : now - droveAt < 180000 ? (motion.hdg ?? shownHdg) : (compass ?? shownHdg);
-    if (nav && fix.onRoute) {
+    if (aPiedi) { const w = piediDove(now, mh); target = w.p; want = w.h; }
+    else if (nav && fix.onRoute) {
       // aggancio alla strada: avanza lungo il percorso, curve comprese
       const sA = nav.s + (moving ? fix.speed * ahead : 0), q = pointAt(sA);
       target = q.p; if (moving) want = q.h;
@@ -6561,16 +6888,16 @@ function frame(now) {
     if (dist(shown, target) > 300) shown = target.slice();
     else { const k = 1 - Math.exp(-dt/0.22); shown[0] += (target[0]-shown[0])*k; shown[1] += (target[1]-shown[1])*k; }
     shownHdg = (shownHdg + angDiff(shownHdg, want)*(1 - Math.exp(-dt/0.3)) + 360) % 360;
-    const su = ponti3d.alzaAuto(shown[0], shown[1], shownHdg, nav && fix.onRoute ? nav.sTesta ?? nav.s : null, dt);   // sul ponte l'auto sta sull'impalcato
+    const su = aPiedi ? 0 : ponti3d.alzaAuto(shown[0], shown[1], shownHdg, nav && fix.onRoute ? nav.sTesta ?? nav.s : null, dt);   // sul ponte l'auto sta sull'impalcato
     if (Math.abs(su - autoSu) > .2 || (!su && autoSu)) { autoSu = su; marker.setOffset([0, su]); }
-    marker.setLngLat([shown[1], shown[0]]); if (!auto3d.on) marker.setRotation(shownHdg);
-    updateRouteHead();
+    marker.setLngLat([shown[1], shown[0]]); if (!auto3d.on || aPiedi) marker.setRotation(shownHdg);
+    updateRouteHead(); if (camm && camm.via) piediAvanza(now);
     marker.getElement().classList.toggle('still', !(moving || compass != null));
     auto3d.frame(now, dt);
     // sicurezza: se iOS si "perde" la fine del tocco, dopo 3 s fermi il dito si considera alzato
     if (touching && now - lastInteract > 3000) touching = 0;
     // in navigazione, dopo 8 secondi senza toccare la mappa, torna a seguirti
-    if (!follow && nav && !srchMap && !touching && !overview && !busy && now - lastInteract > 8000) recenter();
+    if (!follow && (nav || camm && camm.via) && !srchMap && !touching && !overview && !busy && now - lastInteract > 8000) recenter();
     if (follow && !touching) {
       const kk = 1 - Math.exp(-dt/0.45);
       camBearing = (camBearing + angDiff(camBearing, headingUp ? shownHdg : 0)*kk + 360) % 360;
@@ -6579,14 +6906,15 @@ function frame(now) {
         const zt = navZoomTarget(fix.speed || 0, map.getContainer());
         // si allontana con calma, si avvicina un po' più svelto quando la svolta arriva
         camZoom += (zt - camZoom)*(1 - Math.exp(-dt/(zt < camZoom ? 2.5 : 1.2)));
-      } else if (recZoom != null) {
+      } else if (camm && camm.via) camZoom += ((pitched ? 18.6 : 17.6) - camZoom)*(1 - Math.exp(-dt/.5));
+      else if (recZoom != null) {
         // fuori guida, dopo Ricentra: zoom morbido sulla tua posizione
         camZoom += (recZoom - camZoom)*(1 - Math.exp(-dt/0.35));
         if (Math.abs(recZoom - camZoom) < 0.01) { camZoom = recZoom; recZoom = null; }
       }
       const c = map.getContainer(), h = c.clientHeight, land = c.clientWidth > h;
       const side = $('side').getBoundingClientRect(), turn = $('turn').getBoundingClientRect(), hud = $('hud').getBoundingClientRect();
-      const pad = land
+      const pad = camm && camm.via ? {top: h*(headingUp ? .3 : land ? 0 : .12), bottom: land ? 0 : $('wbox').offsetHeight*.75, left: land ? 304 : 0, right: 0} : land
         ? {top: headingUp ? h*0.32 : 0, bottom: 0, left: side.width, right: 0}
         : {top: (nav ? turn.height + 10 : 0) + (headingUp ? h*0.28 : 0), bottom: hud.height, left: 0, right: 0};
       // padding e centro arrivano morbidi quando si torna a seguire (ricentra, inizio navigazione)
@@ -7063,15 +7391,16 @@ function dockBig(on) {
 }
 // altezza del pannello chiuso: serve a mettere velocità, Ricentra e tasti tondi sopra di lui
 function placeDock() {
-  const d = previewing ? $('prev') : $('dock'), port = innerWidth <= innerHeight;
+  const d = camm ? $('wbox') : previewing ? $('prev') : $('dock'), port = innerWidth <= innerHeight;
   // app da Home su iOS: la pagina può finire ~60 px sopra il fondo (fascia non disegnabile, bug WebKit 313800).
   // Se manca altezza ma il margine in alto c'è, la fascia è in basso e la barretta di sistema sta lì, fuori dalla pagina
   const gap = screen.height - innerHeight;
   document.documentElement.classList.toggle('corta', port && navigator.standalone === true && gap >= 40 && gap <= 80 && $('satprobe').offsetHeight > 20);
-  if (!previewing && d.classList.contains('big')) return;
+  document.documentElement.style.setProperty('--walto', camm && camm.via ? $('walto').getBoundingClientRect().bottom + 'px' : '');
+  if (!previewing && !camm && d.classList.contains('big')) return;
   document.documentElement.style.setProperty('--dockh', port && d.offsetHeight ? d.offsetHeight + 'px' : '');
 }
-if (window.ResizeObserver) { const ro = new ResizeObserver(placeDock); ro.observe($('dock')); ro.observe($('prev')); }
+if (window.ResizeObserver) { const ro = new ResizeObserver(placeDock); ro.observe($('dock')); ro.observe($('prev')); ro.observe($('wbox')); ro.observe($('walto')); }
 $('pvgo').addEventListener('click', () => nav ? closeTourEdit() : previewGo());
 $('pvno').addEventListener('click', () => closePreview(false));
 addEventListener('resize', placeDock);
@@ -7097,6 +7426,7 @@ $('dgrip').addEventListener('click', () => { const d = $('dock');
   if (d.classList.contains('big')) dockBig(false); else dockMini(!d.classList.contains('mini')); });
 $('dsearch').addEventListener('click', () => { dockBig(false); openSheet(); });
 $('dtrips').addEventListener('click', openTrips);
+$('dpiedi').addEventListener('click', () => piediModo(!aPiedi));
 $('dfavs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.add) { favAdding = true; favEdit = null; openPrefs('preferiti'); try { $('newfav').focus(); } catch (_) {} return; }
@@ -7306,7 +7636,7 @@ $('askstop').addEventListener('click', () => { $('ask').style.display = 'none'; 
 $('askno').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); pending = null; });
 $('askdel').addEventListener('click', () => { $('ask').style.display = 'none'; clearPin(); if (pending) removeHist(pending); pending = null; });
 // Ricentra rimette la guida a schermo pulito: i tasti spariscono subito
-$('recenter').addEventListener('click', () => { recenter(); if (!nav) recZoom = RECENTER_ZOOM; hideCtl(); });
+$('recenter').addEventListener('click', () => { recenter(); if (!nav && !(camm && camm.via)) recZoom = RECENTER_ZOOM; hideCtl(); });
 $('overview').addEventListener('click', showOverview);
 $('arrok').addEventListener('click', () => $('arrive').classList.remove('show'));
 $('plancancel').addEventListener('click', () => prog.cancel());
@@ -7323,6 +7653,8 @@ applyView();
 renderFavs();
 // navigazione interrotta da un aggiornamento: si riparte da soli verso la stessa destinazione
 {
+  const c = store.get('camminata', null); store.set('camminata', null);
+  if (c && c.dest && Date.now() - c.at < 20 * 60000) setTimeout(() => { piediModo(true, true); pendingPlace = {...c.dest, riparti: c.modo}; toast('Riprendo la camminata…', 0); }, 0);
   const r = store.get('resume', null);
   store.set('resume', null);
   if (r && r.dest && Date.now() - r.at < 15 * 60000) {
@@ -7345,7 +7677,7 @@ const BUILD = (document.querySelector('meta[name="app-version"]') || {}).content
 // Mai ricaricare mentre si naviga, si calcola un percorso o si scrive nella ricerca.
 // Mai ricaricare mentre si calcola un percorso, si scrive nella ricerca o a meno di 400 m da una svolta.
 // In navigazione si può: la destinazione viene salvata e la navigazione riparte da sola dopo l'aggiornamento.
-const busyNow = () => busy || $('statsintro').classList.contains('show') || $('sheet').classList.contains('open') || $('prefs').classList.contains('open') || $('trips').classList.contains('open') || $('ask').style.display === 'flex' || document.body.classList.contains('tedit') || (nav && nav.reached)
+const busyNow = () => busy || camm || $('statsintro').classList.contains('show') || $('sheet').classList.contains('open') || $('prefs').classList.contains('open') || $('trips').classList.contains('open') || $('ask').style.display === 'flex' || document.body.classList.contains('tedit') || (nav && nav.reached)
   || (nav && (nav.rerouting || (nav.man[nav.k] && nav.man[nav.k].kind !== 'arrive' && nav.man[nav.k].s - nav.s < 400)));
 $('ver').textContent = 'v ' + BUILD; $('pver').textContent = 'Versione ' + BUILD;
 function saveResume() { if (nav) store.set('resume', {dest: {p: nav.dest.p, name: nav.dest.name, sub: nav.dest.sub}, stops: stops.slice(1).map(asStop), done: stopsDone, at: Date.now()}); }
@@ -7410,7 +7742,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 initMap();
 boot();
 // esposto solo per i test
-window.__nav = {corsie, ponti3d, citta3d, acqua, scegliStile, chooseDest, onPos, stats, motion, auto3d, rilievi, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get stops(){ return stops; }, addStop, get tourBest(){ return tourBest; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
+window.__nav = {piediModo, get camm(){ return camm; }, corsie, ponti3d, citta3d, acqua, scegliStile, chooseDest, onPos, stats, motion, auto3d, rilievi, planRoute, endNav, get map(){ return map; }, ztlActive, ztlOnPath, get ztlGeo(){ return ztlGeo; }, get fix(){ return fix; }, get busy(){ return busy; }, set avoidZtl(v){ avoidZtl = v; }, mvtDecode, buildGraph, astar, buildManeuvers, iconSvg, loadGraph, tilesFor, destGoals, startEdges, get nav(){ return nav; }, get stops(){ return stops; }, addStop, get tourBest(){ return tourBest; }, get graph(){ return graph; }, get follow(){ return follow; }, get touching(){ return touching; }, arrow(){ const d = map.getSource("man-arrow")._data; return d.features ? d.features.map(f => f.geometry.type + ":" + (f.geometry.coordinates.length)).join(",") : "vuota"; }, cam(){ return {pitch: map.getPitch(), bearing: map.getBearing()}; }, routeClasses(){ const d = map.getSource("route")._data; return (d.features || []).map(f => (f.properties.c || "-") + f.geometry.coordinates.length); }};
 }
 </script>
 </body>
