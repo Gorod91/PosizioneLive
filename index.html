@@ -688,7 +688,9 @@ body.tour,body.tedit{--side:304px}
 :is(#pvstops,#wstops) button{flex:none;background:none;width:40px;min-height:50px;padding:0;display:grid;place-items:center}
 :is(#pvstops,#wstops) button svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;opacity:.6}
 :is(#pvstops,#wstops) .sgrip{touch-action:none}
-#pvtools{display:flex;gap:9px}
+#pvtools{display:flex;flex-wrap:wrap;gap:9px}
+#pvtools :is(#pvadd,#pvdoor){flex:1 1 auto}
+body.tour #pvdoor{display:none}
 #pvtools button{flex:1;min-height:46px;font-size:16px;padding:0 8px;white-space:nowrap;background:none;border:1.5px solid #ffffff2e;color:#8fb9ff}
 #pvtools #pvopt{color:#5fd99a}
 #pvfoot{display:grid;gap:9px;flex:none;position:sticky;bottom:0;background:var(--panel);z-index:3}
@@ -871,7 +873,7 @@ body.wnav #reach{bottom:calc(var(--dockh,150px) + 14px)}@media (orientation:land
     <ul id="pvstops" aria-label="Tappe del percorso" style="display:none"></ul>
     <div id="pvtoll"></div>
     <div id="pvwarn"></div>
-    <div id="pvfoot"><div id="pvtools"><button id="pvadd">+ Aggiungi tappa</button><button id="pvopt" style="display:none"></button></div>
+    <div id="pvfoot"><div id="pvtools"><button id="pvadd">+ Aggiungi tappa</button><button id="pvopt" style="display:none"></button><button id="pvdoor"></button></div>
     <div id="pvbtns"><button id="pvno">Chiudi</button><button id="pvgo" class="on">Parti</button></div></div>
   </div>
 </div>
@@ -1941,7 +1943,7 @@ function initMap() {
   const stop = e => { if (e.originalEvent) { follow = false; lastInteract = performance.now(); $('recenter').classList.add('show'); } };
   map.on('dragstart', stop); map.on('rotatestart', stop); map.on('pitchstart', stop); map.on('zoomstart', stop);
   // tasti tondi in guida: un tocco o un movimento della mappa li mostra per 5 s
-  map.on('click', showCtl);
+  map.on('click', showCtl); map.on('click', segnaQui);
   map.on('click', () => { if ($('dock').classList.contains('big')) dockBig(false); });
   map.on('dragstart', showCtl); map.on('rotatestart', e => e.originalEvent && showCtl()); map.on('zoomstart', e => e.originalEvent && showCtl());
   // qualsiasi tocco sullo schermo durante la guida mostra i tasti (anche Termina)
@@ -1959,7 +1961,7 @@ function initMap() {
   map.on('touchend', lpClear); map.on('touchcancel', lpClear);
   // tocco su un posto della cronologia: chiede se andarci
   map.on('click', 'hist-hit', e => {
-    if (nav || camm || !e.features || !e.features.length) return;
+    if (nav || camm || segnando || !e.features || !e.features.length) return;
     const x = history[e.features[0].properties.i]; if (!x) return;
     pending = x; clearPin();
     $('asktext').textContent = `Navigare fino a ${x.name || 'qui'}?`; $('askdel').style.display = 'block'; $('ask').style.display = 'flex';
@@ -3014,9 +3016,16 @@ const parkCell = p => 'park:' + p[0].toFixed(3) + ',' + p[1].toFixed(3);
 function parkQuery(p) {
   const a = `(around:${PARK_R},${p[0].toFixed(5)},${p[1].toFixed(5)})`;
   return `[out:json][timeout:15];way["amenity"="parking"]["parking"!~"^(street_side|lane|on_kerb|half_on_kerb|layby)$"]${a};out geom qt;`
-       + `way["highway"="service"]["service"!~"^(driveway|drive-through|emergency_access)$"]${ACC}${a}->.w;.w out body qt;node(w.w);out qt;`;
+       + `way["highway"="service"]["service"!~"^(driveway|drive-through|emergency_access)$"]${ACC}${a}->.w;.w out body qt;node(w.w);out qt;`
+       + `node["entrance"~"^(main|shop)$"](around:150,${p[0].toFixed(5)},${p[1].toFixed(5)});out qt;`;
 }
-async function parkData(p, net) {
+const parkRun = new Map();   // parcheggio e ingresso della stessa meta: una richiesta sola
+function parkData(p, net) {
+  const k = parkCell(p) + !!net; let r = parkRun.get(k);
+  if (!r) { parkRun.set(k, r = parkLoad(p, net)); r.catch(() => {}).then(() => parkRun.delete(k)); }
+  return r;
+}
+async function parkLoad(p, net) {
   const k = parkCell(p), c = await idb.get(k);
   if (c && Date.now() - c.at < PARK_TTL) return c.json;
   if (!net || !navigator.onLine) return c ? c.json : null;
@@ -3064,7 +3073,7 @@ async function parkingAt(p, net, near = false) {
     for (const w of ways) if (!take.has(w) && w.nodes.some(n => nodes.has(n)) && w.nodes.some(n => away(n) < PARK_R)) {
       take.add(w); for (const n of w.nodes) nodes.add(n); grow = true; } }
   if (!take.size) return none;
-  return {lot: lot ? lot.id : 'v' + srvKey(p), els: [...[...nodes].map(n => pos.get(n)).filter(Boolean), ...take]};
+  return {lot: lot ? lot.id : 'v' + p[0].toFixed(3) + '_' + p[1].toFixed(3), els: [...[...nodes].map(n => pos.get(n)).filter(Boolean), ...take]};
 }
 let graphN = 0;
 async function loadGraph(a, b, extraP, pg = prog, keys = tilesFor(a, b)) {
@@ -3262,13 +3271,82 @@ function startEdges(g, p, hdg, guide = null) {
   const s = nearestNode(g, p);
   return s < 0 ? [] : g.adj[s].map(e => ({e, frac: 1}));
 }
+// ---- ingresso della meta ----
+// La ricerca dà un punto solo, spesso il centro dell'edificio: la strada più vicina a quel punto può stare sul retro o nel
+// parcheggio del vicino (Drink Shop di Via Triumplina a Brescia, segnalato da Francesco il 31/12/2026). In ordine contano:
+// 1. l'ingresso segnato a mano nell'anteprima (ingressi, salvati sul telefono);
+// 2. l'ingresso di TomTom o di OpenStreetMap, se sta sul muro dell'edificio (quello di TomTom a volte è solo il punto sulla via);
+// 3. il contorno dell'edificio (riquadri della mappa): se il punto è il centro dell'edificio, i metri a piedi si contano dal
+//    muro. Se è fuori centro indica già il negozio dentro un edificio più grande (centri commerciali): resta il punto.
+let ingressi = store.get('ingressi', []);   // [{p: punto della ricerca, name, d: ingresso}]
+const metas = new Map();                    // meta → {name, sub, muro: contorno in metri dal punto, porta}
+const portaMano = (p, name) => ingressi.find(x => dist(x.p, p) < 8 || (name && x.name === name && dist(x.p, p) < 80));
+function portaDi(p) { const m = metas.get(p.join()), x = portaMano(p, m && m.name); return x ? x.d : m && m.porta || null; }
+const lato = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+const segCross = (a, b, c, d) => lato(a, b, c) * lato(a, b, d) < 0 && lato(c, d, a) * lato(c, d, b) < 0;
+// punto del tratto A-B più vicino al contorno: {d metri, t posizione sul tratto, q punto del muro}
+function segPoly(A, B, xy) {
+  let best = {d: Infinity, t: 0, q: [0, 0]};
+  const near = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0;
+    const q = [a[0] + t * dx, a[1] + t * dy]; return {d: Math.hypot(p[0] - q[0], p[1] - q[1]), t, q}; };
+  for (let i = 0, j = xy.length - 1; i < xy.length; j = i++) {
+    const k = near(xy[i], A, B); if (k.d < best.d) best = {d: k.d, t: k.t, q: xy[i]};
+    for (const [P, t] of [[A, 0], [B, 1]]) { const h = near(P, xy[j], xy[i]); if (h.d < best.d) best = {d: h.d, t, q: h.q}; }
+  }
+  return best;
+}
+function centro(xy) { let a = 0, x = 0, y = 0;
+  for (let i = 0, j = xy.length - 1; i < xy.length; j = i++) { const k = xy[j][0] * xy[i][1] - xy[i][0] * xy[j][1]; a += k; x += (xy[j][0] + xy[i][0]) * k; y += (xy[j][1] + xy[i][1]) * k; }
+  return a ? [x / a / 3, y / a / 3] : [Infinity, 0]; }
+// contorno dell'edificio in cui sta p, dai riquadri della mappa (zoom 14); [] = nessun edificio adatto
+async function muroDi(p, net) {
+  const k = 'park:muro:' + p[0].toFixed(5) + ',' + p[1].toFixed(5), c = await idb.get(k);
+  if (c && Date.now() - c.at < PARK_TTL) return c.json;
+  const url = map && map.getSource('openmaptiles')?.tiles?.[0];
+  if (!url || !net || !navigator.onLine) return c ? c.json : null;
+  const n = 2 ** 14, X = (p[1] + 180) / 360 * n, Y = (1 - Math.asinh(Math.tan(p[0] * D2R)) / Math.PI) / 2 * n, x = Math.floor(X), y = Math.floor(Y);
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 4000);
+  try {
+    const r = await fetch(url.replace('{z}', 14).replace('{x}', x).replace('{y}', y), {signal: ac.signal});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const L = mvtDecode(await r.arrayBuffer(), 'building').find(l => l.name === 'building');
+    let best = [], bd = 4;
+    if (L) { const m = 2 * Math.PI * R * Math.cos(p[0] * D2R) / n / L.extent, px = (X - x) * L.extent, py = (Y - y) * L.extent;   // metri per unità del riquadro
+      for (const F of L.feats) if (F.type === 3) for (const l of F.lines) {
+        const xy = l.map(q => [(q[0] - px) * m, (py - q[1]) * m]), a = polyArea(xy);
+        if (xy.length < 4 || a < 40 || a > 10000) continue;
+        const d = inPoly(0, 0, xy) ? 0 : edgeDist(0, 0, xy);
+        if (d < bd) { bd = d; best = xy.map(q => q.map(v => +v.toFixed(1))); if (!d) break; }
+      } }
+    idb.set(k, {at: Date.now(), json: best}); return best;
+  } catch (_) { return c ? c.json : null; } finally { clearTimeout(to); }
+}
+// da chiamare prima di destGoals; osm = false: senza aspettare Overpass (tappe successive)
+async function preparaMeta(x, net, osm = true) {
+  const p = x.p, k = p.join();
+  let m = metas.get(k); if (!m) metas.set(k, m = {});
+  m.name = x.name && x.name !== 'Punto sulla mappa' ? x.name : m.name || ''; m.sub = (x.sub || m.sub || '').toLowerCase();
+  if (m.pronta) return;
+  const [muro, tt, j] = await Promise.all([muroDi(p, net), idb.get('park:porte:' + k), osm ? parkData(p, net).catch(() => null) : null]);
+  if (!muro) return;                       // senza rete: si riprova la prossima volta
+  m.muro = muro.length && Math.hypot(...centro(muro)) < .18 * Math.sqrt(polyArea(muro)) ? muro : null; m.pronta = osm;
+  if (!muro.length) return;
+  const sulMuro = (q, max) => { const [a] = polyXY([{lat: q[0], lon: q[1]}], p); return edgeDist(a[0], a[1], muro) < max; };
+  const porte = (j ? j.elements : []).filter(e => e.type === 'node' && e.tags && /^(main|shop)$/.test(e.tags.entrance) && sulMuro([e.lat, e.lon], 3))
+    .sort((a, b) => (b.tags.entrance === 'main') - (a.tags.entrance === 'main') || dist(p, [a.lat, a.lon]) - dist(p, [b.lat, b.lon])).map(e => [e.lat, e.lon]);
+  m.porta = porte[0] || (tt ? tt.json : []).find(q => sulMuro(q, 12)) || null;
+}
 // destinazione: tutti i tratti di strada entro 250 m, ognuno col punto più vicino alla meta (anche a metà
 // isolato, non solo agli incroci, che su una via lunga possono stare a 60-70 m). Ci si ferma lì e il resto è a piedi,
 // ma camminare costa caro (WALK_PEN): il navigatore porta sulla via della meta anche se serve un giro più lungo,
 // e si ferma su un'altra strada solo se la via della meta non si raggiunge in auto (zona pedonale, divieti).
 const WALK_FREE = 15, WALK_PEN = 3;   // primi 15 m a piedi al passo (1,5 m/s), poi 3 s in più per ogni metro
 const walkPen = d => d / 1.5 + Math.max(0, d - WALK_FREE) * WALK_PEN;
+const CROSS_PEN = 120;   // la meta è oltre un'altra strada (per esempio l'altra carreggiata di un viale)
 function destGoals(g, p) {
+  const m = metas.get(p.join()), porta = portaDi(p), muro = porta ? null : m && m.muro, via = m ? m.sub : '';
+  if (porta) p = porta;
+  const kx = Math.cos(p[0]*D2R)*D2R*R, ky = D2R*R, xy = v => [(g.lon[v] - p[1]) * kx, (g.lat[v] - p[0]) * ky];
   const ci = Math.floor(p[0]*200), cj = Math.floor(p[1]*200), c = [], seen = new Set();
   for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++)
     for (const v of g.grid.get(i + '_' + j) || []) for (const e of g.inc[v]) {
@@ -3276,10 +3354,21 @@ function destGoals(g, p) {
       const a = g.efrom[e];
       if (dist(p, [g.lat[v], g.lon[v]]) > 250 + g.elen[e] && dist(p, [g.lat[a], g.lon[a]]) > 250 + g.elen[e]) continue;
       const r = segDist(p, [g.lat[a], g.lon[a]], [g.lat[v], g.lon[v]]);
-      if (r.d < 250) c.push({e, t: r.t, d: r.d});
+      if (r.d >= 250) continue;
+      const w = g.ways[g.eway[e]], A = xy(a), B = xy(v), x = {e, t: r.t, d: r.d, w, A, B, q: [0, 0]};
+      // distanza dal muro solo per gli accessi e per la via dell'indirizzo: sul retro resta quella dal centro
+      if (muro && (w.hw === 'service' || (w.name && via.includes(w.name.toLowerCase())))) { const k = segPoly(A, B, muro);
+        k.d += .3 * Math.max(0, Math.hypot(A[0] + k.t * (B[0] - A[0]), A[1] + k.t * (B[1] - A[1])) - 30);   // edifici lunghi: non all'angolo più lontano
+        if (k.d < x.d) Object.assign(x, k); }
+      c.push(x);
     }
+  // a piedi non si attraversa un'altra strada, se con un giro ragionevole si arriva dal lato giusto
+  const roads = c.filter(x => x.w.hw !== 'service');
+  for (const x of c) { if (x.d < 6 || x.d > 120) continue;
+    const s = [x.A[0] + x.t * (x.B[0] - x.A[0]), x.A[1] + x.t * (x.B[1] - x.A[1])];
+    x.over = roads.some(o => o.w !== x.w && segCross(s, x.q, o.A, o.B)); }
   // edges: tratto → {t: dove fermarsi (0 = inizio, 1 = fine), d: metri a piedi, pen: secondi a piedi per A*}
-  const edges = new Map(c.map(x => [x.e, {t: x.t, d: x.d, pen: walkPen(x.d)}]));
+  const edges = new Map(c.map(x => [x.e, {t: x.t, d: x.d, pen: walkPen(x.d) + (x.over ? CROSS_PEN : 0)}]));
   if (!edges.size) { const v = nearestNode(g, p); if (v >= 0) for (const e of g.inc[v]) edges.set(e, {t: 1, d: dist(p, [g.lat[v], g.lon[v]]), pen: 0}); }
   return {p, edges};
 }
@@ -3944,7 +4033,9 @@ async function planRoute(dest, reroute = false, mode = 'normal', preview = false
     if (dist(from, dest.p) < 40) { prog.close(); toast('Sei già qui'); return; }
     // partenza o meta dentro un parcheggio grande: servono le sue corsie (in un ricalcolo solo se già salvate)
     const moving = fix.speed != null && fix.speed > 2 && fix.hdg != null;
-    const parkP = Promise.all([parkingAt(from, !reroute || legStart, !moving), parkingAt(dest.p, !reroute || legStart, true)]);
+    const metaP = preparaMeta(dest, !reroute || legStart).catch(() => {});
+    const parkP = Promise.all([parkingAt(from, !reroute || legStart, !moving), parkingAt(portaDi(dest.p) || dest.p, !reroute || legStart, true)]);
+    await metaP;
     // strade già caricate per i tratti dopo: si riusano
     if (isTour()) { const ks = tilesFor(from, dest.p); if (!tourCovers(graph, ks) && tourCovers(tour2, ks)) graph = tour2; }
     const lots = graph && graph.tiles && tilesFor(from, dest.p).every(k => graph.tiles.has(k))
@@ -4040,7 +4131,8 @@ function startNav(dest, res) {
   tripBegin(dest, res);
   drawRoute(true); drawVelox();
   if (destMarker) destMarker.remove();
-  destMarker = new maplibregl.Marker({color:'#e6261f'}).setLngLat([dest.p[1], dest.p[0]]).addTo(map);
+  const mp = portaDi(dest.p) || dest.p;
+  destMarker = new maplibregl.Marker({color:'#e6261f'}).setLngLat([mp[1], mp[0]]).addTo(map);
   document.body.classList.add('nav'); drawHist(); streetNames(); applyView();
   calcLegs();
   $('turn').classList.remove('reroute');
@@ -4300,6 +4392,7 @@ async function tourGraph(keys) {
 }
 async function tourLeg(g, a, b) {
   const k = legKey(a, b); if (legCache.has(k)) return legCache.get(k);
+  await preparaMeta(stops.find(x => x.p.join() === b.join()) || {p: b}, true, false).catch(() => {});
   const s = startEdges(g, a, null), t = destGoals(g, b), res = s.length && t.edges.size ? await astarQuiet(g, s, t, 'normal') : null;
   let L = {bad: true};
   if (res && res.path.length) { const x = routeShape(g, res); L = {pts: x.pts, T: x.ct[x.ct.length - 1], D: x.cum[x.cum.length - 1], toll: routeToll(g, res.path, x.endT), ztl: ztlOnPath(g, res.path, x.ct, x.cum)[0], path: res.path, endT: x.endT, gid: g.gid}; }
@@ -4563,7 +4656,8 @@ function showPreview(dest, res, from) {
   }
   map.getSource('route')?.setData({type:'FeatureCollection', features: feats});
   if (destMarker) destMarker.remove();
-  destMarker = new maplibregl.Marker({color:'#e6261f'}).setLngLat([dest.p[1], dest.p[0]]).addTo(map);
+  const mp = portaDi(dest.p) || dest.p;
+  destMarker = new maplibregl.Marker({color:'#e6261f'}).setLngLat([mp[1], mp[0]]).addTo(map);
   const arr = new Date(Date.now() + T * 1000);
   $('pvname').textContent = dest.name || 'Destinazione';
   $('pvtime').textContent = fmtTime(T);
@@ -4576,7 +4670,34 @@ function showPreview(dest, res, from) {
   previewing.toll = toll; previewing.warn = warn;
   $('pvwarn').textContent = warn; $('pvwarn').style.display = warn ? '' : 'none';
   document.body.classList.add('prev'); dockBig(false); placeDock();
-  calcLegs(); fitPreview();
+  segna(false); calcLegs(); fitPreview();
+}
+// «Segna ingresso»: la mappa si avvicina alla meta, il tocco dopo è l'ingresso; resta salvato e si può togliere
+let segnando = false;
+function segna(on) {
+  if (segnando && !on) toast('', 1);
+  segnando = on;
+  $('pvdoor').textContent = on ? 'Annulla' : previewing && portaMano(previewing.dest.p, previewing.dest.name) ? 'Togli ingresso' : 'Segna ingresso';
+}
+function ingressoCambiato(dest) { store.set('ingressi', ingressi); planRoute(dest, false, 'normal', true); }
+$('pvdoor').addEventListener('click', () => {
+  const v = previewing; if (!v || busy) return;
+  if (segnando) { segna(false); fitPreview(); return; }
+  const x = portaMano(v.dest.p, v.dest.name);
+  if (x) { ingressi = ingressi.filter(i => i !== x); ingressoCambiato(v.dest); return; }
+  segna(true); toast('Tocca la mappa nel punto in cui si entra', 0);
+  const land = innerWidth > innerHeight;
+  map.easeTo({center: [v.dest.p[1], v.dest.p[0]], zoom: 18, pitch: 0, bearing: 0, duration: 700,
+              padding: {top: 70, bottom: land ? 0 : $('prev').offsetHeight, left: land ? $('side').getBoundingClientRect().width : 0, right: 0}});
+});
+function segnaQui(e) {
+  const v = previewing; if (!segnando || !v || busy) return;
+  const d = [e.lngLat.lat, e.lngLat.lng];
+  if (dist(d, v.dest.p) > 300) { toast('Troppo lontano dalla destinazione: tocca più vicino', 3000); return; }
+  segna(false);
+  const name = v.dest.name && v.dest.name !== 'Punto sulla mappa' ? v.dest.name : '';
+  ingressi = [{p: v.dest.p.slice(), name, d}, ...ingressi].slice(0, 300);
+  toast('Ingresso salvato'); ingressoCambiato(v.dest);
 }
 function tollBox(toll) {
   $('pvtoll').className = toll.m >= 300 ? 'yes' : '';
@@ -4599,6 +4720,7 @@ function fitPreview() {
   });
 }
 function closePreview(keep) {
+  segna(false);
   previewing = null; document.body.classList.remove('prev'); placeDock();
   document.body.classList.remove('tour');
   if (keep) return;
@@ -5791,7 +5913,7 @@ function navOnFix(f) {
   // avanza alla manovra successiva
   while (nav.k < nav.man.length - 1 && nav.man[nav.k].s <= nav.s + 4) nav.k++;
   const m = nav.man[nav.k], d = m.s - nav.s;
-  if (m.kind === 'arrive' && (d < 25 || (dist(f.p, nav.dest.p) < 25 && (d < 100 || v < 1.5)))) {
+  if (m.kind === 'arrive' && (d < 25 || (dist(f.p, portaDi(nav.dest.p) || nav.dest.p) < 25 && (d < 100 || v < 1.5)))) {
     if (isTour()) { stopReached(); return; }
     const name = nav.dest.name; avvisa('arrivo', 'Sei arrivato a destinazione.'); stats.arrived(); markNavigated(nav.dest); const tr = tripClose(true); endNav(); showArrived(name, commuteNote(tr)); return;
   }
@@ -7085,7 +7207,8 @@ async function search(q, onMap = false, box = null) {
     let items = [];
     if (ttKey) {
       const r = await fetch(`https://api.tomtom.com/search/2/search/${encodeURIComponent(q)}.json?key=${encodeURIComponent(ttKey)}&limit=8&language=it-IT&typeahead=true${box ? `&topLeft=${box[2]},${box[1]}&btmRight=${box[0]},${box[3]}` : `&lat=${near[0]}&lon=${near[1]}`}`, {signal: searchAbort.signal});
-      if (r.ok) items = (await r.json()).results.map(x => ({p:[x.position.lat, x.position.lon], name: x.poi?.name || x.address.streetName || x.address.freeformAddress, sub: x.address.freeformAddress}));
+      if (r.ok) items = (await r.json()).results.map(x => ({p:[x.position.lat, x.position.lon], name: x.poi?.name || x.address.streetName || x.address.freeformAddress, sub: x.address.freeformAddress,
+        porte: (x.entryPoints || []).filter(e => e.position).sort((a, b) => (b.type === 'main') - (a.type === 'main')).map(e => [e.position.lat, e.position.lon])}));
     }
     if (!items.length) {
       const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8${box ? `&bbox=${box[1]},${box[0]},${box[3]},${box[2]}` : `&lat=${near[0]}&lon=${near[1]}`}`, {signal: searchAbort.signal});
@@ -7451,6 +7574,7 @@ function savePlace(kind, x) {
   setTimeout(prefetchCommute, 3000);
 }
 function chooseDest(x, preview = false) {
+  if (x.porte && x.porte.length) idb.set('park:porte:' + x.p.join(), {at: Date.now(), json: x.porte});
   if (setMode) { const k = setMode; closeSheet(); savePlace(k, x); return; }
   const add = addMode; closeSheet();
   // lo stesso posto torna in cima, conservando quante volte ci sei arrivato navigando
