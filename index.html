@@ -3274,14 +3274,19 @@ function startEdges(g, p, hdg, guide = null) {
 // ---- ingresso della meta ----
 // La ricerca dà un punto solo, spesso il centro dell'edificio: la strada più vicina a quel punto può stare sul retro o nel
 // parcheggio del vicino (Drink Shop di Via Triumplina a Brescia, segnalato da Francesco il 31/12/2026). In ordine contano:
-// 1. l'ingresso segnato a mano nell'anteprima (ingressi, salvati sul telefono);
+// 1. l'ingresso segnato a mano nell'anteprima (ingressi, salvati sul telefono), poi quelli corretti qui sotto (DOOR_FIX);
 // 2. l'ingresso di TomTom o di OpenStreetMap, se sta sul muro dell'edificio (quello di TomTom a volte è solo il punto sulla via);
 // 3. il contorno dell'edificio (riquadri della mappa): se il punto è il centro dell'edificio, i metri a piedi si contano dal
 //    muro. Se è fuori centro indica già il negozio dentro un edificio più grande (centri commerciali): resta il punto.
 let ingressi = store.get('ingressi', []);   // [{p: punto della ricerca, name, d: ingresso}]
 const metas = new Map();                    // meta → {name, sub, muro: contorno in metri dal punto, porta}
+// ingressi corretti a mano nel codice (come TURN_FIX): valgono per tutti, l'ingresso segnato sul telefono ha la precedenza
+const DOOR_FIX = [
+  {name: /drink\s*shop/i, p: [45.56055, 10.22768], d: [45.56081, 10.22777]},   // Brescia, Via Triumplina 13: parcheggio a nord (Francesco, 31/12/2026)
+];
+const portaFissa = (p, name) => DOOR_FIX.find(x => dist(x.p, p) < 8 || (x.name.test(name || '') && dist(x.p, p) < 120));
 const portaMano = (p, name) => ingressi.find(x => dist(x.p, p) < 8 || (name && x.name === name && dist(x.p, p) < 80));
-function portaDi(p) { const m = metas.get(p.join()), x = portaMano(p, m && m.name); return x ? x.d : m && m.porta || null; }
+function portaDi(p) { const m = metas.get(p.join()), x = portaMano(p, m && m.name) || portaFissa(p, m && m.name); return x ? x.d : m && m.porta || null; }
 const lato = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 const segCross = (a, b, c, d) => lato(a, b, c) * lato(a, b, d) < 0 && lato(c, d, a) * lato(c, d, b) < 0;
 // punto del tratto A-B più vicino al contorno: {d metri, t posizione sul tratto, q punto del muro}
